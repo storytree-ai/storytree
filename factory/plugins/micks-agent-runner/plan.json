@@ -169,6 +169,14 @@
             "by": "test-criterion",
             "reason": "A test can feed the watcher a run red on several shards, one of them naming no capture, and read the brief and the question."
           }
+        },
+        {
+          "title": "13.11 · A nightly fix brief on a rerun run names how to read its earlier attempts",
+          "description": "`gh run view <run> --log-failed` reads only a run's latest attempt, and prints nothing when no runner took that attempt's job. So when the red run a nightly fix brief names is past its first attempt, the brief for any listed nightly says that command reads only the latest attempt, says which earlier attempts there are, and gives the commands that read them: an attempt's jobs (`gh api repos/<repo>/actions/runs/<run>/attempts/<n>/jobs`), which show whether each ran a step, and a job's log (`gh api repos/<repo>/actions/jobs/<job>/logs`), with the run's own repository and number filled in. A run on its first attempt has no earlier one, and its brief names none. (increment_d81b54b3788f, found as friction_95dabbad07cc)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a red nightly at its first and at a later attempt and read each brief."
+          }
         }
       ]
     },
@@ -650,6 +658,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can record a fix pull request on a release stop, say it merged after or before the alarm's run, or never, move the clock past the limit, and count the fix sessions and questions."
+          }
+        },
+        {
+          "title": "19.5 · A release fix brief on a rerun run names how to read its earlier attempts",
+          "description": "A release fix session's brief, whether its alarm names a release attempt or main's CI run, treats a run past its first attempt as 13.11 has the nightly brief do: it says `gh run view <run> --log-failed` reads only the latest attempt, says which earlier attempts there are, and gives the commands that read an attempt's jobs and a job's log, with the run's own repository and number filled in. A run on its first attempt names none. (increment_d81b54b3788f, found as friction_95dabbad07cc)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a release alarm on a run at its first and at a later attempt and read each brief."
           }
         }
       ]

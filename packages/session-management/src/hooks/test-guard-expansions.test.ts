@@ -328,10 +328,16 @@ function nothingUnsetNamed(away: string): [string, string[]][] {
     [`d="${away}"; echo x > "$d/\${p%.ts}.log"`, ["$d", "${p%.ts}.log"]],
     ["echo x > $(pwd)/src/cart.ts", ["$(pwd)", "src", "cart.ts"]],
     ["echo x > src/cart.ts; echo x > $L/a.log", ["src", "cart.ts"]],
+    ["export L=$(mktemp -d); sh -c 'echo x > $L/a.log'", ["$L", "a.log"]],
+    ["L=$(mktemp -d); sh -c 'echo x > $L/a.log'", ["$L", "a.log"]],
+    ["source ./env.sh; echo x > $L/a.log", ["$L", "a.log"]],
+    [". ./env.sh; echo x > $L/a.log", ["$L", "a.log"]],
+    ['eval "$(cat env.sh)"; echo x > $L/a.log', ["$L", "a.log"]],
+    ["source ./env.sh; sh -c 'echo x > $L/a.log'", ["$L", "a.log"]],
   ];
 }
 
-test("3.93 · The test guard's refusal of a test writer's shell write, when the refused path starts with a variable the command had not set or holds one before its last slash, names that variable, says this command has not set it, and says to set it in an earlier step of the same command or write the path out; any other refusal carries no such line", async () => {
+test("3.93 · The test guard's refusal of a test writer's shell write, when the refused path starts with a variable the command had not set or holds one before its last slash, names that variable, says this command has not set it, and says to set it in an earlier step of the same command or write the path out; any other refusal, one for a variable the command set before the sh -c that reads it or read after a source, . or eval included, carries no such line", async () => {
   await withTempDir(async (dir) => {
     const main = path.join(dir, "main");
     const outside = path.join(dir, "storytree-lanes");

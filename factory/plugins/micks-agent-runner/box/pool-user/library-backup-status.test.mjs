@@ -68,6 +68,33 @@ test("40.5 · the exporter mirrors only manifest.json and uploaded.json from eve
   assert.equal(entries(box.destination).some((entry) => /tmp|\.new|\.partial/.test(entry)), false, "no atomic-write residue remains");
 });
 
+test("40.5 · the exporter creates an absent receipt destination and exports the valid source into it", { skip }, async (t) => {
+  const box = await backupFixture(t, { destination: false });
+  const id = box.id(1, 1);
+  await box.receipt(join(box.source, id));
+  assert.equal(existsSync(box.destination), false, "the destination starts absent");
+  const done = box.run();
+  assert.equal(done.status, 0, `${done.stderr}\n${done.stdout}`);
+  assert.equal(statSync(box.destination).mode & 0o777, 0o755, "the new destination is searchable");
+  assert.equal(await readFile(join(box.destination, id, "manifest.json"), "utf8"), await readFile(join(box.source, id, "manifest.json"), "utf8"));
+  assert.equal(await readFile(join(box.destination, id, "uploaded.json"), "utf8"), await readFile(join(box.source, id, "uploaded.json"), "utf8"));
+});
+
+test("40.5 · the exporter refuses a wrong argument count with usage and leaves existing receipts unchanged", { skip }, async (t) => {
+  const box = await backupFixture(t);
+  const id = box.id(1, 1);
+  await box.receipt(join(box.source, id));
+  const control = box.run();
+  assert.equal(control.status, 0, control.stderr);
+  const before = await receiptTree(box.destination);
+  for (const args of [[], [box.source], [box.source, box.destination, "extra"]]) {
+    const done = box.run(args);
+    assert.notEqual(done.status, 0, `${args.length} arguments are refused`);
+    assert.match(done.stderr, /usage: library-backup-status\.mjs <backup-folder> <receipt-folder>/);
+    assert.deepEqual(await receiptTree(box.destination), before, "a usage refusal changes no receipt");
+  }
+});
+
 test("40.5 · malformed names and JSON and every symlink are refused without replacing a previous good export", { skip }, async (t) => {
   const cases = [
     ["a malformed timestamp id", async (box) => box.receipt(join(box.source, "2027-01-01-not-a-backup"))],
@@ -88,6 +115,12 @@ test("40.5 · malformed names and JSON and every symlink are refused without rep
       await writeFile(join(target, "uploaded.json"), JSON.stringify({ at: "2027-01-01T01:02:03.004Z" }));
       await rm(folder, { recursive: true });
       await symlink(target, join(box.source, id));
+    }],
+    ["a destination receipt symlink", async (box, folder, id) => {
+      const target = join(box.root, "outside-receipt");
+      await mkdir(target);
+      await rm(join(box.destination, id), { recursive: true });
+      await symlink(target, join(box.destination, id));
     }]
   ];
   for (const [what, plant] of cases) {
@@ -99,8 +132,8 @@ test("40.5 · malformed names and JSON and every symlink are refused without rep
     assert.equal(control.status, 0, `${what}: the valid exporter control succeeds: ${control.stderr}`);
     await mkdir(join(box.destination, "previous-good"), { recursive: true });
     await writeFile(join(box.destination, "previous-good", "manifest.json"), "previous-good-content");
-    const before = await receiptTree(box.destination);
     await plant(box, folder, id);
+    const before = await receiptTree(box.destination);
     const done = box.run();
     assert.notEqual(done.status, 0, `${what} is refused: ${done.stdout}`);
     assert.deepEqual(await receiptTree(box.destination), before, `${what}: the previous export is unchanged`);

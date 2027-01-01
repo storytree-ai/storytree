@@ -68,7 +68,14 @@ function noSecrets(done) {
   const exposed = `${done.stdout}\n${done.stderr}\n${listed(done.calls)}`;
   const publicIdentity = PUBLIC_KEY.split(/\s+/).slice(0, 2).join(" ");
   for (const [label, secret] of [["owner credential", OWNER_SECRET], ["Claude token", NEW_CLAUDE_TOKEN], ["private key", PRIVATE_KEY], ["public key", PUBLIC_KEY], ["public key type and body", publicIdentity], ["public key body", publicIdentity.split(" ")[1]]]) assert.equal(exposed.includes(secret), false, `output and argv omit the ${label}`);
-  for (const call of done.calls) for (const word of call.words) assert.equal(/PASSWORD\s*=/i.test(word), false, `no password reaches argv: ${call.words.join(" ")}`);
+  for (const call of done.calls) {
+    for (const word of call.words) {
+      for (const match of word.matchAll(/\bPASSWORD\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;]+))/gi)) {
+        const value = match[1] ?? match[2] ?? match[3];
+        assert.ok(value.startsWith("$"), "no literal password reaches command arguments");
+      }
+    }
+  }
 }
 
 test("40.1 · without --apply the installer prints a non-empty ordered plan, runs no mutating command and changes no fixture file", { skip }, async (t) => {
@@ -92,9 +99,20 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
     ["a non-root caller", [], { uid: 42000 }],
     ["no non-root owner", [], { env: { SUDO_USER: "" } }],
     ["an unknown owner", ["--owner", "no-such-owner-40"], {}],
+    ["an invalid owner name", ["--owner", "bad/owner-40"], {}],
+    ["an invalid pool-user name", ["--pool-user", "bad/pool-40"], {}],
+    ["an empty pool-user name", ["--pool-user", ""], {}],
     ["a missing Node directory", ["--node-dir", "/no-such-node-dir-40"], {}],
+    ["the wrong Node version", [], { env: { STORYTREE_TEST_NODE_VERSION: "v23.11.0" } }],
+    ["a missing pnpm launcher", [], { missingPnpm: true }],
     ["a missing Claude executable", ["--claude", "/no-such-claude-40"], {}],
-    ["a missing App folder", ["--app-files", "/no-such-app-files-40"], {}]
+    ["a missing App folder", ["--app-files", "/no-such-app-files-40"], {}],
+    ["a missing automation.json", [], { missingApp: "json" }],
+    ["a missing automation.pem", [], { missingApp: "pem" }],
+    ["a missing required system command", [], { missingCommand: "openssl", pathOnly: true }],
+    ["a missing repository prerequisite", [], { missingRepository: "factory/plugins/micks-agent-runner/box/agent-pool.json" }],
+    ["a non-executable fixed helper", [], { helperNonExecutable: true }],
+    ["a missing backup source", [], { missingBackupSource: true }]
   ];
   for (const [what, extra, settings] of cases) {
     for (const apply of [false, true]) {
@@ -134,6 +152,21 @@ test("40.1 · explicit runtime paths need no node or claude on PATH, and optiona
   succeeded(dockerDone, "dry run without optional rootless Docker commands");
   assert.equal(dockerDone.calls.length, 0, `the no-Docker dry run mutates nothing: ${listed(dockerDone.calls)}`);
   assert.equal(dockerDone.unchanged, true, "the no-Docker dry run preserves fixture files");
+});
+
+test("40.1 · default discovery finds PATH Node and Claude and the owner's App folder, and installs their explicit paths", { skip }, async (t) => {
+  const box = await sandbox(t, { discover: true });
+  const dry = await box.dry();
+  succeeded(dry, "default Node, Claude and App discovery dry run");
+  assert.ok(dry.stdout.includes(join(box.bin, "node")), "the PATH Node becomes the explicit runtime input");
+  assert.ok(dry.stdout.includes(join(box.bin, "claude")), "the PATH Claude becomes the explicit engine input");
+  assert.ok(dry.stdout.includes(join(box.ownerHome, ".storytree", "github-app")), "the owner's default App folder is used");
+  const done = await box.run(["--apply"]);
+  succeeded(done, "default discovery apply");
+  const helper = named(done, "helper-installer")[0];
+  assert.ok(helper?.words.includes(join(box.ownerHome, ".storytree", "github-app")), "the helper receives the discovered App folder");
+  assert.ok(named(done, "install").some((call) => call.words.includes(join(box.bin, "claude"))), "the discovered Claude is installed");
+  noSecrets(done);
 });
 
 test("40.1 · --apply performs the printed top-level command plan in order, adding --apply only to the helper invocation", { skip }, async (t) => {
@@ -238,7 +271,9 @@ test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed root gh reg
     assert.equal(call.runAs, "root", `GitHub registration is part of the root sitting: ${call.words.join(" ")}`);
     assert.equal(call.environment.GH_CONFIG_DIR, "/root/.config/gh", "the root GitHub CLI configuration is explicit");
   }
-  assert.equal(named(done, "git").filter((call) => call.words[1] === "clone").length, 7, "successful registration permits all six keyed clones and the public clone");
+  const firstClones = named(done, "git").filter((call) => call.words[1] === "clone");
+  assert.equal(firstClones.length, 7, "successful registration permits all six keyed clones and the public clone");
+  for (const call of firstClones) assert.equal(existsSync(join(call.words.at(-1), ".git")), true, `the clone completed at ${call.words.at(-1)}`);
   const before = await box.snapshot();
   const rerun = await box.run(["--upload-deploy-keys", "--apply"]);
   succeeded(rerun, "registered keys and existing clones on rerun");
@@ -287,6 +322,17 @@ test("40.2 · --undo is dry-run-first, applies only its printed bounded removal 
   noSecrets(again);
 });
 
+test("40.2 · undo before the pool user exists skips its home cleanup and performs no user or home mutation", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const dry = await box.dry(["--undo"]);
+  succeeded(dry, "undo dry run with no pool user");
+  const done = await box.run(["--undo", "--apply"]);
+  succeeded(done, "undo apply with no pool user");
+  assert.equal(named(done, "runuser").length, 0, `no pool-home script runs without a pool user: ${listed(done.calls)}`);
+  assert.equal(named(done, "useradd").length, 0, "undo never creates the missing user");
+  for (const call of named(done, "rm")) assert.equal(call.words.some((word) => word.startsWith(box.poolHome)), false, "no empty pool-home path is removed");
+});
+
 test("40.2 · undo removes only setup-owned timestamp receipt entries, preserves foreign receipt files and folders, and remains safe to repeat", { skip }, async (t) => {
   const box = await sandbox(t);
   const receipt = join(box.backupSource, "20270101T010203004Z-deadbeef");
@@ -315,8 +361,9 @@ test("40.2 · undo preserves both users, clones, deploy keys, database roles and
   const keptSecrets = await readFile(join(box.ownerHome, ".storytree", "secrets.json"), "utf8");
   const undone = await box.run(["--undo", "--apply"]);
   succeeded(undone, "bounded undo");
-  const text = listed(undone.calls);
+  const text = `${listed(undone.calls)}\n${undone.calls.map((call) => call.stdin).join("\n")}`;
   assert.equal(/(^|\s)(?:userdel|groupdel|dropuser|dropdb)(\s|$)/m.test(text), false, `undo deletes no user or database role: ${text}`);
+  assert.equal(/\bDROP\s+ROLE\b/i.test(text), false, "no DROP ROLE hides in psql stdin");
   for (const kept of [join(box.poolHome, "code"), join(box.poolHome, ".ssh"), join(box.poolHome, ".storytree", "secrets.json"), box.appFiles]) {
     for (const call of named(undone, "rm")) assert.equal(call.words.some((word) => word === kept || word.startsWith(`${kept}/`)), false, `undo preserves ${kept}: ${call.words.join(" ")}`);
   }
@@ -336,7 +383,7 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   succeeded(done, "the confined working environment");
   const text = listed(done.calls);
   assert.ok(named(done, "useradd").some((call) => call.words.includes(POOL_USER) && call.words.some((word) => word === "--system" || /^-[a-zA-Z]*r/.test(word))), `a system pool user: ${text}`);
-  assert.match(text, /subuid|subgid|add-subuids|add-subgids/);
+  assert.deepEqual(named(done, "usermod").find((call) => call.words.includes("--add-subuids"))?.words, ["usermod", "--add-subuids", "100000-165535", "--add-subgids", "100000-165535", POOL_USER], "the exact subordinate uid and gid ranges are configured");
   assert.ok(text.includes(join(box.nodeDir, "node")), `the discovered Node is installed for the pool: ${text}`);
   assert.ok(text.includes(box.claude), `the discovered Claude executable is installed for the pool: ${text}`);
   assert.match(text, /pnpm/);
@@ -374,6 +421,15 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
     if (key.startsWith(box.root)) assert.equal(statSync(key).mode & 0o777, 0o600, `${key} is private`);
   }
   noSecrets(done);
+});
+
+test("40.3 · runtime installation copies each sibling lib, include and share directory that exists beside Node", { skip }, async (t) => {
+  const box = await sandbox(t, { runtimeLayout: true });
+  const done = await box.run(["--apply"]);
+  succeeded(done, "optional sibling runtime layout");
+  for (const folder of ["lib", "include", "share"]) {
+    assert.ok(named(done, "cp").some((call) => call.words.includes(`${join(box.root, folder)}/.`) && call.words.includes(`/opt/storytree-agents/${folder}`)), `${folder} is copied into the fixed runtime: ${listed(done.calls)}`);
+  }
 });
 
 test("40.3 · password-bearing role SQL is fed to psql over stdin without creating an owner-home SQL file", { skip }, async (t) => {
@@ -544,6 +600,17 @@ test("40.4 · apply invokes the fixed helper installer with --node after the poo
   }
 });
 
+test("40.4 · an unexpected loginctl show-user error fails closed before any mutation", { skip }, async (t) => {
+  for (const apply of [false, true]) {
+    const box = await sandbox(t, { poolExists: true, lingerError: "synthetic systemd linger query failure" });
+    const done = await box.run(apply ? ["--apply"] : []);
+    assert.notEqual(done.status, 0, "the unexpected linger error is not treated as Linger=no");
+    assert.match(done.stderr, /synthetic systemd linger query failure/);
+    assert.match(done.stderr, /cannot read the pool user's linger state/);
+    assert.equal(done.calls.filter((call) => !(basename(call.words[0]) === "loginctl" && call.words.includes("show-user"))).length, 0, `only the read-only linger query ran: ${listed(done.calls)}`);
+  }
+});
+
 test("40.4 · rootless Docker setup and info run as the pool user with that user's runtime, Docker socket and session bus", { skip }, async (t) => {
   const box = await sandbox(t);
   const done = await box.run(["--apply"]);
@@ -560,6 +627,15 @@ test("40.4 · rootless Docker setup and info run as the pool user with that user
   }
 });
 
+test("40.4 · a rootless Docker setup tool without docker fails closed rather than reporting successful setup", { skip }, async (t) => {
+  const box = await sandbox(t, { missingDocker: true });
+  const done = await box.run(["--apply"], { pathOnly: true });
+  assert.notEqual(done.status, 0, "the incomplete Docker installation is refused");
+  assert.match(done.stderr, /docker is required when dockerd-rootless-setuptool\.sh is installed/);
+  assert.equal(named(done, "dockerd-rootless-setuptool.sh").length, 0, "rootless setup does not run without docker");
+  assert.equal(named(done, "docker").length, 0, "docker info is not attempted");
+});
+
 test("40.4 · lanes and repository unit configuration are written before any enabled receipt unit, while every old and new pool service, dispatcher, watcher and agent timer stays stopped", { skip }, async (t) => {
   const box = await sandbox(t);
   const dry = await box.dry([], { realHelper: true });
@@ -569,6 +645,9 @@ test("40.4 · lanes and repository unit configuration are written before any ena
   succeeded(done, "apply with repository units installed disabled");
   const text = listed(done.calls);
   assert.ok(text.includes("agent-pool.json") && text.includes("lanes"), `the pool configuration including lanes is written: ${text}\n${done.stdout}`);
+  const lanes = JSON.parse(await readFile(join(box.poolHome, ".storytree", "agent-pool.json"), "utf8"));
+  const expectedLanes = JSON.parse(await readFile(join(PLUGIN, "box", "agent-pool.json"), "utf8"));
+  assert.deepEqual(lanes, expectedLanes, "the actual lanes file is the repository pool configuration");
   const configAt = done.calls.findIndex((call) => call.words.some((word) => word.includes("agent-pool.json")));
   const firstStartAt = done.calls.findIndex((call) => basename(call.words[0]) === "systemctl" && call.words.some((word) => ["start", "restart", "reload-or-restart", "enable"].includes(word)));
   assert.ok(configAt >= 0, `the settings command is recorded: ${text}`);
@@ -600,7 +679,8 @@ test("40.5 · setup gives the selected owner the receipt destination, exports be
   assert.ok(exportAt >= 0, `the fixed exporter runs: ${listed(done.calls)}`);
   assert.ok(closeAt > exportAt, `the export is proved before the owner's home closes: ${listed(done.calls)}`);
   const configuration = `${done.stdout}\n${listed(done.calls)}`;
-  assert.ok(configuration.includes("STORYTREE_LIBRARY_BACKUPS"), `factory-health gets the receipt setting: ${configuration}`);
+  const receiptsConfiguration = await readFile(join(box.poolHome, ".config", "systemd", "user", "factory-health.service.d", "library-backup-receipts.conf"), "utf8");
+  assert.equal(receiptsConfiguration, `[Service]\nEnvironment=STORYTREE_LIBRARY_BACKUPS=${box.exportDest}\n`, "factory-health receives the exact exported receipt destination");
   assert.ok(configuration.includes("factory-health"), `the setting belongs to factory-health: ${configuration}`);
 });
 

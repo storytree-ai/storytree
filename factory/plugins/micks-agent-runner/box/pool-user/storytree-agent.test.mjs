@@ -69,3 +69,21 @@ test("40.6 · the owner launcher starts no dispatcher, watcher, pool service or 
   assert.equal(claude?.words[0], box.engine, "exit propagation comes from the fixed runtime Claude");
   assert.equal(claude?.runAs, POOL_USER, "the failing engine is still the pool user's, not root's");
 });
+
+test("40.6 · the launcher refuses an absent fixed Claude before dropping identity or using the caller's PATH stand-in", { skip }, async (t) => {
+  const box = await launcherFixture(t, { engine: false });
+  const done = box.run([]);
+  assert.notEqual(done.status, 0, "the missing fixed Claude is refused");
+  assert.match(done.stderr, /the fixed root-owned Claude Code is not installed/);
+  assert.equal((await calls(box)).length, 0, "neither the PATH Claude nor runuser runs");
+});
+
+test("40.6 · the launcher refuses an unknown pool user before invoking runuser", { skip }, async (t) => {
+  const box = await launcherFixture(t, { unknownUser: true });
+  const done = box.run([]);
+  assert.notEqual(done.status, 0, "the unknown pool user is refused");
+  assert.match(done.stderr, /no user storytree-agents/);
+  const recorded = await calls(box);
+  assert.equal(recorded.some((call) => basename(call.words[0]) === "runuser"), false, `runuser is not invoked: ${JSON.stringify(recorded)}`);
+  assert.equal(recorded.some((call) => basename(call.words[0]) === "claude"), false, "Claude is not invoked");
+});

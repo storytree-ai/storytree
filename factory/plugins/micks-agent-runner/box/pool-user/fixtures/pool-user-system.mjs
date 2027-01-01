@@ -114,7 +114,7 @@ function gitEffect(root, args, world) {
   const destination = args.at(-1);
   const match = /^git@([^:]+):(.+)\.git$/.exec(args.at(-2));
   const repo = match?.[2];
-  if (world.clonesFail || (world.requireRegisteredKeys && world.registeredKeys[repo] !== PUBLIC_KEY_ID)) return 1;
+  if (world.clonesFail || (world.requireRegisteredKeys && match && world.registeredKeys[repo] !== PUBLIC_KEY_ID)) return 1;
   if (inside(root, destination)) {
     mkdirSync(join(destination, ".git"), { recursive: true });
     if (world.lockfile) writeFileSync(join(destination, "pnpm-lock.yaml"), world.lockfile);
@@ -208,13 +208,14 @@ function standIn(root, name, args, command = name) {
   if (name === "id") {
     const user = args.at(-1)?.startsWith("-") || args.length === 0 ? process.env.STORYTREE_TEST_RUNUSER : args.at(-1);
     const uid = user ? IDS[user] ?? 42001 : Number(process.env.STORYTREE_TEST_UID ?? 0);
+    if (user && !world.users.includes(user)) return 1;
     if (args.includes("-u") || args.length === 0) console.log(uid);
     else if (args.includes("-n")) console.log(user ?? "root");
     else console.log(`uid=${uid}(${user ?? "root"}) gid=42001 groups=42001`);
     return 0;
   }
   if (name === "node" && args.includes("--version")) {
-    console.log("v24.24.0");
+    console.log(process.env.STORYTREE_TEST_NODE_VERSION ?? "v24.24.0");
     return 0;
   }
   const stdin = name === "psql" ? readInput() : "";
@@ -250,6 +251,10 @@ function standIn(root, name, args, command = name) {
     return 0;
   }
   if (name === "loginctl" && args[0] === "show-user") {
+    if (world.lingerError) {
+      console.error(world.lingerError);
+      return 1;
+    }
     if (args[1] === world.poolUser && world.users.includes(world.poolUser) && !world.linger) {
       console.error(`Failed to get user: User ID ${IDS[POOL_USER]} is not logged in or lingering`);
       return 1;
@@ -389,22 +394,36 @@ export async function sandbox(t, options = {}) {
   t.after(() => removeFixture(root));
   const poolUser = options.poolUser ?? POOL_USER;
   const paths = Object.fromEntries(["ownerHome", "poolHome", "appFiles", "nodeDir", "backupSource", "exportDest", "systemdDir", "bin"].map((name) => [name, join(root, name)]));
-  for (const folder of Object.values(paths)) mkdirSync(folder, { recursive: true });
+  for (const [name, folder] of Object.entries(paths)) {
+    if (!(name === "backupSource" && options.missingBackupSource)) mkdirSync(folder, { recursive: true });
+  }
   const { ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, systemdDir, bin } = paths;
   const helperCopy = join(root, "helperCopy");
   const stateFolders = [ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, systemdDir, helperCopy];
   const claude = join(root, "claude");
   await writeFile(join(nodeDir, "node"), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, "node", process.argv.slice(2), ${JSON.stringify(join(nodeDir, "node"))});\n`);
   await chmod(join(nodeDir, "node"), 0o755);
-  await writeFile(join(nodeDir, "pnpm"), "synthetic pnpm launcher");
+  if (!options.missingPnpm) await writeFile(join(nodeDir, "pnpm"), "synthetic pnpm launcher");
   await writeFile(claude, "synthetic claude launcher");
   await chmod(claude, 0o755);
-  await writeFile(join(appFiles, "automation.json"), JSON.stringify({ appId: "4040", installationId: "404040", name: "synthetic-automation" }));
-  await writeFile(join(appFiles, "automation.pem"), PRIVATE_KEY, { mode: 0o600 });
+  if (options.missingApp !== "json") await writeFile(join(appFiles, "automation.json"), JSON.stringify({ appId: "4040", installationId: "404040", name: "synthetic-automation" }));
+  if (options.missingApp !== "pem") await writeFile(join(appFiles, "automation.pem"), PRIVATE_KEY, { mode: 0o600 });
   await mkdir(join(ownerHome, ".storytree"), { recursive: true });
   await writeFile(join(ownerHome, ".storytree", "secrets.json"), JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: OWNER_SECRET }));
   await mkdir(join(ownerHome, ".config", "gcloud"), { recursive: true });
   await writeFile(join(ownerHome, ".config", "gcloud", "application_default_credentials.json"), OWNER_SECRET);
+  if (options.discover) {
+    const defaultApp = join(ownerHome, ".storytree", "github-app");
+    mkdirSync(defaultApp, { recursive: true });
+    cpSync(join(appFiles, "automation.json"), join(defaultApp, "automation.json"));
+    cpSync(join(appFiles, "automation.pem"), join(defaultApp, "automation.pem"));
+  }
+  if (options.runtimeLayout) {
+    for (const folder of ["lib", "include", "share"]) {
+      mkdirSync(join(root, folder), { recursive: true });
+      writeFileSync(join(root, folder, "synthetic-runtime-file"), folder);
+    }
+  }
   const world = {
     users: [OWNER, "root", ...(options.poolExists ? [poolUser] : [])],
     poolUser,
@@ -420,17 +439,25 @@ export async function sandbox(t, options = {}) {
     uploadFails: options.uploadFails ?? false,
     lockfile: options.lockfile ?? "",
     linger: options.linger ?? false,
+    lingerError: options.lingerError ?? "",
     failAt: 0
   };
   saveWorld(root, world);
   for (const name of [...COMMANDS, "getent", "id"]) {
+    if (name === "docker" && options.missingDocker) continue;
     const command = name === "helper-installer" ? join(bin, name) : name;
     const script = `const fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))}); process.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(${name.endsWith(".sh") ? 1 : 2}), ${JSON.stringify(command)});`;
     const executable = name.endsWith(".sh") ? `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} --input-type=module -e ${JSON.stringify(script)} -- "$@"\n` : `#!${process.execPath}\n${script}`;
     await writeFile(join(bin, name), executable);
-    await chmod(join(bin, name), 0o755);
+    if (!(name === "helper-installer" && options.helperNonExecutable)) await chmod(join(bin, name), 0o755);
   }
-  const args = ["--owner", OWNER, "--pool-user", poolUser, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
+  for (const name of ["sh", "cat", "cut", "dirname", "openssl", "sha256sum"]) {
+    if (name === options.missingCommand) continue;
+    symlinkSync(`/usr/bin/${name}`, join(bin, name));
+  }
+  const args = options.discover
+    ? ["--owner", OWNER, "--pool-user", poolUser]
+    : ["--owner", OWNER, "--pool-user", poolUser, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
   const installer = repositoryInstaller(root, options.missingRepository);
   const run = async (extra = [], settings = {}) => {
     saveWorld(root, { ...loadWorld(root), failAt: settings.failAt ?? 0 });
@@ -438,7 +465,7 @@ export async function sandbox(t, options = {}) {
     const done = spawnSync("/bin/bash", [installer, ...args, ...extra], {
       cwd: root,
       env: {
-        PATH: [bin, "/usr/bin", "/bin"].join(delimiter),
+        PATH: settings.pathOnly ? bin : [bin, "/usr/bin", "/bin"].join(delimiter),
         HOME: ownerHome,
         SUDO_USER: OWNER,
         STORYTREE_TEST_UID: String(settings.uid ?? 0),
@@ -467,13 +494,13 @@ export async function sandbox(t, options = {}) {
   return { root, ...paths, helperCopy, claude, poolUser, installedLauncher: join(root, "installed-storytree-agent"), helperInstaller: join(bin, "helper-installer"), args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot(stateFolders), callsFile: join(root, "calls.jsonl") };
 }
 
-export async function backupFixture(t) {
+export async function backupFixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "backup-receipts-40-"));
   t.after(() => removeFixture(root));
   const source = join(root, "source");
   const destination = join(root, "destination");
   await mkdir(source);
-  await mkdir(destination);
+  if (options.destination !== false) await mkdir(destination);
   const id = (day, sequence) => `202701${String(day).padStart(2, "0")}T01020300${sequence}Z-${"deadbeef"}`;
   const receipt = async (folder, { uploaded = true, activity = true } = {}) => {
     await mkdir(folder, { recursive: true });
@@ -505,8 +532,10 @@ export async function launcherFixture(t, options = {}) {
     await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2));\n`);
     await chmod(join(bin, name), 0o755);
   }
-  await writeFile(engine, `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, "claude", process.argv.slice(2), ${JSON.stringify(engine)});\n`);
-  await chmod(engine, 0o755);
+  if (options.engine !== false) {
+    await writeFile(engine, `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, "claude", process.argv.slice(2), ${JSON.stringify(engine)});\n`);
+    await chmod(engine, 0o755);
+  }
   const run = (args = [], settings = {}) => spawnSync("/bin/bash", [launcher, ...args], {
     cwd: root,
     env: { PATH: [bin, "/usr/bin", "/bin"].join(delimiter), HOME: join(root, "owner"), SUDO_USER: OWNER, STORYTREE_TEST_UID: String(settings.uid ?? 0), STORYTREE_POOL_USER_REPORT: report, ...settings.env },

@@ -25,9 +25,9 @@ What is his, on top of the copy:
   this plugin's `watch.mjs hand` on the box (`factory/plugins/micks-agent-runner/src` of the box's
   checkout), in that checkout.
 - **The cloud lanes' reports**, `src/lane-reports.mjs` (ADR-1628 D2): the box's dispatcher looks in the
-  `<project_id>-lane-reports` bucket at most every 5 minutes, with the reader's key at
-  `~/.storytree/lane-reports/reader.json`, and records each report once, quoted as data, on its increment and on its
-  lane's row in `pool-cloud.json`. It deletes nothing (the bucket's lifecycle rule does), and `src/health.mjs` says how
+  `<project_id>-lane-reports` bucket at most every 5 minutes, with the box's own Google login (a service account's key
+  at `~/.config/gcloud/application_default_credentials.json`), and records each report once, quoted as data, on its
+  increment and on its lane's row in `pool-cloud.json`. It deletes nothing (the bucket's lifecycle rule does), and `src/health.mjs` says how
   collecting stands.
 - **The lanes folder's sweep**, `src/sweep.mjs`: deletes a lane's logs and sessions (`pool-`, `night-`, `mintlib-`, `gate-`) unchanged
   for 30 days, gzips a lane `.log` unchanged for a day, caps `factory-health/timer.log` at 10 MiB and keeps everything else;

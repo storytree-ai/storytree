@@ -18,14 +18,17 @@ export async function reportBucket({ keyFile, fetch = globalThis.fetch, now = Da
   let key, assertion;
   try {
     key = JSON.parse(await readFile(keyFile, "utf8"));
-    if (!key.client_email || !key.project_id) throw new Error("incomplete");
-    const second = Math.floor(now() / 1000);
-    const unsigned = `${encoded({ alg: "RS256", typ: "JWT" })}.${encoded({ iss: key.client_email, scope: SCOPE, aud: TOKEN_URL, iat: second, exp: second + 3600 })}`;
-    assertion = `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), key.private_key).toString("base64url")}`;
+    if (key.type === "service_account") {
+      if (!key.client_email || !key.project_id) throw new Error("incomplete");
+      const second = Math.floor(now() / 1000);
+      const unsigned = `${encoded({ alg: "RS256", typ: "JWT" })}.${encoded({ iss: key.client_email, scope: SCOPE, aud: TOKEN_URL, iat: second, exp: second + 3600 })}`;
+      assertion = `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), key.private_key).toString("base64url")}`;
+    }
   } catch (error) {
     if (error.code === "ENOENT") return undefined;
-    throw new Error("the reader's key file cannot be read");
+    throw new Error("the box's Google login cannot be read");
   }
+  if (!assertion) throw new Error("the box's Google login is not a service account");
   const ask = async (what, url, init) => {
     let response, text;
     try {

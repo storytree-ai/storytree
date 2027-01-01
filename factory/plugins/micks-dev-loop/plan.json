@@ -3180,10 +3180,10 @@
           }
         },
         {
-          "title": "22.2 · It needs no plan, library or running app and writes nothing: it reads the checkout alone, and what it found is its answer, for the caller to record.",
+          "title": "22.2 · It needs no plan, library or running app and changes no file, staged change or ref: it reads the checkout alone, and what it found is its answer, for the caller to record. Only for a change that records a copied folder (22.20) does it leave anything, git objects that no ref names.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can run it on a bare checkout with no library and confirm it writes nothing."
+            "reason": "A test can run it on a bare checkout with no library, and on one that records a copied folder, and confirm that no file, staged change or ref changed."
           }
         },
         {

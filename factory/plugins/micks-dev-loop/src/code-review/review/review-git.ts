@@ -47,6 +47,7 @@ export function worktreeChange(cwd: string): WorktreeChange {
     mark = { head, from };
   } catch {
   }
+  const parted = mark;
   if (mark !== undefined) mark = { ...mark, from: movedBase(cwd, mark.from) };
   const up = git("rev-parse", "--show-cdup").trim();
   return {
@@ -54,8 +55,8 @@ export function worktreeChange(cwd: string): WorktreeChange {
     ...(base === undefined ? {} : { base }),
     ...(mark === undefined ? {} : { mark }),
     root: up === "" ? cwd : resolvePath(cwd, up),
-    since: (earlier) => diffSince(git, earlier, (commit) => git("diff", commit)),
-    foreign: (earlier) => foreignTo(git, mark, earlier),
+    since: (earlier) => diffSince(git, earlier, (commit) => git("diff", movedBase(cwd, commit))),
+    foreign: (earlier) => foreignTo(git, parted, earlier),
   };
 }
 

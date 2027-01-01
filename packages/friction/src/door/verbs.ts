@@ -37,7 +37,7 @@ const frictionNew = verb({
     family: "friction",
     name: "new",
     summary: "file friction with concrete evidence and its impact",
-    usage: "friction new --title <t> --description … --statement … --evidence <text|@file> --impact … [--links a,b] [--increment <increment>] [--about-storytree] [--none-match]",
+    usage: "friction new --title <t> --description … --statement … --evidence <text|@file> --impact … [--links a,b] [--increment <increment>] [--none-match]",
   },
   tool: {
     name: "record_friction",
@@ -51,11 +51,10 @@ const frictionNew = verb({
     impact: { kind: "text", describe: "what it cost" },
     links: { kind: "text", optional: true, describe: "what it links to, comma-separated" },
     increment: { kind: "text", optional: true, describe: "the increment it happened in, when you were driving one" },
-    "about-storytree": { kind: "switch", describe: "it is a defect in storytree itself (its tools, app or guidance), not in this project: the reply carries a draft issue the user may send storytree's maintainers, if they choose" },
     "none-match": { kind: "switch", describe: "none of the closest earlier reports filing showed is this problem: file it new" },
   },
   writes: true,
-  async act({ "about-storytree": aboutStorytree, "none-match": noneMatch, ...input }, context: VerbContext) {
+  async act({ "none-match": noneMatch, ...input }, context: VerbContext) {
     const { closestFriction, frictionHome, recordFriction } = await import("../filing/capture.js");
     const home = frictionHome(context.library);
     const closest = await closestFriction(home, { title: input.title, statement: input.statement });
@@ -78,18 +77,7 @@ const frictionNew = verb({
     } as never, context.writer!);
     const where = home === context.library ? "" : ` in factory ${home.name}'s library, from project ${context.library.name}`;
     const next = where === "" ? [{ command: `library read ${note.id}`, why: "read it whole" }] : [];
-    if (!aboutStorytree) return { text: `Recorded friction ${note.id}${where}.`, data: { id: note.id }, next };
-    const { issueDraft } = await import("./issue-draft.js");
-    const draft = issueDraft({ ...input, project: context.project, folder: context.folder });
-    return {
-      text: [
-        `Recorded friction ${note.id}${where || " in this project's library"}, which storytree's maintainers cannot see.`,
-        "It stays in the user's library. Sending it to storytree's maintainers is the user's call: do not prompt them for it with each filing; mention this draft issue only if they ask, or if you judge they would want it. They open it, review it on GitHub and submit it themselves (paths and the project's name are stripped); storytree sends nothing:",
-        draft,
-      ].join("\n"),
-      data: { id: note.id, issueDraft: draft },
-      next,
-    };
+    return { text: `Recorded friction ${note.id}${where}.`, data: { id: note.id }, next };
   },
 });
 
@@ -245,7 +233,7 @@ export const FRICTION_FAMILIES: readonly VerbFamily[] = [
 ];
 
 export const frictionGuidance: readonly string[] = [
-  "File what fought you: `record_friction` when something got in your way, with concrete evidence (marked about storytree when the defect is storytree's own, so the user can choose to send it on), and `reinforce` the existing item when it happens again, with its own (filing first shows the closest earlier reports: reinforce the one that is the same problem, or file it again marked none-match); `record_resteer` when the owner redirects you, quoting their own words. Before landing, `friction_drain` hands you up to three reports other sessions filed, each with its lookalikes: read each, judge those sharing its root cause as one theme, then `route` it once with its reason, naming the theme.",
+  "File what fought you: `record_friction` when something got in your way, with concrete evidence, and `reinforce` the existing item when it happens again, with its own (filing first shows the closest earlier reports: reinforce the one that is the same problem, or file it again marked none-match); `record_resteer` when the owner redirects you, quoting their own words. Before landing, `friction_drain` hands you up to three reports other sessions filed, each with its lookalikes: read each, judge those sharing its root cause as one theme, then `route` it once with its reason, naming the theme.",
 ];
 
 export const FRICTION_TOOLS = FRICTION_FAMILIES.flatMap((family) => family.verbs);

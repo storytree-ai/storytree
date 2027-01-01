@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { commandAt } from "./leading-words.js";
 
-export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; target?: boolean };
+export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean; cut?: boolean }[]; target?: boolean };
 export type Operator = { op: string; body?: string; quoted?: boolean; closed?: boolean; at?: number };
 export type Mode = "whole" | "inside" | "bare";
 type Token = Word | Operator;
@@ -16,7 +16,8 @@ export const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
-const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
+const REFERENCE = /^\$(?:(\w+)|\{(\w+)(##\*\/)?\})/;
+const QUIETED = /(?<=[^\\][ \t])2>[ \t]*\/dev\/null[ \t]*$/;
 
 export const ticks = ({ word, live }: Word): number[] => live.filter(({ at, bare }) => bare && word[at] === "`").map(({ at }) => at);
 
@@ -84,8 +85,8 @@ function opaque(text: string): string {
 }
 
 function referenceAt(command: string, i: number, at: number, bare: boolean): Word["live"][number] {
-  const [matched = "", plain, braced] = REFERENCE.exec(command.slice(i)) ?? [];
-  return { at, name: plain ?? braced, length: matched.length, bare };
+  const [matched = "", plain, braced, cut] = REFERENCE.exec(command.slice(i)) ?? [];
+  return { at, name: plain ?? braced, length: matched.length, bare, ...(cut === undefined ? {} : { cut: true }) };
 }
 
 function doubleQuoted(command: string, from: number, offset: number, whole: boolean, live: Word["live"]): { text: string; after: number; whole: boolean } {
@@ -189,24 +190,25 @@ function expanded({ word, live }: Word, known: Known, keepInName = false): strin
   let text = "";
   let done = 0;
   let kept: number | undefined;
-  for (const { at, name, length, bare } of live) {
+  for (const { at, name, length, bare, cut } of live) {
     const substituted = name === undefined && length > 0;
     const value = substituted ? "$(…)" : known.get(name ?? "");
-    if (substituted || typeof value !== "string") {
+    if (bare && typeof value === "string" && /[\s*?[]/.test(value)) return undefined;
+    if (substituted || cut || typeof value !== "string") {
       if (!keepInName || (!substituted && name === undefined)) return undefined;
       kept ??= text.length + at - done;
     }
-    if (typeof value !== "string") continue;
-    if (bare && /[\s*?[]/.test(value)) return undefined;
-    text += word.slice(done, at) + value;
+    const shown = cut ? `\${${name}}` : value;
+    if (typeof shown !== "string") continue;
+    text += word.slice(done, at) + shown;
     done = at + length;
   }
   text += word.slice(done);
   return kept !== undefined && text.includes("/", kept) ? undefined : text;
 }
 
-function made(words: readonly Token[], known: Known, folder: string): string | undefined {
-  const [name, ...args] = words.map((token) => ("word" in token ? expanded(token, known) : undefined));
+function made(inner: string, known: Known, folder: string): string | undefined {
+  const [name, ...args] = tokens(inner.replace(QUIETED, "")).map((token) => ("word" in token ? expanded(token, known) : undefined));
   if (name !== "mktemp" || known.has("TMPDIR")) return undefined;
   let under: string | undefined;
   const templates: string[] = [];
@@ -221,12 +223,18 @@ function made(words: readonly Token[], known: Known, folder: string): string | u
 }
 
 function valueOf(assignment: Word, from: number, known: Known, folder: string): string | undefined {
-  const inQuotes = assignment.live[0]?.at === from ? /^\$\((.*)\)$/s.exec(assignment.word.slice(from))?.[1] : undefined;
-  return inQuotes === undefined ? expanded(assignment, known)?.slice(from) : made(tokens(inQuotes), known, folder);
+  const { word, live } = assignment;
+  const [first, ...later] = live;
+  if (first?.at !== from || first.name !== undefined || first.length === 0 || !word.startsWith("$(", from)) return expanded(assignment, known)?.slice(from);
+  const end = from + first.length;
+  const stem = made(word.slice(from + 2, end - 1), known, folder);
+  const rest = expanded({ word: word.slice(end), live: later.map((each) => ({ ...each, at: each.at - end })) }, known);
+  return stem === undefined || rest === undefined ? undefined : stem + rest;
 }
 
 function assign(argv: readonly Word[], known: Known, folder: string): void {
-  const counts = (argv[0]?.word === "export" ? argv.slice(1) : argv).every(({ word }) => ASSIGNMENT.test(word));
+  const own = argv[0]?.word === "do" ? argv.slice(1) : argv;
+  const counts = (own[0]?.word === "export" ? own.slice(1) : own).every(({ word }) => ASSIGNMENT.test(word));
   const sets = argv.some(({ word }) => SETTERS.test(word));
   for (const each of argv) {
     const [prefix = "", name, append] = ASSIGNMENT.exec(each.word) ?? [];
@@ -289,15 +297,29 @@ export function script(args: readonly string[]): string | undefined {
   return flag < 0 ? undefined : args.slice(flag + 1).find((arg) => !arg.startsWith("-"));
 }
 
-function written(argv: readonly string[], landed: readonly string[], folder: string): ShellWrites {
+function unsetIn({ live }: Word, known: Known): string[] {
+  return live.flatMap(({ name }) => (name === undefined || known.has(name) ? [] : [name]));
+}
+
+function landing(folder: string, target: string, unset: readonly string[], moved: readonly string[]): Write {
+  return { file: path.resolve(folder, target), unset: path.isAbsolute(target) ? [...unset] : [...moved, ...unset] };
+}
+
+function written(argv: readonly string[], landed: readonly string[], unset: readonly string[][], folder: string, moved: readonly string[]): NamedWrites {
   const none = { files: [], interpreters: [] };
   const [first, ...args] = argv;
   if (first === undefined) return none;
   const name = path.basename(first);
-  const lands = new Map(argv.map((word, i) => [word, landed[i]!]));
-  const files = (found: string[]) => ({ files: found.map((file) => path.resolve(folder, lands.get(file) ?? file)), interpreters: [] });
+  const places = new Map(argv.map((word, i) => [word, i]));
+  const files = (found: string[]) => ({
+    files: found.map((file) => {
+      const i = places.get(file);
+      return i === undefined ? landing(folder, file, unset.flat(), moved) : landing(folder, landed[i]!, unset[i]!, moved);
+    }),
+    interpreters: [],
+  });
   if (oneLiner(name, args)) return { files: [], interpreters: [name] };
-  if ((name === "sh" || name === "bash") && script(args) !== undefined) return shellWrites(script(args)!, folder);
+  if ((name === "sh" || name === "bash") && script(args) !== undefined) return namedWrites(script(args)!, folder, moved);
   if (name === "tee") return files(operands(args, []));
   if (name === "touch") return files(operands(args, ["-d", "-r", "-t"]));
   if (name === "sed") return files(inPlace(args, ["-e", "-f"]));
@@ -308,11 +330,19 @@ function written(argv: readonly string[], landed: readonly string[], folder: str
 }
 
 export type ShellWrites = { files: string[]; interpreters: string[] };
+export type Write = { file: string; unset: string[] };
+export type NamedWrites = { files: Write[]; interpreters: string[] };
 
-export function shellWrites(command: string, folder: string, given: Known = new Map()): ShellWrites {
-  const found: ShellWrites = { files: [], interpreters: [] };
-  const outer: { here: string; known: Known }[] = [];
+export function shellWrites(command: string, folder: string): ShellWrites {
+  const { files, interpreters } = namedWrites(command, folder);
+  return { files: files.map(({ file }) => file), interpreters };
+}
+
+export function namedWrites(command: string, folder: string, from: readonly string[] = [], given: Known = new Map()): NamedWrites {
+  const found: NamedWrites = { files: [], interpreters: [] };
+  const outer: { here: string; moved: readonly string[]; known: Known }[] = [];
   let here = folder;
+  let moved = from;
   let known = given;
   let argv: Word[] = [];
   const all = [...tokens(command, "bare"), { op: ";" }];
@@ -320,7 +350,7 @@ export function shellWrites(command: string, folder: string, given: Known = new 
     for (const { at, name, length, bare } of live) {
       if (!bare || name !== undefined || length === 0) continue;
       const inner = new Map(known);
-      const { files, interpreters } = shellWrites(substitutionText(word, at, at + length), here, inner);
+      const { files, interpreters } = namedWrites(substitutionText(word, at, at + length), here, moved, inner);
       unsettle(known, inner);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
@@ -337,25 +367,26 @@ export function shellWrites(command: string, folder: string, given: Known = new 
       readWithin(next);
       const target = expanded(next, known, true) ?? next.word;
       i += 1;
-      if (WRITES.has(token.op) && !(token.op === ">&" && /^(\d+|-)$/.test(target)) && !target.startsWith("/dev/")) found.files.push(path.resolve(here, target));
+      if (WRITES.has(token.op) && !(token.op === ">&" && /^(\d+|-)$/.test(target)) && !target.startsWith("/dev/")) found.files.push(landing(here, target, unsetIn(next, known), moved));
     } else {
       const last = argv.at(-1);
       if (token.op === "(" && last?.word.endsWith("=")) last.live.push({ at: last.word.length, name: undefined, length: 0, bare: true });
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
+      const unset = argv.map((each) => unsetIn(each, known));
       const { at, external } = commandAt(words);
       const run = words.slice(at);
-      const { files, interpreters } = written(run, landed.slice(at), here);
+      const { files, interpreters } = written(run, landed.slice(at), unset.slice(at), here, moved);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);
       if (SOURCES.test(run[0] ?? "")) for (const name of known.keys()) known.set(name, null);
       const into = !external && (run[0] === "cd" || run[0] === "pushd") ? operands(run.slice(1), [])[0] : undefined;
-      if (into !== undefined && into !== "-") here = path.resolve(here, into);
-      if (token.op === "(") outer.push({ here, known: new Map(known) });
+      if (into !== undefined && into !== "-") ({ file: here, unset: moved } = landing(here, into, unset[words.indexOf(into, at)]!, moved));
+      if (token.op === "(") outer.push({ here, moved, known: new Map(known) });
       if (token.op === ")") {
         const inner = known;
-        ({ here, known } = outer.pop() ?? { here, known });
+        ({ here, moved, known } = outer.pop() ?? { here, moved, known });
         unsettle(known, inner);
       }
       argv = [];

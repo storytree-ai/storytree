@@ -17,6 +17,7 @@
     "@storytree/keys": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
+    "@storytree/session-management": "workspace:*",
     "pg": "^8.23.0",
     "tsx": "^4.23.15"
   },

@@ -15,6 +15,7 @@ export interface RunOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly now: Date;
   readonly home?: string;
+  readonly lanesDir?: string;
   readonly tell?: (title: string, what: string, about: string) => void;
   readonly projects?: readonly Project[];
   readonly overnightLog?: string;
@@ -114,8 +115,8 @@ interface PrepAttemptJournal {
   readonly resolvedAt?: string;
 }
 
-function questionPrepBrief(home: string): string {
-  const dir = path.join(home, "storytree-lanes", "question-prep");
+function questionPrepBrief(lanesDir: string): string {
+  const dir = path.join(lanesDir, "question-prep");
   let names: string[];
   try {
     names = readdirSync(dir).filter((name) => name.endsWith(".questions.json")).sort();
@@ -147,7 +148,7 @@ export function startRun(options: RunOptions): { readonly code: number; readonly
   mkdirSync(options.runsDir, { recursive: true });
   const files = runFiles(options.runsDir, options.now);
   const home = options.home ?? os.homedir();
-  const additions = [projectsBrief(options.projects ?? [], options.repoDir), wakesBrief(options.carried ?? []), questionPrepBrief(home)].filter((one) => one !== "").join("\n\n");
+  const additions = [projectsBrief(options.projects ?? [], options.repoDir), wakesBrief(options.carried ?? []), questionPrepBrief(options.lanesDir ?? path.join(home, "storytree-lanes"))].filter((one) => one !== "").join("\n\n");
   writeFileSync(files.brief, managerBrief(options.instructions, options.now, additions, options.kind));
   const [command = "", ...args] = options.runLane;
   const env = runEnvironment(options.env, home);

@@ -26,7 +26,7 @@ from the library, which storytree's CI cannot:
   `src/desktop-lag.mjs`, `src/lag-box.mjs`, `src/lag-service.mjs`, `src/lag-seed.mjs`). They queue behind the heavy-run lock
   (`src/heavy-lock.mjs`).
 - `storytree lag-instruments tailscale -- day|sample|install` (contracts 8.37-8.38): the Mint box's bytes per Tailscale
-  peer, sampled every 5 minutes by a systemd user timer into `~/storytree-lanes/tailscale-bytes/samples.jsonl`, and a
+  peer, sampled every 5 minutes by a systemd user timer into `tailscale-bytes/samples.jsonl` in the pool's lanes folder, and a
   UTC day's reading that sums each peer's rises through counter resets (`src/tailscale-bytes.mjs`), so a day of the
   per-reader read report can be checked against what crossed the wire.
 - `storytree repo-carry settings|releases|starting-tree -- <words>` (contracts 11.1-11.4), which the repo flip's runbook

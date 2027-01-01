@@ -6,8 +6,9 @@
 # under the shared night-checkout.lock. Lanes run detached; lines go to pool-hand.status.
 # Usage: launch-pool-hand.sh <increment> [...]      (run it detached: setsid nohup bash launch-pool-hand.sh … &)
 set -u
-L="$HOME/storytree-lanes"; R="$HOME/code/storytree03"; A="$R/factory/plugins/micks-agent-runner/src"
+R="$HOME/code/storytree03"; A="$R/factory/plugins/micks-agent-runner/src"
 command -v node >/dev/null 2>&1 || PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$PATH"
+L=$(node "$A/lanes-folder.mjs") || exit
 say() { echo "$(date -u +%FT%TZ) $*" >> "$L/pool-hand.status"; }
 for inc in "$@"; do
   (

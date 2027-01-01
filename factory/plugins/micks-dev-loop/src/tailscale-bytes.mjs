@@ -4,7 +4,9 @@ import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LOG = path.join(homedir(), "storytree-lanes", "tailscale-bytes", "samples.jsonl");
+import { poolConfig } from "micks-agent-runner/pool-config";
+
+const LOG = path.join(poolConfig().lanesDir, "tailscale-bytes", "samples.jsonl");
 const PERIOD_MINUTES = 5;
 
 export function sampleOf(status, at = new Date()) {

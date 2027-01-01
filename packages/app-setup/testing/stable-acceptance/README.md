@@ -4,7 +4,7 @@ Before stable moves, a model-driven user on the old laptop installs that exact b
 would and builds a project end to end; when that passes, the owner gets one yes-or-no question, and his yes pins it.
 This folder holds the run (`harness/run.sh`), its judge (`harness/judge.sh`, `harness/criteria.md`) and the routine
 that starts it every fortnight (`harness/fortnight.sh`, installed on the Mint box by `harness/install-timer.sh`).
-Evidence stays out of the repository's history: each run writes `~/storytree-lanes/stable-acceptance/<stamp>-<version>/`
+Evidence stays out of the repository's history: each run writes `stable-acceptance/<stamp>-<version>/` in the pool's lanes folder
 on the Mint box.
 
 ## Status, 2026-10-16
@@ -68,7 +68,7 @@ The run exits non-zero when the judge does not pass or the last `UPGRADE:` line 
 - **Never copy a Claude Code sign-in between users.** On 2026-10-16 a trial user given a copy of the laptop's
   sign-in refreshed it; the refresh rotated the token, and the laptop's own Claude Code was signed out until the
   owner signs in again. The run uses a token made for it (`claude setup-token`), kept on the Mint box at
-  `~/storytree-lanes/secrets/stable-acceptance.claude-token` (or `STABLE_ACCEPTANCE_TOKEN_FILE`). A token pasted
+  `secrets/stable-acceptance.claude-token` in that folder (or `STABLE_ACCEPTANCE_TOKEN_FILE`). A token pasted
   from a wrapped terminal line arrives with spaces in it, which Claude Code reads as no sign-in: the run strips them.
 - **The run's user has no browser.** It never signed in at the desktop, so Windows refuses to open any link for it, and
   the feedback page's Open GitHub draft falls back to "copy your prepared text"; the judge counts that as taken.

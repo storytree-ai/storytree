@@ -4,7 +4,8 @@
 # timer (src/lag-box.mjs in Mick's factory plugin micks-dev-loop), it needs Linger=yes. Usage: install-timer.sh [--dry-run]
 set -euo pipefail
 REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-RUNNER=$HOME/storytree-lanes/stable-acceptance/runner
+LANES=$(node "$REPO/factory/plugins/micks-agent-runner/src/lanes-folder.mjs")
+RUNNER=$LANES/stable-acceptance/runner
 UNITS=$HOME/.config/systemd/user
 PNPM=$(command -v pnpm); NODE_DIR=$(dirname "$(command -v node)")
 GH=$(command -v gh || true); GH_DIR=${GH:+$(dirname "$GH"):}
@@ -24,8 +25,8 @@ ExecStartPre=/usr/bin/git -C $RUNNER checkout -q --detach FETCH_HEAD
 ExecStartPre=/bin/sh -c 'cd $RUNNER && exec $PNPM install --frozen-lockfile'
 ExecStart=/bin/bash $RUNNER/packages/app-setup/testing/stable-acceptance/harness/fortnight.sh
 TimeoutStartSec=6h
-StandardOutput=append:$HOME/storytree-lanes/stable-acceptance/timer.log
-StandardError=append:$HOME/storytree-lanes/stable-acceptance/timer.log
+StandardOutput=append:$LANES/stable-acceptance/timer.log
+StandardError=append:$LANES/stable-acceptance/timer.log
 "
 timer="[Unit]
 Description=Storytree: look every Monday whether the stable acceptance run is due

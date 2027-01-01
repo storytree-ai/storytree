@@ -5,16 +5,18 @@ import { fileURLToPath } from "node:url";
 import { leasesPool } from "@storytree/leases";
 import { connect } from "@storytree/library";
 import { locateLibrary } from "@storytree/project-and-caller";
+import { poolLanes } from "@storytree/session-management/schedules/pool-record";
 import { openLeaseCore, runManagerOnBox } from "../box-run.js";
 import { boxProjects, managerRunLane } from "../run.js";
 import { wakesDir } from "../wakes.mjs";
 
 const home = os.homedir();
-const lanes = path.join(home, "storytree-lanes");
+const lanes = await poolLanes(home);
 const runsDir = path.join(lanes, "manager-runs");
 const { lines, code } = await runManagerOnBox({
   instructions: readFileSync(fileURLToPath(new URL("../../SKILL.md", import.meta.url)), "utf8"),
   runsDir,
+  lanesDir: lanes,
   runLane: managerRunLane(lanes),
   repoDir: path.join(home, "code", "storytree03"),
   env: process.env,

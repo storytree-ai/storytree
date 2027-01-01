@@ -31,7 +31,7 @@ What is his, on top of the copy:
   collecting stands.
 - **The lanes folder's sweep**, `src/sweep.mjs`: deletes a lane's logs and sessions (`pool-`, `night-`, `mintlib-`, `gate-`) unchanged
   for 30 days, gzips a lane `.log` unchanged for a day, caps `factory-health/timer.log` at 10 MiB and keeps everything else;
-  `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps (a dry run prints and changes nothing);
+  `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps the configured lanes folder, or `<dir>` (a dry run prints and changes nothing);
   `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer. `--help` prints the usage, and any other
   argument, or a `--lanes` with no folder, is refused with it; neither changes anything.
 - **The GitHub token helper**, `src/token-helper.mjs`, installed by `box/token-helper/install.sh` as a fixed copy
@@ -69,7 +69,8 @@ machine reading the file.
   repository this plugin stands in (in a factory clone, the one its `storytree` link names).
 - `machineCheckout`: the pool's checkout on `machine`, as written there (its own `~`), where a hand-over over ssh runs; by
   default `checkout`.
-- `lanes`: the folder of briefs, logs, hand-offs and the pool's controls; by default `~/.storytree/agent-pool`.
+- `lanes`: the folder of briefs, logs, hand-offs and the pool's controls; by default `~/.storytree/agent-pool`. The box's
+  scripts and units ask `node src/lanes-folder.mjs` for it.
 - `briefs`: a folder whose `pool-brief*.md`, where it holds one, a lane is briefed with in place of the one in `src/`; by
   default none.
 - `addDirs`: folders each engine may write besides its worktree (the lanes folder is always one).

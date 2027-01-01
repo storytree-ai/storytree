@@ -171,7 +171,7 @@ function laneKeeper({ lanesDir, mine, dated, ...ending }) {
 
 function laneEndings(b, dated) {
   const mine = new Set();
-  const engineRuns = async (pid) => Boolean(pid) && isEngine(await b.argsOf(pid));
+  const engineRuns = async (pid) => Boolean(pid) && b.argsOf(pid, { strict: true }).then(isEngine, () => true);
   const ending = { lanesDir: b.lanesDir, mine, dated, sessionOf, storytreeFor: b.storytreeFor, exited: b.exited };
   return { engineRuns, keeping: laneKeeper(ending), tidy: () => endLeftLanes({ ...ending, engineRuns }) };
 }
@@ -247,7 +247,9 @@ function spiller({ cloud, cloudLive, machineOnly, idleMs, now, survey, lanes, po
     try {
       const found = await survey();
       await cloudLive(found);
-      if (await wanted()) await cloud.overflow(found, { attempts: pool.attempts, running: [...new Set([...pool.running.keys(), ...await lanes().catch(() => [])])] });
+      if (!await wanted()) return;
+      const running = [...new Set([...pool.running.keys(), ...await lanes().catch(() => [])])];
+      if (!pool.leaving.aborted) await cloud.overflow(found, { attempts: pool.attempts, running });
     } catch (error) { dated(`cloud overflow skipped (${firstLine(error)})`); }
   };
 }
@@ -387,9 +389,11 @@ async function processes() {
   return readProcesses({ run });
 }
 
-export async function argsOf(pid) {
-  if (windows) return (await processes().catch(() => "")).split("\n").find((row) => row.startsWith(`${pid} `))?.replace(/^\d+ \d+ /, "") ?? "";
-  return (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0").join(" ").trim();
+export async function argsOf(pid, { strict = false, windows: onWindows = windows, processes: list = processes } = {}) {
+  const read = onWindows
+    ? list().then((table) => table.split("\n").find((row) => row.startsWith(`${pid} `))?.replace(/^\d+ \d+ /, "") ?? "")
+    : readFile(`/proc/${pid}/cmdline`, "utf8").then((text) => text.split("\0").join(" ").trim(), (error) => { if (error.code === "ENOENT") return ""; throw error; });
+  return strict ? read : read.catch(() => "");
 }
 
 export function mainCheckout(checkout) {

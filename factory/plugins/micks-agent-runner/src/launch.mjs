@@ -180,7 +180,7 @@ function laneKeeper({ lanesDir, mine, dated, ...ending }) {
 
 function laneEndings(b, dated) {
   const mine = new Set();
-  const engineRuns = async (pid) => Boolean(pid) && isEngine(await b.argsOf(pid));
+  const engineRuns = async (pid) => Boolean(pid) && b.argsOf(pid, { strict: true }).then(isEngine, () => true);
   const ending = { lanesDir: b.lanesDir, mine, dated, sessionOf, storytreeFor: b.storytreeFor, exited: b.exited };
   return { engineRuns, keeping: laneKeeper(ending), tidy: () => endLeftLanes({ ...ending, engineRuns }) };
 }
@@ -285,7 +285,8 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
     spilled = now();
     try {
       const found = surveyed ?? await survey();
-      await cloud.overflow(found, { attempts, running: await taken() });
+      const held = await taken();
+      if (!leaving.aborted) await cloud.overflow(found, { attempts, running: held });
     } catch (error) { dated(`cloud overflow skipped (${String(error.message).split("\n")[0]})`); }
   };
   const noteRefusals = () => {
@@ -371,9 +372,11 @@ async function processes() {
   return (await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout;
 }
 
-export async function argsOf(pid) {
-  if (windows) return (await processes().catch(() => "")).split("\n").find((row) => row.startsWith(`${pid} `))?.replace(/^\d+ \d+ /, "") ?? "";
-  return (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0").join(" ").trim();
+export async function argsOf(pid, { strict = false, windows: onWindows = windows, processes: list = processes } = {}) {
+  const read = onWindows
+    ? list().then((table) => table.split("\n").find((row) => row.startsWith(`${pid} `))?.replace(/^\d+ \d+ /, "") ?? "")
+    : readFile(`/proc/${pid}/cmdline`, "utf8").then((text) => text.split("\0").join(" ").trim(), (error) => { if (error.code === "ENOENT") return ""; throw error; });
+  return strict ? read : read.catch(() => "");
 }
 
 export function mainCheckout(checkout) {

@@ -26,6 +26,7 @@ const snapshot: ProjectSnapshot = {
   history: [{ seq: 1, recordId: "term_private", type: "term", action: "created", record: { meaning: "private historical text" }, at: "then" }],
 };
 const stamp = "2026-10-08T00-00-00-000Z.json";
+const LOAD_UTILITY = "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')";
 const windowsOnly = { skip: process.platform !== "win32" ? "platform:win32: Windows Authz effective-access proof runs on Windows CI" : false, timeout: 300_000 };
 
 for (const existing of [false, true]) {
@@ -130,6 +131,21 @@ test("39.5 · the PowerShell a backup runs on Windows never compiles a type with
     const commands = script.split("\n").filter((line) => !line.trimStart().startsWith("#")).join("\n");
     assert.doesNotMatch(commands, /\bAdd-Type\b/i);
   }
+});
+
+test("39.5 · every PowerShell script a backup runs on Windows loads Microsoft.PowerShell.Utility by its full path under $PSHOME as its first line", async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-acl-module-"));
+  t.after(() => removeTemp(dir));
+  fs.mkdirSync(path.join(dir, "synthetic"));
+  fs.writeFileSync(path.join(dir, "synthetic", "2026-10-07T00-00-00-000Z.json"), "{}\n");
+  const calls: PowerShellCall[] = [];
+  standInForWindows(t, (call) => { calls.push(call); createEmpty(call); });
+
+  await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshotPages: pagesOf(snapshot) } });
+
+  const kinds = new Set(calls.flatMap(({ entries }) => entries.map(({ kind }) => kind)));
+  assert.deepEqual([...kinds].sort(), ["create", "directory", "file"], "the scripts that repair, make the folders and create the partial were all run");
+  for (const { script } of calls) assert.equal(script.split("\n")[0], LOAD_UTILITY);
 });
 
 test("39.5 · the Windows script's file-exists exit (status 73) is refused as EEXIST, with no snapshot bytes written", async (t) => {

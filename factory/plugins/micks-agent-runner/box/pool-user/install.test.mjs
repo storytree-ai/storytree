@@ -253,13 +253,13 @@ test("40.2 · first apply survives unregistered deploy keys, prints public-key p
   noSecrets(done);
 });
 
-test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed root gh registrations, captures key lists, permits their clones and mutates neither keys nor clones on rerun", { skip }, async (t) => {
+test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed gh registrations with the owner's existing sign-in, captures key lists, permits their clones and mutates neither keys nor clones on rerun", { skip }, async (t) => {
   const box = await sandbox(t, { requireRegisteredKeys: true });
   const dry = await box.dry(["--upload-deploy-keys"]);
   succeeded(dry, "deploy-key upload dry run");
   assert.equal(dry.calls.length, 0, `the upload dry run changes nothing: ${listed(dry.calls)}`);
   assert.equal((dry.stdout.match(/gh repo deploy-key add/g) ?? []).length, 6, `all six private clone registrations are in the reviewed plan: ${dry.stdout}`);
-  assert.ok(dry.stdout.includes("GH_CONFIG_DIR=/root/.config/gh"), "the dry run names root's GitHub CLI configuration");
+  assert.ok(dry.stdout.includes(`GH_CONFIG_DIR=${box.ownerHome}/.config/gh`), "the dry run names the selected owner's existing GitHub CLI configuration");
   const done = await box.run(["--upload-deploy-keys", "--apply"]);
   succeeded(done, "reviewed deploy-key upload apply");
   const lists = named(done, "gh").filter((call) => call.words[1] === "repo" && call.words[2] === "deploy-key" && call.words[3] === "list");
@@ -269,7 +269,7 @@ test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed root gh reg
   assert.equal(lists.length, 6, "registration is checked through gh repo deploy-key list --json key");
   for (const call of [...lists, ...adds]) {
     assert.equal(call.runAs, "root", `GitHub registration is part of the root sitting: ${call.words.join(" ")}`);
-    assert.equal(call.environment.GH_CONFIG_DIR, "/root/.config/gh", "the root GitHub CLI configuration is explicit");
+    assert.equal(call.environment.GH_CONFIG_DIR, join(box.ownerHome, ".config", "gh"), "the selected owner's existing GitHub CLI configuration is explicit");
   }
   const firstClones = named(done, "git").filter((call) => call.words[1] === "clone");
   assert.equal(firstClones.length, 7, "successful registration permits all six keyed clones and the public clone");

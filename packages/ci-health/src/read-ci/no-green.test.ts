@@ -95,6 +95,14 @@ async function assertReported(library: Library, link: keyof typeof LINKS, run: s
   return said;
 }
 
+const unfetchable = (missing: () => boolean) => (where: string): Git => {
+  const real = gitIn(where);
+  return async (args) => {
+    if (missing() && ["ls-tree", "show", "fetch"].includes(args[0]!)) throw new Error("fatal: Not a valid object name");
+    return real(args);
+  };
+};
+
 const count = async (library: Library, lines: readonly string[], expected: number) => {
   const recorded = await fyis(library);
   assert.equal(recorded.length, expected, JSON.stringify({ recorded, lines }));
@@ -117,15 +125,8 @@ test("3.33 · A project whose run could not be read, its commit not in the clone
   const shop = await shopProject(t);
   runs(shop, oldRun());
   const { options, lines } = passing([shop], t);
-  const git = (where: string): Git => {
-    const real = gitIn(where);
-    return async (args) => {
-      if (["ls-tree", "show", "fetch"].includes(args[0]!)) throw new Error("fatal: Not a valid object name");
-      return real(args);
-    };
-  };
 
-  await pass({ ...options, git });
+  await pass({ ...options, git: unfetchable(() => true) });
   const said = await assertReported(shop.library, "CI not read", "/acme/shop/actions/runs/7", lines);
   assert.match(said, /could not (be )?fetch/i);
 });
@@ -376,4 +377,89 @@ test("3.33 · A project whose look for a green run fails is said in the log, the
   await pass(options);
   await count(lost.library, lines, 1);
   await count(next.library, lines, 1);
+});
+
+const shownByTheRunRead: { link: keyof typeof LINKS; titles?: readonly string[] }[] = [
+  { link: "no part finished" },
+  { link: "no test matched", titles: ["1.7 · The basket shows its total"] },
+];
+
+for (const { link, titles } of shownByTheRunRead) {
+  test(`3.33 · A project whose run was read under a day old, and whose newer run cannot then be fetched, is reported as ${link} about the run read, not as CI not read, and the newer run is read once it can be`, async (t) => {
+    const shop = await shopProject(t, titles === undefined ? {} : { titles });
+    const first = oldRun({ second: "not ok", finishedAt: hoursAgo(23) });
+    runs(shop, first);
+    const { options, lines, clock } = passing([shop], t);
+    let missing = false;
+    const git = unfetchable(() => missing);
+
+    await pass({ ...options, git });
+    await count(shop.library, lines, 0);
+
+    runs(shop, { id: 8, first: "not ok", second: "ok", finishedAt: hoursAgo(-1) }, first);
+    clock.now = new Date(NOW.getTime() + 2 * 3_600_000);
+    missing = true;
+    await pass({ ...options, git });
+    assert.equal(lines.filter((line) => line.includes(shop.name) && line.includes("/actions/runs/8") && line.includes("could not fetch")).length, 1, JSON.stringify(lines));
+    await assertReported(shop.library, link, "/acme/shop/actions/runs/7", lines);
+
+    missing = false;
+    await pass({ ...options, git });
+    assert.equal(lines.filter((line) => line.includes(shop.name) && line.includes("/actions/runs/8") && line.includes("contracts passing")).length, 1, JSON.stringify(lines));
+    if (titles === undefined) assert.deepEqual(await verified(shop.library, shop.contracts), ["failing", "passing"], JSON.stringify(lines));
+    await count(shop.library, lines, 1);
+  });
+}
+
+const LOOK_FAILURE = "Server Error (HTTP 500)";
+
+const secondFailures: { what: string; failure: string; oldRunLook?: boolean; open?: (shop: Shop) => Promise<Library> }[] = [
+  { what: "the look for an old green run", failure: "Bad Gateway (HTTP 502)", oldRunLook: true },
+  { what: "the opening of its library", failure: "the library refused the connection", open: async () => { throw new Error("the library refused the connection"); } },
+  { what: "the read of its plan", failure: "the plan could not be read", open: async (shop) => ({ ...shop.library, projectTree: async () => { throw new Error("the plan could not be read"); } }) },
+];
+
+for (const { what, failure, oldRunLook, open } of secondFailures) {
+  test(`3.33 · When a project's own look fails and then ${what} fails with another error, both are said in the log with the project, and the next project is reported`, async (t) => {
+    let failing = true;
+    let looks = 0;
+    const lost = await shopProject(t, { repository: "acme/lost", before: async (route) => {
+      if (!failing || !route.includes("/workflows/storytree.yml/runs")) return;
+      looks += 1;
+      if (looks === 1) throw new Error(`Command failed: gh api ${route}\ngh: ${LOOK_FAILURE}\n`);
+      if (oldRunLook) throw new Error(`Command failed: gh api ${route}\ngh: ${failure}\n`);
+    } });
+    const next = await shopProject(t, { repository: "acme/next" });
+    runs(lost, oldRun({ second: "not ok" }));
+    runs(next, oldRun({ second: "not ok" }));
+    const { options, lines } = passing([lost, next], t);
+    const opened = opening([lost, next]);
+
+    await pass({ ...options, open: async (name) => (failing && open !== undefined && name === lost.name ? open(lost) : opened(name)) });
+    const said = (message: string) => lines.filter((line) => line.includes(lost.name) && line.includes(message)).length;
+    assert.equal(said(LOOK_FAILURE), 1, JSON.stringify(lines));
+    assert.equal(said(failure), 1, JSON.stringify(lines));
+    await count(lost.library, lines, 0);
+    await count(next.library, lines, 1);
+
+    failing = false;
+    await pass(options);
+    await count(lost.library, lines, 1);
+  });
+}
+
+test("3.33 · The report says how many contracts are planned, passing, failing and with no verdict", async (t) => {
+  const shop = await shopProject(t);
+  const proved = await shop.library.addContract({ title: "1.3 · A saved basket is restored", capability: shop.capability });
+  await contractHealth(shop.library).recordVerified(proved.id, "passing", { by: "the project's CI", source: "ci" });
+  for (const title of ["1.4 · A paid order is not charged twice", "1.5 · The basket shows its total", "1.6 · An empty basket says so"]) await shop.library.addContract({ title, capability: shop.capability });
+  runs(shop, oldRun({ second: "not ok" }));
+  const { options, lines } = passing([shop], t);
+
+  await pass(options);
+  const said = await assertReported(shop.library, "no part finished", "/acme/shop/actions/runs/7", lines);
+  assert.match(said, /\bplanned contracts?:? 6\b|\b6 planned\b/i, "6 planned");
+  assert.match(said, /\b2(?: contracts?)?(?: are)? passing\b|\bpassing:? 2\b/i, "2 passing");
+  assert.match(said, /\b1(?: contracts?)?(?: is)? failing\b|\bfailing:? 1\b/i, "1 failing");
+  assert.match(said, /\b3(?: contracts?)?(?: have| are)?(?: with)? (?:no verdict|not checked)\b|(?:\bno verdict|\bnot checked):? 3\b/i, "3 with no verdict");
 });

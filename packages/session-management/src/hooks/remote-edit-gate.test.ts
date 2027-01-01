@@ -129,7 +129,7 @@ test("3.94 · over a wss:// library Claude Code's edit gate still refuses on an 
   });
 });
 
-test("3.94 · over a wss:// library the writes that record the user's yes, after an edit and from a prompt, still give up at 3 s on a new machine", async (t) => {
+test("3.94 · over a wss:// library the writes that record the user's yes, after an edit and from a prompt, still give up at the learned limit, 3 s on a new machine and 6 s after 2 s checks", async (t) => {
   await withTempDir(async (dir) => {
     const sockets = new Set<Socket>();
     const silent = createServer((socket) => sockets.add(socket.on("error", () => undefined)));
@@ -154,20 +154,23 @@ test("3.94 · over a wss:// library the writes that record the user's yes, after
 
     t.mock.timers.enable({ apis: ["setTimeout"] });
     try {
-      for (const [name, write] of Object.entries(writes)) {
-        const reached = once(silent, "connection");
-        const state = { settled: false };
-        const answer = write();
-        void answer.then(() => (state.settled = true));
-        await Promise.race([reached, answer.then(() => assert.fail(`${name} ended before it reached the library: ${String(failures[0])}`))]);
-        t.mock.timers.tick(2_999);
-        await flush();
-        assert.equal(state.settled, false, `${name} is still waited for just inside 3 s`);
-        t.mock.timers.tick(1);
-        await flush();
-        assert.equal(state.settled, true, `${name} gives up at 3 s`);
-        assert.equal(await answer, undefined, name);
-        assert.deepEqual(failures, [], name);
+      for (const { checks, limit } of [{ checks: 0, limit: 3_000 }, { checks: 3, limit: 6_000 }]) {
+        for (let i = 0; i < checks; i++) learn(remoteHome, gate.EDIT_GATE_STEP, 2_000);
+        for (const [name, write] of Object.entries(writes)) {
+          const reached = once(silent, "connection");
+          const state = { settled: false };
+          const answer = write();
+          void answer.then(() => (state.settled = true));
+          await Promise.race([reached, answer.then(() => assert.fail(`${name} ended before it reached the library: ${String(failures[0])}`))]);
+          t.mock.timers.tick(limit - 1);
+          await flush();
+          assert.equal(state.settled, false, `${name} is still waited for just inside ${limit} ms`);
+          t.mock.timers.tick(1);
+          await flush();
+          assert.equal(state.settled, true, `${name} gives up at ${limit} ms`);
+          assert.equal(await answer, undefined, name);
+          assert.deepEqual(failures, [], name);
+        }
       }
     } finally {
       t.mock.timers.reset();

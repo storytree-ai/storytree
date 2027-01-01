@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fc, propertyCheck } from "@storytree/property-checks";
 
 import { asRun, HOME, isFixSession, onMain, failedOnQueue, queueOutcome, queueRemovals, readFailures, readPull, reachOf, jobFields, lookOnGitHub, readScan, scanSetup, watchOnce } from "./watch.mjs";
+import { askedGh } from "./testing/asked-gh.mjs";
 import { at, minutes, box, pull, failed, passed, red, handOff, saved, logged, job, ci } from "./testing/watch-box.mjs";
 
 const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });
@@ -499,6 +500,72 @@ test("4.72 · a failed verify or automerge of a run cancelled for a newer run of
     ["red", ["verify"]], "the newer run's own failed verify stays red");
   assert.deepEqual(redChecks([...cancelled, ...followers, check("lockfile additions", next, "FAILURE", exit)]),
     ["red", ["lockfile additions"]], "another run's real failure does not keep the superseded run's followers red");
+});
+
+test("4.80 · the checks of a run that a newer run of the same workflow and event replaced are left out of the watcher's look on GitHub, a security check and the queue put-back's verify included; it stays red for the newer run's own failure, another workflow or event, a newer run that skipped every job, a failed commit status, a check of no workflow run and a list GitHub says is longer than it gave", async () => {
+  const LIST = "W_capability_list", CI = "W_ci", CODEQL = "W_codeql";
+  const urlOf = (name, workflow, runNumber, event = "pull_request") =>
+    `https://github.com/${HOME}/actions/runs/${80_480_000_000 + [LIST, CI, CODEQL].indexOf(workflow) * 100_000 + (event === "push" ? 50_000 : 0) + runNumber}/job/${80_480_000_000 + runNumber}${name.length}`;
+  const check = (name, workflow, runNumber, conclusion, { event = "pull_request", completedAt = minutes(-40) } = {}) => ({ __typename: "CheckRun", name,
+    status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, completedAt: conclusion ? completedAt : null, detailsUrl: urlOf(name, workflow, runNumber, event),
+    annotations: { nodes: [] }, checkSuite: { workflowRun: { event, runNumber, workflow: { id: workflow } } } });
+  const ofNoRun = (conclusion, job) => ({ __typename: "CheckRun", name: "pages deploy", status: "COMPLETED", conclusion, completedAt: minutes(-40),
+    detailsUrl: `https://pages.example/deploys/${job}`, annotations: { nodes: [] }, checkSuite: { workflowRun: null } });
+  const look = (checks, { more = false, removed = [] } = {}) => {
+    const raw = { ...pull({ head: "h480", removed }), commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: more }, nodes: checks } } } }] } };
+    return lookOnGitHub(480, { repo: join(tmpdir(), "no-checkout-4.80"), since: minutes(-60), now: () => at, gh: askedGh(raw) });
+  };
+
+  const listFailed = check("capability list", LIST, 4909, "FAILURE");
+  const listPassed = check("capability list", LIST, 4910, "SUCCESS");
+  const replaced = [listFailed, listPassed];
+  const cases = {
+    "PR 2109: the newer run passed": [replaced],
+    "the newer run is still going": [[listFailed, check("capability list", LIST, 4910, null)]],
+    "the newer run is listed first": [[listPassed, listFailed]],
+    "the replaced run finished after the newer one": [[check("capability list", LIST, 4909, "FAILURE", { completedAt: minutes(-10) }), listPassed]],
+    "the run number gains a digit": [[check("capability list", LIST, 999, "FAILURE"), check("capability list", LIST, 1000, "SUCCESS")]],
+    "two replaced runs, one timed out": [[check("capability list", LIST, 4907, "TIMED_OUT"), ...replaced]],
+    "the newer run skipped only some jobs": [[listFailed, check("report", LIST, 4910, "SKIPPED"), listPassed]],
+    "a security check only a replaced run holds": [[check("Analyze (javascript)", CODEQL, 7070, "FAILURE"), check("Analyze (javascript)", CODEQL, 7073, "SUCCESS")]],
+    "the queue's put-back reads the newer run's verify": [[check("verify", CI, 7605, "FAILURE", { completedAt: minutes(-30) }), check("verify", CI, 7606, "SUCCESS", { completedAt: minutes(-60) })],
+      { removed: [{ createdAt: minutes(-20), reason: "FAILED_CHECKS" }] }],
+    "the newer run's own failure": [[listFailed, check("lint", LIST, 4910, "FAILURE")]],
+    "the newer run's own failed security check": [[check("Analyze (python)", CODEQL, 7070, "FAILURE"), check("Analyze (javascript)", CODEQL, 7073, "FAILURE")]],
+    "the only newer run is of another workflow": [[listFailed, check("verify", CI, 7606, "SUCCESS")]],
+    "the only newer run is for another event": [[listFailed, check("capability list", LIST, 4910, "SUCCESS", { event: "push" })]],
+    "the newer run skipped every job": [[listFailed, check("capability list", LIST, 4910, "SKIPPED"), check("report", LIST, 4910, "SKIPPED")]],
+    "a failed commit status": [[...replaced, { __typename: "StatusContext", context: "deploy/preview", state: "FAILURE", targetUrl: "https://preview.example/1" }]],
+    "a failed check of no workflow run": [[...replaced, ofNoRun("FAILURE", 1), ofNoRun("SUCCESS", 2)]],
+    "GitHub says the list is longer than it gave": [replaced, { more: true }],
+  };
+
+  const read = {};
+  for (const [what, [checks, options]] of Object.entries(cases)) {
+    const found = await look(checks, options);
+    read[what] = found.state !== "red" ? found.state : found.requeue ? `red, put back ${found.requeue}` : found.checks;
+  }
+  assert.deepEqual(read, {
+    "PR 2109: the newer run passed": "pending",
+    "the newer run is still going": "pending",
+    "the newer run is listed first": "pending",
+    "the replaced run finished after the newer one": "pending",
+    "the run number gains a digit": "pending",
+    "two replaced runs, one timed out": "pending",
+    "the newer run skipped only some jobs": "pending",
+    "a security check only a replaced run holds": "pending",
+    "the queue's put-back reads the newer run's verify": "red, put back PR_41",
+    "the newer run's own failure": ["lint"],
+    "the newer run's own failed security check": ["Analyze (javascript)"],
+    "the only newer run is of another workflow": ["capability list"],
+    "the only newer run is for another event": ["capability list"],
+    "the newer run skipped every job": ["capability list"],
+    "a failed commit status": ["deploy/preview"],
+    "a failed check of no workflow run": ["pages deploy"],
+    "GitHub says the list is longer than it gave": ["capability list"],
+  });
+  const rest = await look(cases["the newer run's own failure"][0]);
+  assert.deepEqual([rest.why, rest.logs, rest.runs], ["lint failed", [urlOf("lint", LIST, 4910)], [80_480_000_000 + 4910]], "the red reads by the newer run alone");
 });
 
 test("4.63 · a red job whose log GitHub does not have (HTTP 404 on the pull request's run, HTTP 410 on the merge queue's) reads as an empty log, so the watcher still reads the other red job's failing tests for the pull request's red and for its queue red", async () => {

@@ -44,7 +44,7 @@ test("40.5 · the exporter mirrors only manifest.json and uploaded.json from eve
   const done = box.run();
   assert.equal(done.status, 0, `${done.stderr}\n${done.stdout}`);
   assert.deepEqual(entries(box.destination), [
-    ".",
+    "./",
     `${older}/`,
     `${older}/manifest.json`,
     `${older}/uploaded.json`,

@@ -84,7 +84,6 @@ interface World {
   readonly story: string;
   readonly measure: string;
   readonly owner: MeasureReadingsDb;
-  readonly inCloud: Storytree;
   readonly cloudDb: () => Promise<MeasureReadingsDb>;
   readonly context: VerbContext;
 }
@@ -117,7 +116,7 @@ async function withCloudAccount(body: (world: World) => Promise<void>): Promise<
     const server = await connect({ url: testRoleUrl(cloud) });
     inCloud = server;
     const context = { folder, project, session: "cloud-lane", library, server, log } as unknown as VerbContext;
-    await body({ project, other, cloud, story, measure, owner, inCloud: server, cloudDb: () => measureReadingsPool(server), context });
+    await body({ project, other, cloud, story, measure, owner, cloudDb: () => measureReadingsPool(server), context });
   } finally {
     await Promise.allSettled([inCloud?.close(), log?.close()]);
     await changeSharedTables(MEASURE_READINGS_DATABASE, async (client) => {

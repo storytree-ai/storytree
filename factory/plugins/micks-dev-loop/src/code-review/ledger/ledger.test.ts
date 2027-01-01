@@ -11,6 +11,7 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { forgetProjectActivity, openActivityLog } from "@storytree/session-management";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withConnections, withLibrary } from "../testing/pg.js";
@@ -247,7 +248,7 @@ test("16.4 · `quality ledger` on the command line gives the ledger reading the 
     const ledger = await openLedger(storytree);
     await ledger.record({ project: library.name, review: "r1", packages: ["library"], ran: [{ check: "check_a", hits: [{ package: "library", file: "a.ts", line: 1 }] }] });
     const story = await library.addStory({ title: "Reviewing" });
-    const arc = await library.createArc({ title: "Reviewing", intent: "Review", endState: "Reviewed", stories: [story.id] });
+    const arc = await workRecords(library).createArc({ title: "Reviewing", intent: "Review", endState: "Reviewed", stories: [story.id] });
     const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
     const check = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
     await qa.graduate(library, check.id, { part: "the same call on both sides of an equality", enforcedBy: "self-equal-assertion", arc: arc.id });
@@ -504,7 +505,7 @@ function drillDoors(library: Parameters<typeof plan>[0], storytree: Parameters<t
 function testSliceReturn(review: number, checks: readonly string[], contracts: readonly string[], tripped: Record<string, { file: string; line: number; found: string }[]> = {}) {
   return {
     review,
-    checks: [...checks, qa.OUT_OF_KIND].map((check) => ({ check, tripped: (tripped[check] ?? []).length > 0, hits: tripped[check] ?? [] })),
+    checks: [...checks, qa.OUT_OF_KIND, "unnamed-defect"].map((check) => ({ check, tripped: (tripped[check] ?? []).length > 0, hits: tripped[check] ?? [] })),
     contracts: contracts.map((contract) => ({ contract, touched: true, test: `${COVERING} › the contract's test` })),
   };
 }
@@ -689,12 +690,14 @@ test("16.11 · every hit records its slice and answering agent: out-of-kind the 
       await verbs.get("take")!.act({ increment, slice: "code", return: JSON.stringify({ review: 1, checks: [
         { check: code, tripped: true, hits: [{ file: source, line: 1, found: "rebuilt on news" }, { file: tested, line: 2, found: "a tautology" }] },
         { check: qa.OUT_OF_KIND, tripped: true, hits: [{ file: source, line: 1, found: "a fake only the tests use", to: "test-writer" }] },
+        { check: "unnamed-defect", tripped: false },
       ], contracts: contracts.map((contract) => ({ contract, met: true })) }) } as never, context, words);
       await tools.quality_brief!({ increment, diff: DIFF, slice: "test" }, call);
       await tools.quality_take!({ increment, slice: "test", return: { review: 1, checks: [
         { check: checks[0]!, tripped: true, hits: [{ file: tested, line: 2, found: "a tautology" }] },
         { check: checks[1]!, tripped: false },
         { check: qa.OUT_OF_KIND, tripped: false },
+        { check: "unnamed-defect", tripped: false },
       ], contracts: contracts.map((contract) => ({ contract, touched: false })) } }, call);
       await reviews.brief(library, increment, DIFF);
       await reviews.take(library.name, increment, clean([...checks, code].sort(), contracts, { [checks[1]!]: [{ file: tested, line: 2, found: "a silent skip" }] }));

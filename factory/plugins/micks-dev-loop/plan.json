@@ -2012,6 +2012,14 @@
             "by": "test-criterion",
             "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
           }
+        },
+        {
+          "title": "15.107 · A code or test slice's brief also asks one check for a defect no other check names, a failure the reviewer can state and never a preference; `quality take` refuses a return leaving it unanswered, or a hit of it that does not say in `fails` the input or state that makes the code fail, recording nothing, and records such a hit, its words ending with that input or state, as one that stands until it is answered and that `quality ledger` counts on a line of its own; a plan's and a whole change's brief ask no such check",
+          "description": "storytree increment_4b6710ef74df (arc_72704c6c7703, friction_b52064290b20): in two drill reviews the reviewer saw a spread that throws once its list is large enough, no check named it, and it reached the session only as prose beside a review with no hits.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which checks each slice's brief asks, the take's refusals, the hit standing until it is answered and the ledger's own count of it."
+          }
         }
       ]
     },
@@ -3124,6 +3132,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can give the report a planted run that names no passing tests, and one its time runs out on, and read each break's reason."
+          }
+        },
+        {
+          "title": "20.79 · The mutation report plants no break in a changed file the edit hook counts as test code, such as a shared suite file, a fixture or a file in a test folder, and still plants them in the production code of the same change",
+          "description": "The report kept its own narrower rule, so it broke the test bodies in the library's behaviour-suite-*.ts files, where no test could notice (friction_f96fe1a3e56d, increment_ccb7873e393b). It now asks the edit hook's rule, isTestCode in session-management. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/planned-breaks.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
           }
         }
       ]

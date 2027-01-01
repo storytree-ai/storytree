@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { assertTimestamp, changesOf, type ContractEntry } from "./behaviour-suite-helpers.js";
+import { assertTimestamp, changesOf } from "./behaviour-suite-helpers.js";
 import { LaterWriterError, StaleRevertError } from "./records.js";
 import type { Transactions } from "./types.js";
 
@@ -273,14 +273,3 @@ export async function saveAllIsAtomic(store: Transactions): Promise<void> {
   assert.deepEqual((await store.history({ since: last })).map(({ recordId }) => recordId), many.map(({ id }) => id), "a big batch's entries in the order given");
   assert.equal((await store.list("note", { ids: many.map(({ id }) => id) })).length, 2501);
 }
-
-export const REVERTS: readonly ContractEntry[] = [
-  ["2.14", "revert writes a record back to one of its own history entries whole, as a new update naming the entry and its writer", revertWritesEntryBack],
-  ["2.15", "revert brings a retired record back under its own id, from an entry before its retirement", revertBringsRetiredBack],
-  ["2.16", "revert is refused, writing nothing, when the record changed since the writer read it or the entry is not its own", revertRefusesStaleOrForeign],
-  ["2.18", "revertWrites writes every record one writer wrote back to its state before that writer's first write, in one write", revertWritesUndoesWriter],
-  ["2.19", "revertWrites is refused, writing nothing, naming each record another writer wrote to after that writer's first write", revertWritesRefusesLaterWriter],
-  ["2.20", "a write made for a writer who had read outside text keeps what it read in its history entry; a write without one carries no mark", outsideReadIsKept],
-  ["2.24", "inOneWrite commits every write its work makes together, or none when the work throws", inOneWriteIsAtomic],
-  ["2.25", "saveAll saves every record given in one write, by default each with its history entry in the order given, or none when one is refused", saveAllIsAtomic],
-];

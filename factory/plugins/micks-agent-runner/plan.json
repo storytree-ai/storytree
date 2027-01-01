@@ -440,11 +440,11 @@
           }
         },
         {
-          "title": "16.6 · A fix session refused by its own pull request's hold is retried after the back-off; one refused by any other holder waits on it",
-          "description": "A fix session handed back refused with `--holder pull-request-<pr>`, the watcher's own hand-over hold on that same pull request, which never lets go while the pull request is watched, is retried as a refusal naming no holder is: once the ordinary back-off has passed and no other fix session runs, not held until that holder's claim clears. A refusal naming any other holder, another pull request's hold included, still waits until that holder holds no claim (4.14). Found on PR #1475, held three days by its own hold (arc_deffe904c44c, increment_d75329393b07).",
+          "title": "16.6 · A fix session refused by its own pull request's hold is retried after the back-off; one refused by any other holder waits on it; neither is retried while any session holds the refused capability",
+          "description": "A fix session handed back refused with `--holder pull-request-<pr>`, the watcher's own hand-over hold on that same pull request, which never lets go while the pull request is watched, is retried as a refusal naming no holder is: once the ordinary back-off has passed and no other fix session runs, not held until that holder's claim clears. A refusal naming any other holder, another pull request's hold included, still waits until that holder holds no claim (4.14). When the refusal recorded a capability (16.4), no next fix starts either while any session holds that capability on the noticeboard, whoever held it when the fix was refused, this pull request's own hold aside; a claim counts only by the capability it claims, never by what its reason names. Found on PR #1475, held three days by its own hold (arc_deffe904c44c, increment_d75329393b07).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can hand back a refused fix naming its own pull request's hold, and another's, with the noticeboard showing both held, and see which is retried after the back-off."
+            "reason": "A test can hand back a refused fix naming its own pull request's hold, another's or none, with and without a capability, change who holds what on the noticeboard, and see at which look the next fix starts."
           }
         },
         {

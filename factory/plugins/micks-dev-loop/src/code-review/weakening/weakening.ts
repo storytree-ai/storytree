@@ -283,7 +283,10 @@ const repins = (gone: Assertion) => ({ subject, method }: Assertion): boolean =>
 const loosens = (gone: Assertion) => ({ subject, text, method }: Assertion): boolean => (subject === gone.subject || holds(text, gone.subject)) && STRICT.has(gone.method) && !STRICT.has(method);
 
 const lengthens = (gone: Assertion) => ({ method, settles, expected, parts }: Assertion): boolean => method === gone.method && settles === gone.settles
-  && expected !== undefined && (expected === gone.expected || (gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!)))
+  && (expected !== undefined
+    ? expected === gone.expected || (gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!))
+    : /^(?:not\.)?(?:match|doesNotMatch|throws|rejects|toContain|toContainEqual|toMatch|toMatchObject|toThrow)$/.test(method) && parts[1] !== undefined && sameSyntax(gone.parts[1], parts[1])
+      && !((method === "throws" || method === "rejects") && (parts[1].type === "StringLiteral" || parts[1].type === "TemplateLiteral")))
   && !sameSyntax(gone.parts[0], parts[0]) && sameSyntax(gone.parts[0], parts[0], "calls");
 
 function pairing(old: readonly TestCase[], now: readonly TestCase[]): (one: TestCase) => TestCase | undefined {

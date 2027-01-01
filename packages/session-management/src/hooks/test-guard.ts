@@ -1,5 +1,7 @@
+import path from "node:path";
+
 import { editIn, refusalAnswer } from "./edit-gate.js";
-import { shellWrites } from "./shell-writes.js";
+import { namedWrites } from "./shell-writes.js";
 import { isTestFile, testCodeIn } from "./test-paths.js";
 
 export { isTestCode } from "./test-paths.js";
@@ -27,16 +29,28 @@ export function testGuard(harness: string, input: unknown, flags: readonly strin
   );
 }
 
-function shellEditIn(harness: string, input: unknown): { folder: string; files: { path: string }[]; interpreters: string[] } | undefined {
+type Edited = { path: string; unset?: string[] };
+
+function shellEditIn(harness: string, input: unknown): { folder: string; files: Edited[]; interpreters: string[] } | undefined {
   if ((harness !== "claude-code" && harness !== "codex") || typeof input !== "object" || input === null) return undefined;
   const { hook_event_name: event, agent_type: agent, cwd: folder, tool_name: tool, tool_input: toolInput } = input as Record<string, unknown>;
   if (event !== "PreToolUse" || agent !== TEST_WRITER || tool !== "Bash" || typeof folder !== "string" || folder === "" || typeof toolInput !== "object" || toolInput === null) return undefined;
   const { command } = toolInput as Record<string, unknown>;
-  const { files, interpreters } = typeof command === "string" ? shellWrites(command, folder) : { files: [], interpreters: [] };
-  return files.length === 0 && interpreters.length === 0 ? undefined : { folder, files: files.map((file) => ({ path: file })), interpreters };
+  const { files, interpreters } = typeof command === "string" ? namedWrites(command, folder) : { files: [], interpreters: [] };
+  return files.length === 0 && interpreters.length === 0 ? undefined : { folder, files: files.map(({ file, unset }) => ({ path: file, unset })), interpreters };
 }
 
-function byAgent(harness: string, input: Record<string, unknown>, edit: { folder: string; files: { path: string }[] }): string | undefined {
+function unsetAdvice({ path: file, unset = [] }: Edited, folder: string): string {
+  const named = path.relative(folder, file).replace(/##\*[\\/]\}/g, "}");
+  const names = [...new Set(unset)].filter((name) => {
+    const held = `\\$\\{?${name}(?!\\w)`;
+    return new RegExp(`^${held}|${held}.*[\\\\/]`).test(named);
+  });
+  if (names.length === 0) return "";
+  return ` This command has not set ${names.map((name) => `$${name}`).join(" and ")}: set ${names.length === 1 ? "it" : "them"} in an earlier step of the same command, or write the path out.`;
+}
+
+function byAgent(harness: string, input: Record<string, unknown>, edit: { folder: string; files: Edited[] }): string | undefined {
   const agent = typeof input.agent_type === "string" && input.agent_type !== "" ? input.agent_type : undefined;
   const writer = agent === TEST_WRITER;
   const forbidden = edit.files.find((file) => (testCodeIn(file.path, edit.folder) ?? writer) !== writer);
@@ -44,7 +58,7 @@ function byAgent(harness: string, input: Record<string, unknown>, edit: { folder
   return refusalAnswer(
     harness,
     writer
-      ? `The test writer edits only test code: ${forbidden.path} is code. Hand it to the ${BUILDER} agent: say what the code must do, and stop.`
+      ? `The test writer edits only test code: ${forbidden.path} is code. Hand it to the ${BUILDER} agent: say what the code must do, and stop.${unsetAdvice(forbidden, edit.folder)}`
       : `Only the ${TEST_WRITER} agent edits test code: ${forbidden.path} is test code, and ${agent === undefined ? "this session" : `the ${agent} agent`} may not edit it. Hand it to the ${TEST_WRITER} agent with what is wrong with the test, and stop; never edit it by another route.`,
   );
 }

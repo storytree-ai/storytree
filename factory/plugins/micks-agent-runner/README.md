@@ -24,6 +24,9 @@ What is his, on top of the copy:
 - **The laptop's hand-over over ssh to the box**: `node src/watch.mjs handover <pr> <increment>` from the laptop runs
   this plugin's `watch.mjs hand` on the box (`factory/plugins/micks-agent-runner/src` of the box's
   checkout), in that checkout.
+- **A cloud lane** reads `src/pool-brief-cloud.md`, then `src/pool-brief.md` beside it for a build (a question prep reads
+  the first alone). While the library is out it waits with `src/library-wait.mjs`, and after an hour leaves its report
+  with `src/lane-report.mjs`.
 - **The cloud lanes' reports**, `src/lane-reports.mjs` (ADR-1628 D2): the box's dispatcher looks in the
   `<project_id>-lane-reports` bucket at most every 5 minutes, with the reader's key at
   `~/.storytree/lane-reports/reader.json`, and records each report once, quoted as data, on its increment and on its

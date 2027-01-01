@@ -15,20 +15,31 @@ export function checkoutRoot(folder = process.cwd()) {
   }
 }
 
-async function changedFiles(root) {
-  const { changedFiles } = await reach(root, "@storytree/base-dev-loop/test-scope");
-  return changedFiles(root);
+function baseOf(git) {
+  const merging = (() => {
+    try {
+      git("rev-parse", "-q", "--verify", "MERGE_HEAD");
+      return ["MERGE_HEAD"];
+    } catch {
+      return [];
+    }
+  })();
+  return git("merge-base", "origin/main", "HEAD", ...merging).trim();
+}
+
+function changedSince(git, base) {
+  return [git("diff", "--name-only", "--no-renames", "-z", base), git("ls-files", "--others", "--exclude-standard", "-z")].join("").split("\0").filter(Boolean);
 }
 
 export async function guidanceFor(root, requested = false) {
   if (requested) return { run: true, reason: "--guidance declares a role or note change in the library" };
   try {
-    const files = await changedFiles(root);
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const base = baseOf(git);
+    const files = changedSince(git, base);
     const role = files.find((file) => file === "AGENTS.md" || [...Object.keys(ROLE_DIRS), ...SKILL_DIRS].some((dir) => file.startsWith(`${dir}/`)));
     if (role) return { run: true, reason: `${role} changed` };
     if (files.includes("CLAUDE.md")) {
-      const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-      const base = git("merge-base", "origin/main", "HEAD").trim();
       const before = generatedRegion(git("show", `${base}:CLAUDE.md`));
       const after = generatedRegion(readFileSync(path.join(root, "CLAUDE.md"), "utf8"));
       if (before !== after) return { run: true, reason: "CLAUDE.md's generated role changed" };
@@ -61,7 +72,7 @@ async function main(root, check, withLibrary) {
 }
 
 function forkOf(git) {
-  const base = git("merge-base", "origin/main", "HEAD").trim();
+  const base = baseOf(git);
   const created = (() => {
     try {
       return git("reflog", "show", "--date=unix", "--format=%gd", `refs/heads/${git("symbolic-ref", "--short", "HEAD").trim()}`).trim().split("\n").at(-1)?.match(/@\{(\d+)\}$/)?.[1];
@@ -164,7 +175,7 @@ async function branchReading(root, expected, drifted) {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   try {
     const { base, since } = forkOf(git);
-    const branchChanged = new Set((await changedFiles(root)).filter((file) => file !== "CLAUDE.md" || generatedRegion(git("show", `${base}:CLAUDE.md`)) !== generatedRegion(readFileSync(path.join(root, file), "utf8"))));
+    const branchChanged = new Set(changedSince(git, base).filter((file) => file !== "CLAUDE.md" || generatedRegion(git("show", `${base}:CLAUDE.md`)) !== generatedRegion(readFileSync(path.join(root, file), "utf8"))));
     const onMain = new Set();
     for (const [file, content] of expected) {
       try {
@@ -177,7 +188,17 @@ async function branchReading(root, expected, drifted) {
       const at = git("status", "--porcelain", "--", file).trim() !== "" ? statSync(path.join(root, file), { throwIfNoEntry: false })?.mtime : git("log", "-1", "--format=%cI", `${base}..HEAD`, "--", file).trim();
       if (at) wroteAt.set(file, new Date(at).toISOString());
     }
-    return { since, branchChanged, onMain, wroteAt };
+    const textOf = (file, content) => (content === undefined ? undefined : file === "CLAUDE.md" ? generatedRegion(content) : lf(content));
+    const textAt = (commit, file) => {
+      try {
+        return textOf(file, git("show", `${commit}:${file}`));
+      } catch {
+        return undefined;
+      }
+    };
+    const before = git("merge-base", "origin/main", "HEAD").trim();
+    const replaced = new Set(drifted.map(({ file }) => file).filter((file) => branchChanged.has(file) && textAt(before, file) !== textAt(base, file) && [textAt("HEAD", file), textAt(before, file)].includes(textOf(file, diskAt(root).read(file)))));
+    return { since, branchChanged, onMain, wroteAt, replaced };
   } catch {
     return { branchChanged: undefined, onMain: new Set() };
   }

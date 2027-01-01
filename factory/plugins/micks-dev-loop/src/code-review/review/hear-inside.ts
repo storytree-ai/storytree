@@ -67,7 +67,7 @@ function clientOf(bin: string, env: NodeJS.ProcessEnv): Client {
 async function restore(copies: readonly Copied[], client: Client): Promise<void> {
   const fd = (copy: Copied) => FIRST_STREAM_FD + copies.indexOf(copy);
   const roles = await client("restoring the roles", "psql", ["-X", "-q", "-d", "postgres"], fd(copies.find(({ kind }) => kind === "roles")!));
-  const faults = errors(roles.err).filter((line) => !/role ".*" already exists/.test(line));
+  const faults = errors(roles.err.split("\n").filter((line) => !/role ".*" already exists/.test(line)).join("\n"));
   if (faults.length > 0) throw new Error(`restoring the roles into the copy it reads failed: ${faults.join("; ")}`);
   await Promise.all(copies.map(async (copy) => {
     if (copy.kind !== "database") return;
@@ -89,7 +89,7 @@ async function signInRoles(client: Client): Promise<string> {
 function scratchHome(plan: Plan, name: string, role: string, password: string, port: number): string {
   const home = join(SCRATCH, name);
   mkdirSync(home, { mode: 0o700 });
-  const library = { location: "postgres", address: `postgres://${encodeURIComponent(role)}@127.0.0.1:${port}/postgres` };
+  const library = { location: "postgres", address: `postgres://${role}@127.0.0.1:${port}/postgres` };
   writeFileSync(join(home, "settings.json"), JSON.stringify({ ...plan.settings, library, factory: plan.factory }));
   writeFileSync(join(home, "auth.json"), JSON.stringify({ postgres: { key: password } }), { mode: 0o600 });
   for (const [file, text] of Object.entries(plan.files)) writeFileSync(join(home, file), text);
@@ -141,13 +141,9 @@ async function startDoor(plan: Plan, loader: string, cli: readonly string[], hom
   const gone = new Promise<void>((done) => child.on("close", () => done()));
   let started = "";
   await new Promise<void>((done, fail) => {
-    let up = false;
     const heard = (chunk: Buffer) => {
-      if (up) return;
       started = (started + String(chunk)).slice(-2000);
-      if (!started.includes("voice door listening on")) return;
-      up = true;
-      done();
+      if (started.includes("voice door listening on")) done();
     };
     child.stdout.on("data", heard);
     child.stderr.on("data", heard);
@@ -185,7 +181,7 @@ async function startDoor(plan: Plan, loader: string, cli: readonly string[], hom
       if (message?.error !== undefined) return { error: true, text: message.error.message };
       if (message?.result === undefined) throw new Error(`the voice door refused step ${step} with HTTP ${response.status}`);
       const { content = [], isError } = message.result;
-      return { error: isError === true, text: content.map((one) => (one.type === "text" ? one.text ?? "" : JSON.stringify(one))).join("\n") };
+      return { error: isError === true, text: content.map((one) => (one.type === "text" ? one.text : JSON.stringify(one))).join("\n") };
     },
     async stop() {
       keys.close();

@@ -163,7 +163,7 @@ function homeRead(): Pick<Plan, "settings" | "files"> {
 
 function savingFolder(increment: string): string {
   const folder = `/tmp/qa-${increment}-pictures`;
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  mkdirSync(folder, { recursive: true });
   const held = lstatSync(folder);
   if (!held.isDirectory() || held.uid !== process.getuid!()) throw new VerbRefusal(`${folder} is not a folder of yours, so nothing is saved there`);
   chmodSync(folder, 0o700);
@@ -231,7 +231,7 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
       const done = new Promise<string | undefined>((settle) => {
         dump.on("error", (error) => settle(error.message));
         dump.on("close", (code, signal) => {
-          if (code !== 0 && !dump.killed && running(sandbox) && errorLines(complaint) !== "") sandbox.kill("SIGKILL");
+          if (code !== 0 && errorLines(complaint) !== "") sandbox.kill("SIGKILL");
           settle(code === 0 || dump.killed ? undefined : `${args.includes("-d") ? args[args.indexOf("-d") + 1] : "the roles"}: ${errorLines(complaint) || `ended ${code ?? signal}`}`);
         });
       });
@@ -250,9 +250,9 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
       saved.push({ file, error: answer.error });
     }
     const code = await ended;
-    if (code !== 0 || failed !== undefined) stop();
+    if (code !== 0) stop();
     const complaints = (await Promise.all(copies)).filter((one) => one !== undefined);
-    if (code !== 0 || failed !== undefined || complaints.length > 0) {
+    if (code !== 0 || complaints.length > 0) {
       const reasons = [...(failed === undefined ? [] : [failed]), ...complaints.map((one) => `copying: ${one}`)];
       const why = reasons.length > 0 ? reasons : [`its sandbox ended (${code}): ${errorLines(said) || said.split("\n").filter((line) => line.startsWith("bwrap:")).join("; ")}`];
       throw new VerbRefusal(`the voice door run failed: ${why.join("\n")}`);

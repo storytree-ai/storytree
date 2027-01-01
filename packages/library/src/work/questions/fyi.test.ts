@@ -9,6 +9,7 @@ import { idList } from "../../knowledge/decisions/adr.js";
 import { connect, type Library } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { commandInput } from "../../verbs/command-input.js";
+import { keepVoiceNotesIn } from "../../testing/voice-notes.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -227,10 +228,11 @@ test("12.27 · fyi list --increment lists the FYIs about the capabilities that i
 });
 
 test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question replaces, never editing it, and folds the unheard FYIs that reach the owner (12.43) about the same record or answering the same note into the newest, listed once at its time with the ids it folds and the note it answers; fyi read names what an FYI replaces and answers and what replaced it", async (t) => {
-  const { library, act } = await fyiVerbs(t);
+  const { library, project, act } = await fyiVerbs(t);
   const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
   const noteC = "voice.note_cccccccccccc";
   const noteD = "voice.note_dddddddddddd";
+  await keepVoiceNotesIn(project, { [noteC]: "question", [noteD]: "question" });
   const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
     library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...("answers" in extra ? {} : { reason: "broken" }), ...extra }));
   const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending = ", reason broken") =>
@@ -280,21 +282,22 @@ test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question r
 });
 
 test("12.29 · fyi list folds unheard FYIs about different records that answer the same note into the newest of them, listed once at its time with the ids it folds, and leaves one answering another note or none as it was", async (t) => {
-  const { library, act } = await fyiVerbs(t);
+  const { library, project, act } = await fyiVerbs(t);
   const note = "voice.note_aaaaaaaaaaaa";
+  await keepVoiceNotesIn(project, { [note]: "question", "voice.note_bbbbbbbbbbbb": "question" });
   const make = (about: string, at: string, answers?: string) =>
     library.recordFyi(untyped({ title: `About ${about}`, what: `${about} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...(answers === undefined ? {} : { answers }) }));
   const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending: string) =>
     `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by session:s${ending})`;
   const oldest = await make("PR #1", "08:00", note);
-  const unrelated = await library.recordFyi({ title: "What your answer found: PR #3", what: "PR #3 happened", about: "PR #3", by: "session:s", at: "2026-12-01T08:30:00.000Z" });
+  const unrelated = await library.recordFyi({ title: "About PR #3", what: "PR #3 happened", about: "PR #3", by: "session:s", at: "2026-12-01T08:30:00.000Z", reason: "broken" });
   const other = await make("PR #4", "08:45", "voice.note_bbbbbbbbbbbb");
   const newest = await make("PR #2", "09:00", note);
   await make("PR #2", "10:00");
 
   assert.equal(
     await act("list", {}),
-    ["FYIs waiting to be heard, oldest first (3):", line(unrelated, ""), line(other, ", answers voice.note_bbbbbbbbbbbb"), line(newest, `, folds ${oldest.id}, answers ${note}`)].join("\n"),
+    ["FYIs waiting to be heard, oldest first (3):", line(unrelated, ", reason broken"), line(other, ", answers voice.note_bbbbbbbbbbbb"), line(newest, `, folds ${oldest.id}, answers ${note}`)].join("\n"),
   );
 });
 
@@ -699,14 +702,16 @@ async function newFyi(cli: (name: string, words: readonly string[], flags: Reado
   return id;
 }
 
-test("12.43 · fyi list counts and reads a reply, a research report and a plain FYI with a reason, and not a plain one with none, which stays unheard on its arc and is listed by fyi list --held-back", async (t) => {
-  const { library, cli } = await fyiVerbs(t);
+test("12.43 · fyi list counts and reads a reply to a question note, a research report and a plain FYI with a reason, and neither a plain one with none nor one answering a note of another kind, which stay unheard on their arc and are listed by fyi list --held-back", async (t) => {
+  const { library, project, cli } = await fyiVerbs(t);
+  await keepVoiceNotesIn(project, { [NOTE_A]: "question", [NOTE_B]: "change" });
   const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
   const research = await library.writeKnowledge("research", RESEARCH);
   const [report] = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
   assert.ok(report, "the research report's FYI is waiting");
   const reply = await newFyi(cli, { title: "The mailer is set up", about: "PR #1", arc: arc.id, answers: NOTE_A });
   const plain = await newFyi(cli, { title: "A build started", about: "PR #2", arc: arc.id });
+  const unasked = await newFyi(cli, { title: "The change is in", about: "PR #4", arc: arc.id, answers: NOTE_B, at: "2026-12-01T09:30:00.000Z" });
 
   const before = await cli("list");
   assert.ok(before.startsWith("FYIs waiting to be heard, oldest first (2):"), before);
@@ -719,9 +724,12 @@ test("12.43 · fyi list counts and reads a reply, a research report and a plain 
   for (const read of [report.fields.title, "The mailer is set up", "Cloud builds are blocked"]) assert.ok(listed.includes(read), `${read} in ${listed}`);
   assert.doesNotMatch(listed, /A build started/);
 
-  assert.deepEqual(idsIn(await cli("list", [], { "held-back": true })), [plain]);
-  assert.ok((await library.arcMessages(arc.id)).some(({ record }) => record.id === plain), "the held-back one is on its arc's messages");
-  assert.equal(((await library.get(plain))!.fields as { heardAt?: string }).heardAt, undefined, "and is not marked heard");
+  assert.deepEqual(idsIn(await cli("list", [], { "held-back": true })), [plain, unasked]);
+  const messages = (await library.arcMessages(arc.id)).map(({ record }) => record.id);
+  for (const held of [plain, unasked]) {
+    assert.ok(messages.includes(held), `${held} is on its arc's messages`);
+    assert.equal(((await library.get(held))!.fields as { heardAt?: string }).heardAt, undefined, "and is not marked heard");
+  }
 });
 
 test("12.44 · fyi new --reason stuck|broken|costing|asked keeps the reason on the FYI, and fyi reason <id> --reason names or changes it; fyi list and fyi read print it, any other word is refused with nothing written, and none or no --reason leaves the FYI with no reason", async (t) => {
@@ -780,7 +788,8 @@ test("12.44 · fyi list's line says the reason after who noticed it and before w
 });
 
 test("12.45 · an FYI that does not reach the owner folds no FYI that does: fyi list still lists the older one, and marking either heard leaves the other unheard", async (t) => {
-  const { library, cli } = await fyiVerbs(t);
+  const { library, project, cli } = await fyiVerbs(t);
+  await keepVoiceNotesIn(project, { [NOTE_A]: "question", [NOTE_B]: "question" });
   const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
     library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...extra }));
   const reply = await make("The mailer is set up", "PR #7", "09:00", { answers: NOTE_A });
@@ -818,20 +827,22 @@ test("12.46 · fyi list --held-back lists every unheard FYI the rule keeps from 
   const replaced = await make("Plain replaced", "PR #1", "2026-12-01T10:00:00.000Z");
   await library.raiseQuestion(untyped({ arc: arc.id, ...ASKED_QUESTION, replaces: [replaced.id] }));
   await make("Cloud builds are blocked", "PR #1", "2026-12-01T09:30:00.000Z", { reason: "broken" });
+  await keepVoiceNotesIn(project, { [NOTE_A]: "question", [NOTE_B]: "change" });
   await make("The mailer is set up", "PR #1", "2026-12-01T11:00:00.000Z", { answers: NOTE_A });
-  await make("What your answer found: it works", "PR #2", "2026-12-01T12:00:00.000Z");
+  const unasked = await make("The change is in", "PR #4", "2026-12-02T10:00:00.000Z", { answers: NOTE_B });
+  const titled = await make("What your answer found: it works", "PR #2", "2026-12-02T11:00:00.000Z");
   await library.writeKnowledge("research", RESEARCH);
   const heard = await make("Already heard", "PR #3", "2026-12-01T13:00:00.000Z");
   await library.markFyisHeard([heard.id]);
   const history = await library.history();
 
   const all = await heldBack();
-  assert.deepEqual(idsIn(all), [early.id, replaced.id, late.id], all);
+  assert.deepEqual(idsIn(all), [early.id, replaced.id, late.id, unasked.id, titled.id], all);
   assert.ok(all.includes(`${early.id}  Plain early\n      Plain early happened (about PR #1, by session:s)`), all);
   assert.doesNotMatch(all, /folds/);
-  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-01T10:00:00.000Z" })), [replaced.id, late.id], "from that time on, that moment included");
-  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-01T11:00:00+01:00" })), [replaced.id, late.id], "the same moment written in another zone");
-  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-02T09:00:00.001Z" })), []);
+  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-01T10:00:00.000Z" })), [replaced.id, late.id, unasked.id, titled.id], "from that time on, that moment included");
+  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-01T11:00:00+01:00" })), [replaced.id, late.id, unasked.id, titled.id], "the same moment written in another zone");
+  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-02T11:00:00.001Z" })), []);
   await assert.rejects(heldBack({ since: "yesterday" }), (error: unknown) => error instanceof VerbRefusal && error.message.includes("yesterday"));
   assert.equal(await heldBack({ project }), `project ${project}:\n${all}`, "a named library's too");
   assert.deepEqual(await library.history(), history, "the list writes nothing");
@@ -854,7 +865,8 @@ test("12.47 · fyi new refuses, naming the older FYI and writing nothing, an FYI
 });
 
 test("12.31 · fyi unheard names the reason asked on an FYI that would not reach the owner, so fyi list offers it, leaves the reason of one that reaches him as it was, and leaves one not heard unedited", async (t) => {
-  const { library, cli } = await fyiVerbs(t);
+  const { library, project, cli } = await fyiVerbs(t);
+  await keepVoiceNotesIn(project, { [NOTE_A]: "question" });
   const make = (title: string, about: string, extra: Record<string, unknown> = {}) =>
     library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: "2026-12-01T09:00:00.000Z", ...extra }));
   const plain = await make("A build started", "PR #1");

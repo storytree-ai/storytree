@@ -70,12 +70,13 @@ function watcherOf(reading: Partial<WatcherReading> = {}): WatcherReading {
   };
 }
 
-function libraryOf(increments: object[] = [], patterns: object[] = [], arcs: object[] = [], frictions: object[] = []) {
+function libraryOf(increments: object[] = [], patterns: object[] = [], arcs: object[] = [], frictions: object[] = [], cutover?: object) {
   const flakes: Record<string, unknown>[] = [];
   const written: { kind: string; fields: Record<string, any> }[] = [];
   const tree = { stories: [{ id: "story_aaaaaaaaaaaa", title: "Shop", capabilities: [{ id: "capability_s", title: "2 · Cart", contracts: [{ id: "contract_aaaaaaaaaaaa", title: "2.1 · Totals" }] }] }] };
   const library = {
     projectTree: async () => tree,
+    prCutover: async () => cutover,
     investigateFlake: async (flake: Record<string, unknown>) => (flakes.push(flake), `increment_${String(flake.test).length.toString(16).padStart(12, "0")}`),
     writeKnowledge: async (kind: string, fields: Record<string, any>) => (written.push({ kind, fields }), { id: `escape_${written.length.toString().padStart(12, "0")}`, type: kind, fields }),
     list: async (kind: string) => structuredClone(kind === "escape" ? patterns : kind === "increment" ? increments : kind === "arc" ? arcs : kind === "friction" ? frictions : []),
@@ -536,7 +537,7 @@ function fixOf(id: string, fixesTest: string, outcome: { disposition: string; pr
 function flakingRuns(logs: Record<number, string>) {
   const runs = Object.keys(logs).map((id) => failed(Number(id), { event: "push", branch: "main" }));
   const facts: HarvestSource["facts"] = async (run) => ({ jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 1, log: logs[run.id]! }], reach: new Set(), passedSameHead: true });
-  return { failedRuns: async () => runs, facts };
+  return { repository: REPO, failedRuns: async () => runs, facts };
 }
 
 function evidenceAdded(record: { fields: { body: string } }): string[] {
@@ -595,9 +596,15 @@ test("1.10 · The harvest records a flake whose run lacks a landed fix for the s
   assert.deepEqual([...again.investigations].sort(), investigations);
 });
 
-test("1.10 · A run whose landed fix GitHub cannot be asked about is left unread, nothing of it routed, and routed by the next harvest", async () => {
+test("1.10 · A run whose landed fix GitHub cannot be asked about is left unread, nothing of it routed, its real failure included, and routed by the next harvest", async () => {
   const CHECKOUT = "2.2 · checkout";
-  const source = flakingRuns({ 52423532201: logOf("packages/shop", [CHECKOUT, TOTALS]), 52423532202: logOf("packages/shop", ["2.3 · prices show"]) });
+  const REFUNDS = "2.5 · refunds";
+  const runs = flakingRuns({ 52423532201: `${logOf("packages/shop", [REFUNDS])}\n${logOf("packages/web", [CHECKOUT, TOTALS])}`, 52423532202: logOf("packages/shop", ["2.3 · prices show"]) });
+  const facts: HarvestSource["facts"] = async (run) => {
+    const read = await runs.facts(run);
+    return run.id === 52423532201 ? { ...read, reach: new Set(["packages/shop"]), passedSameHead: false, laterGreen: { head: "f".repeat(40), reaches: (unit) => unit === "packages/shop" } } : read;
+  };
+  const source = { ...runs, facts };
   const fix = fixOf("increment_222222222222", TOTALS, { disposition: "landed", pr: "1984" });
   const { library, flakes, written } = libraryOf([fix]);
   const ledger = memoryLedger();
@@ -607,21 +614,58 @@ test("1.10 · A run whose landed fix GitHub cannot be asked about is left unread
     return false;
   };
   const routed = () => flakes.map(({ test, seen }) => ({ test, seen }));
+  const escapes = () => written.map(({ kind, fields }) => [kind, fields.instance.run, fields.instance.test]);
 
   const first = await harvest({ library, source: { ...source, contains }, ledger, watcher: watcherOf(), now: NOW });
 
   assert.deepEqual(routed(), [{ test: "2.3 · prices show", seen: "run 52423532202" }], "neither test of the unread run is routed, not even the one with no fix");
   assert.deepEqual(evidenceAdded(fix), []);
   assert.deepEqual([...ledger.rows.keys()], [52423532202]);
-  assert.deepEqual({ unread: first.unread, flakes: first.flakes }, { unread: 1, flakes: 1 });
-  assert.deepEqual(written, []);
+  assert.deepEqual({ unread: first.unread, flakes: first.flakes, real: first.real }, { unread: 1, flakes: 1, real: 0 });
+  assert.deepEqual(written, [], "nor is the unread run's real failure recorded");
 
   down = false;
   const second = await harvest({ library, source: { ...source, contains }, ledger, watcher: watcherOf(), now: NOW });
 
   assert.deepEqual(routed().slice(1), [{ test: CHECKOUT, seen: "run 52423532201" }]);
   assert.deepEqual(evidenceAdded(fix), [seenAt(52423532201)]);
-  assert.deepEqual({ unread: second.unread, flakes: second.flakes }, { unread: 0, flakes: 2 });
+  assert.deepEqual({ unread: second.unread, flakes: second.flakes, real: second.real }, { unread: 0, flakes: 2, real: 1 });
+  assert.deepEqual(escapes(), [["escape", 52423532201, REFUNDS]]);
+});
+
+test("1.10 · Only a pull request of the harvested repository is a landed fix, recorded as an address, owner/name#N or a number from after the repository cut-over", async () => {
+  const cutover = { at: "2026-11-10T09:00:00Z", repository: REPO, before: `${REPO}-history` };
+  const cases = [
+    { test: "an address of this repository", pr: "https://github.com/acme/shop/pull/2101", date: "2026-11-15", fix: 2101 },
+    { test: "this repository named", pr: "acme/shop#2102", date: "2026-11-15", fix: 2102 },
+    { test: "a number from after the cut-over", pr: "#2103", date: "2026-11-15", fix: 2103 },
+    { test: "an address of another repository", pr: "https://github.com/acme/other/pull/2104", date: "2026-11-15" },
+    { test: "another repository named", pr: "acme/other#2105", date: "2026-11-15" },
+    { test: "the history repository named", pr: "acme/shop-history#2106", date: "2026-11-15" },
+    { test: "a number from before the cut-over", pr: "2107", date: "2026-11-05" },
+  ];
+  const source = flakingRuns(Object.fromEntries(cases.map(({ test }, at) => [52423532301 + at, logOf("packages/shop", [test])])));
+  const harvested = async (from: HarvestSource) => {
+    const fixes = cases.map(({ test, pr, date }, at) => {
+      const fix = fixOf(`increment_a0000000000${at}`, test, { disposition: "landed", pr });
+      fix.fields.outcome.date = date;
+      return fix;
+    });
+    const { library, flakes } = libraryOf(fixes, [], [], [], cutover);
+    const asked: number[] = [];
+    const contains = async (_run: FailedRun, pr: number) => (asked.push(pr), false);
+    await harvest({ library, source: { ...from, contains }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+    return { asked: asked.sort((a, b) => a - b), investigated: flakes.map(({ test }) => test), recorded: cases.filter((_, at) => evidenceAdded(fixes[at]!).length === 1).map(({ test }) => test) };
+  };
+
+  assert.deepEqual(await harvested(source), {
+    asked: cases.flatMap(({ fix }) => fix ?? []),
+    investigated: cases.filter(({ fix }) => fix === undefined).map(({ test }) => test),
+    recorded: cases.filter(({ fix }) => fix !== undefined).map(({ test }) => test),
+  });
+  assert.deepEqual(await harvested({ failedRuns: source.failedRuns, facts: source.facts }), { asked: [], investigated: cases.map(({ test }) => test), recorded: [] },
+    "a source that names no repository has no landed fixes");
+  assert.equal(gitHubSource(gitHub({}), REPO, watcherOf(), scope).repository, REPO);
 });
 
 test("1.10 · A run read from GitHub contains a landed fix when its commit holds the merge commit, when it is a pull request run created after the merge, or when GitHub no longer has either; any other GitHub error is thrown", async () => {

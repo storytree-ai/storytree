@@ -13,6 +13,7 @@ import { HEALTH_FAMILIES } from "@storytree/ci-health/verbs";
 import { JOURNEY_FAMILIES } from "@storytree/app-setup/journey-events/verbs";
 import { FEEDBACK_FAMILIES } from "@storytree/surface-feedback/verbs";
 import { LAG_FAMILIES } from "@storytree/app/lag/verbs";
+import { ERRORS_FAMILIES } from "@storytree/app/errors/verbs";
 import { SESSION_FAMILIES } from "@storytree/session-management/verbs";
 import { WORKSPACE_FAMILIES } from "@storytree/session-management/workspace-verbs";
 import { FRICTION_FAMILIES } from "@storytree/friction/verbs";
@@ -43,7 +44,7 @@ import unbundled from "./parts/verbs.js";
 import { BuiltCommand, inWorld } from "./testing/cli.js";
 
 const command = new BuiltCommand();
-const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...TWIN_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
+const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...ERRORS_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...TWIN_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 before(() => command.build());

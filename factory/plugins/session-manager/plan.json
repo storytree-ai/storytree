@@ -141,7 +141,7 @@
           }
         },
         {
-          "title": "1.18 · a scheduled run keeps its files in, starts run-lane.sh from, and reads question prep's failed attempts from the lanes folder the pool configuration names (`lanes`), ~/storytree-lanes when it names none",
+          "title": "1.18 · a scheduled run keeps its files in, starts run-lane.sh from, and reads question prep's failed attempts from the lanes folder the pool itself uses: the one its configuration names (`lanes`), ~/storytree-lanes on a machine with no pool configuration",
           "description": "The launcher reads `lanes` from ~/.storytree/agent-pool.json, its ~ the home of the user the timer runs as, so the manager's runs follow the pool to another folder or user. (increment_c17fbf5bb578)",
           "proof": {
             "by": "test-criterion",

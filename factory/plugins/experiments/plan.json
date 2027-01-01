@@ -115,7 +115,7 @@
           }
         },
         {
-          "title": "9.4 · The bench sweep looks for benches in the lanes folder the pool configuration names (`lanes`), ~/storytree-lanes when it names none, beside ~/storytree-experiments, and its service logs there",
+          "title": "9.4 · The bench sweep looks for benches in the lanes folder the pool itself uses: the one its configuration names (`lanes`), ~/storytree-lanes on a machine with no pool configuration, beside ~/storytree-experiments, and its service logs there",
           "description": "`experiment bench sweep` reads `lanes` from ~/.storytree/agent-pool.json; box/bench-sweep.service appends its output to sweep/bench-sweep.log in the same folder. (increment_c17fbf5bb578)",
           "proof": {
             "by": "test-criterion",

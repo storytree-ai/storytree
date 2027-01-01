@@ -285,7 +285,7 @@ test("3.87 · The test guard judges a test writer's shell write by its folder wh
   });
 });
 
-function unsetNamed(away: string): [string, string[], string][] {
+function unsetNamed(away: string): [string, string[], string, string?][] {
   return [
     ["echo x > $L/a.log", ["$L", "a.log"], "L"],
     ['echo x > "${L}/a.log"', ["${L}", "a.log"], "L"],
@@ -293,7 +293,7 @@ function unsetNamed(away: string): [string, string[], string][] {
     ["L=$(mktemp -d) pnpm test > $L/a.log 2>&1", ["$L", "a.log"], "L"],
     [`echo x > $L/a.log; L="${away}"`, ["$L", "a.log"], "L"],
     ["echo x > src/$L/a.ts", ["src", "$L", "a.ts"], "L"],
-    [`d="${away}"; echo x > "$d/$q/run.log"`, ["$d", "$q", "run.log"], "q"],
+    [`d="${away}"; echo x > "$d/$q/run.log"`, ["$d", "$q", "run.log"], "q", "d"],
     ["cd $L && echo x > a.log", ["$L", "a.log"], "L"],
     ["echo x | tee $L/a.log", ["$L", "a.log"], "L"],
     ["touch $L/a.log", ["$L", "a.log"], "L"],
@@ -305,10 +305,22 @@ function unsetNamed(away: string): [string, string[], string][] {
     ["echo x > $L/a.log; source ./env.sh", ["$L", "a.log"], "L"],
     ["(. ./env.sh); echo x > $L/a.log", ["$L", "a.log"], "L"],
     ["sh -c '. ./env.sh'; echo x > $L/a.log", ["$L", "a.log"], "L"],
+    ["y=$(echo x > $L/a.log)", ["$L", "a.log"], "L"],
+    ["cd $L && y=$(echo x > a.log)", ["$L", "a.log"], "L"],
+    ["cd $L && sh -c 'echo x > a.log'", ["$L", "a.log"], "L"],
+    ["cd $L && cd sub && echo x > a.log", ["$L", "sub", "a.log"], "L"],
+    ["cd $L && cp src/cart.ts ./", ["$L", "cart.ts"], "L"],
+    ["for f in a b; do touch $L/a.log; done", ["$L", "a.log"], "L"],
+    ["L=src touch $L/a.log", ["$L", "a.log"], "L"],
+    ["sh -c 'echo x > $L/a.log' L=a", ["$L", "a.log"], "L"],
+    ["echo x > src/$L-logs/a.ts", ["src", "$L-logs", "a.ts"], "L"],
+    ["echo x > $LOG/$L.log", ["$LOG", "$L.log"], "LOG", "L"],
+    ["echo x > $L/${f##*/}.log", ["$L", "${f##*/}.log"], "L", "f"],
   ];
 }
 
-function nothingUnsetNamed(away: string): [string, string[]][] {
+function nothingUnsetNamed(main: string, away: string): [string, string[]][] {
+  const repository = main.replaceAll("\\", "/");
   return [
     ["echo x > src/cart.ts", ["src", "cart.ts"]],
     ["echo x > src/$p.log", ["src", "$p.log"]],
@@ -334,6 +346,12 @@ function nothingUnsetNamed(away: string): [string, string[]][] {
     [". ./env.sh; echo x > $L/a.log", ["$L", "a.log"]],
     ['eval "$(cat env.sh)"; echo x > $L/a.log', ["$L", "a.log"]],
     ["source ./env.sh; sh -c 'echo x > $L/a.log'", ["$L", "a.log"]],
+    ["source ./env.sh; y=$(echo x > $L/a.log)", ["$L", "a.log"]],
+    ["source ./env.sh; touch $L/a.log", ["$L", "a.log"]],
+    ["L=a sh -c 'echo x > $L/a.log'", ["$L", "a.log"]],
+    ["L=$(pwd); touch $L/a.log", ["$L", "a.log"]],
+    [`cd $L && echo x > '${repository}/src/$L/a.ts'`, ["src", "$L", "a.ts"]],
+    ["(cd $L); echo x > 'src/$L/a.ts'", ["src", "$L", "a.ts"]],
   ];
 }
 
@@ -349,17 +367,25 @@ test("3.93 · The test guard's refusal of a test writer's shell write, when the 
 
     const wrong: string[] = [];
     for (const harness of ["claude-code", "codex"] as const) {
-      for (const [command, written, names] of unsetNamed(away)) {
+      const variable = (name: string) => new RegExp(`\\$\\{?${name}(?!\\w)`);
+      for (const [command, written, names, unnamed] of unsetNamed(away)) {
         const answer = await shell(harness, "test-writer", command, main);
         const reason = answer === undefined ? "it went through" : refused(answer);
         const full = path.join(main, ...written);
         const added = reason.replace(full, "");
-        const named = names.split(" ").map((name) => new RegExp(`\\$\\{?${name}(?!\\w)`));
-        const says = [...named, /this command has not set/i, /earlier step of the same command/i, /write the path out/i];
+        const named = names.split(" ").map(variable);
+        const them = named.length === 1 ? "it" : "them";
+        const says = [...named, /this command has not set/i, new RegExp(`set ${them} in an earlier step of the same command`, "i"), /write the path out/i];
         if (!reason.includes(`${full} is code.`) || says.some((each) => !each.test(added))) wrong.push(`${harness}: ${command} should be refused saying this command has not set ${names}, but: ${reason}`);
-        if (names === "q" && /\$\{?d(?!\w)/.test(added)) wrong.push(`${harness}: ${command} should not name $d, which the command set, but: ${reason}`);
+        if (unnamed !== undefined && variable(unnamed).test(added)) wrong.push(`${harness}: ${command} should not name $${unnamed}, but: ${reason}`);
       }
-      for (const [command, written] of nothingUnsetNamed(away)) {
+      const added: string[] = [];
+      for (const written of [["$L", "a.log"], ["$L", "$L", "a.log"]]) {
+        const answer = await shell(harness, "test-writer", `echo x > ${written.join("/")}`, main);
+        added.push((answer === undefined ? "it went through" : refused(answer)).replace(path.join(main, ...written), ""));
+      }
+      if (added[0] !== added[1]) wrong.push(`${harness}: a variable the path holds twice should be named once (${added[0]}), but: ${added[1]}`);
+      for (const [command, written] of nothingUnsetNamed(main, away)) {
         const answer = await shell(harness, "test-writer", command, main);
         const reason = answer === undefined ? "it went through" : refused(answer);
         const expected = usual(path.join(main, ...written));

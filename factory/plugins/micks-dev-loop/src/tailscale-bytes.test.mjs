@@ -6,8 +6,11 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { dayBytes, dayText, sampleOf, ticksOf } from "./tailscale-bytes.mjs";
 import { removeTemp } from "./testing.mjs";
+
+delete process.env.AGENT_POOL_CONFIG;
+delete process.env.LANES_DIR;
+const { dayBytes, dayText, sampleOf, ticksOf } = await import("./tailscale-bytes.mjs");
 
 const script = fileURLToPath(new URL("./tailscale-bytes.mjs", import.meta.url));
 

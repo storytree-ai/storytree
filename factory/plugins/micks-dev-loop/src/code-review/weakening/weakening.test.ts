@@ -3424,6 +3424,13 @@ test("25.34 · an asserted call that gains one argument or several after the old
     "an awaited call": ["assert.equal(await count(db), 3)", "assert.equal(await count(db, \"demo\"), 3)"],
     "a call re-wrapped over lines": [PATCHED, "assert.deepEqual(\n    patchEdits(\n      patch,\n      SESSION_FOLDER,\n    ),\n    edits,\n  )"],
     "a list argument kept": ["assert.equal(total([1, 2]), 3)", "assert.equal(total([1, 2], 0), 3)"],
+    "a string respelled in other quotes": ["assert.equal(grade(5), 'big')", "assert.equal(grade(5, scale), \"big\")"],
+    "a list respelled in other quotes": ["assert.deepEqual(list(), ['a', 'b'])", "assert.deepEqual(list(root), [\"a\", \"b\"])"],
+    "a number respelled under expect": ["expect(count(db)).toBe(16)", "expect(count(db, since)).toBe(0x10)"],
+    "an optional call": ["assert.equal(f?.(a), 1)", "assert.equal(f?.(a, x), 1)"],
+    "an optional method": ["assert.equal(store.count?.(a), 1)", "assert.equal(store.count?.(a, since), 1)"],
+    "a call on an optional receiver": ["assert.equal(store?.count(a), 1)", "assert.equal(store?.count(a, since), 1)"],
+    "a call inside an optional chain": ["assert.equal(store?.rows(db).length, 2)", "assert.equal(store?.rows(db, \"open\").length, 2)"],
   };
   assert.deepEqual(swappedForEach(changes), noneListed(changes));
 });
@@ -3442,8 +3449,28 @@ test("25.34 · a call that gains an argument is not listed under each assert and
     "expect toHaveLength": (subject) => `expect(${subject}).toHaveLength(1)`,
     "expect not.toBe": (subject) => `expect(${subject}).not.toBe(1)`,
     "expect resolves.toEqual": (subject) => `expect(${subject}).resolves.toEqual([1])`,
+    "assert.match": (subject) => `assert.match(${subject}, /bad/)`,
+    "assert.match with a message": (subject) => `assert.match(${subject}, /bad/, "said")`,
+    "assert.doesNotMatch": (subject) => `assert.doesNotMatch(${subject}, /bad/)`,
+    "assert.throws with a class": (subject) => `assert.throws(() => ${subject}, TypeError)`,
+    "assert.throws with a pattern": (subject) => `assert.throws(() => ${subject}, /bad/)`,
+    "assert.throws with an object": (subject) => `assert.throws(() => ${subject}, {code: "ENOENT"})`,
+    "assert.throws with an error": (subject) => `assert.throws(() => ${subject}, new TypeError("bad"))`,
+    "assert.throws with a check and a message": (subject) => `assert.throws(() => ${subject}, (error) => error.code === 1, "refused")`,
+    "assert.rejects with a class": (subject) => `await assert.rejects(${subject}, TypeError)`,
+    "assert.rejects with a pattern": (subject) => `await assert.rejects(() => ${subject}, /bad/)`,
+    "expect toContain": (subject) => `expect(${subject}).toContain("a")`,
+    "expect toContainEqual": (subject) => `expect(${subject}).toContainEqual({n: 1})`,
+    "expect toMatch": (subject) => `expect(${subject}).toMatch(/bad/)`,
+    "expect toMatchObject": (subject) => `expect(${subject}).toMatchObject({n: 1})`,
+    "expect toThrow": (subject) => `expect(() => ${subject}).toThrow("bad")`,
+    "expect not.toContain": (subject) => `expect(${subject}).not.toContain("a")`,
+    "expect rejects.toThrow": (subject) => `await expect(${subject}).rejects.toThrow("bad")`,
   };
-  const changes: Record<string, readonly [string, string]> = Object.fromEntries(Object.entries(matchers).map(([matcher, assertion]) => [matcher, [assertion("count(db)"), assertion("count(db, since)")] as const]));
+  const changes: Record<string, readonly [string, string]> = {
+    ...Object.fromEntries(Object.entries(matchers).map(([matcher, assertion]) => [matcher, [assertion("count(db)"), assertion("count(db, since)")] as const])),
+    "expect toContain, its value respelled": ["expect(count(db)).toContain('a')", "expect(count(db, since)).toContain(\"a\")"],
+  };
   assert.deepEqual(swappedForEach(changes), noneListed(changes));
 });
 
@@ -3520,6 +3547,24 @@ test("25.34 · a gained argument with another matcher or expected value, or on a
     "a bare assert": ["assert(f(a))", "assert(f(a, x))", "f(a)"],
     "assert.throws": ["assert.throws(() => f(a))", "assert.throws(() => f(a, x))", "() => f(a)"],
     "expect toBeTruthy": ["expect(f(a)).toBeTruthy()", "expect(f(a, x)).toBeTruthy()", "f(a)"],
+    "another pattern under assert.match": ["assert.match(f(a), /bad/)", "assert.match(f(a, x), /worse/)", "f(a)"],
+    "another pattern under assert.doesNotMatch": ["assert.doesNotMatch(f(a), /bad/)", "assert.doesNotMatch(f(a, x), /worse/)", "f(a)"],
+    "another class under assert.throws": ["assert.throws(() => f(a), TypeError)", "assert.throws(() => f(a, x), RangeError)", "() => f(a)"],
+    "another object under assert.throws": ["assert.throws(() => f(a), {code: \"ENOENT\"})", "assert.throws(() => f(a, x), {code: \"EPERM\"})", "() => f(a)"],
+    "another class under assert.rejects": ["assert.rejects(f(a), TypeError)", "assert.rejects(f(a, x), RangeError)", "f(a)"],
+    "another value under toContain": ["expect(f(a)).toContain(\"a\")", "expect(f(a, x)).toContain(\"b\")", "f(a)"],
+    "another value under toContainEqual": ["expect(f(a)).toContainEqual({n: 1})", "expect(f(a, x)).toContainEqual({n: 2})", "f(a)"],
+    "another value under toMatch": ["expect(f(a)).toMatch(/bad/)", "expect(f(a, x)).toMatch(/worse/)", "f(a)"],
+    "another value under toMatchObject": ["expect(f(a)).toMatchObject({n: 1})", "expect(f(a, x)).toMatchObject({n: 2})", "f(a)"],
+    "another value under toThrow": ["expect(() => f(a)).toThrow(\"bad\")", "expect(() => f(a, x)).toThrow(\"worse\")", "() => f(a)"],
+    "another value under not.toContain": ["expect(f(a)).not.toContain(\"a\")", "expect(f(a, x)).not.toContain(\"b\")", "f(a)"],
+    "assert.throws given only a message": ["assert.throws(() => f(a), \"refused\")", "assert.throws(() => f(a, x), \"refused\")", "() => f(a)"],
+    "assert.throws given only a template message": ["assert.throws(() => f(a), `refused`)", "assert.throws(() => f(a, x), `refused`)", "() => f(a)"],
+    "assert.throws given only a filled template message": ["assert.throws(() => f(a), `${name} refused`)", "assert.throws(() => f(a, x), `${name} refused`)", "() => f(a)"],
+    "assert.rejects given only a message": ["assert.rejects(f(a), \"refused\")", "assert.rejects(f(a, x), \"refused\")", "f(a)"],
+    "expect toThrow given nothing": ["expect(() => f(a)).toThrow()", "expect(() => f(a, x)).toThrow()", "() => f(a)"],
+    "expect toHaveProperty": ["expect(f(a)).toHaveProperty(\"a\", 1)", "expect(f(a, x)).toHaveProperty(\"a\", 1)", "f(a)"],
+    "another second value under toHaveProperty": ["expect(f(a)).toHaveProperty(\"a\", 1)", "expect(f(a, x)).toHaveProperty(\"a\", 2)", "f(a)"],
   };
   assert.deepEqual(swappedForEach(changes), eachGone(changes));
   assert.deepEqual(listedFor(["assert.equal(f(a), 1)"], ["assert.equal(f(a, x), 1)"]), []);

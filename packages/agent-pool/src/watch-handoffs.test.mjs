@@ -688,3 +688,39 @@ test("4.81 · the base direct library hand-over checks the head before its first
   assert.equal(remote.code, 1);
   assert.deepEqual(remote.lines, [`not handed over: ${missingTitle}`]);
 });
+
+test("4.81 · the base box refuses a final hand-over whose view has no headRefOid before any wait, hold or watcher record", async (t) => {
+  const b = await box(t);
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const lines = [];
+  let started = 0;
+  b.options.storytree = async (args) => {
+    b.calls.push(args);
+    if (args[0] === "health") throw new Error(missingTitle);
+    return "";
+  };
+  const options = { ...b.options, out: (line) => lines.push(line), ownerOf: async () => undefined, project: async () => undefined,
+    viewOf: async (pr) => view(pr), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
+  assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 1, lines.join("\n"));
+  assert.deepEqual(lines, [`not handed over: ${missingTitle}`]);
+  assert.deepEqual(b.calls, [["health", "contracts", "increment_one", "--commit", undefined]], "the absent head cannot skip the health preflight");
+  assert.deepEqual(await readdir(b.dir), [], "no hand-off record was written");
+  assert.equal(started, 0, "no watcher starts for a refused hand-over");
+});
+
+test("4.81 · the base library fallback refuses a final hand-over with no head before its event wait or claim hold", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-no-head-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const lines = [], written = [];
+  const options = { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, out: (line) => lines.push(line),
+    ownViewOf: async () => { throw new Error("GitHub is unavailable"); },
+    ownBranchOf: async () => "claude/pr-41",
+    remote: async () => { throw new Error("spawn ssh ENOENT"); },
+    here: async (args) => { written.push(args); if (args[0] === "health") throw new Error(missingTitle); return ""; } };
+  assert.equal(await main(["handover", "41", "increment_one"], options), 1, lines.join("\n"));
+  assert.ok(lines.includes(`could not hand it over through the library either: not handed over: ${missingTitle}`), lines.join("\n"));
+  assert.deepEqual(written, [["health", "contracts", "increment_one", "--commit", undefined]], "the fallback's absent head cannot skip the health preflight");
+});

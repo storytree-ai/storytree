@@ -188,7 +188,17 @@ async function branchReading(root, expected, drifted) {
       const at = git("status", "--porcelain", "--", file).trim() !== "" ? statSync(path.join(root, file), { throwIfNoEntry: false })?.mtime : git("log", "-1", "--format=%cI", `${base}..HEAD`, "--", file).trim();
       if (at) wroteAt.set(file, new Date(at).toISOString());
     }
-    return { since, branchChanged, onMain, wroteAt };
+    const textOf = (file, content) => (content === undefined ? undefined : file === "CLAUDE.md" ? generatedRegion(content) : lf(content));
+    const textAt = (commit, file) => {
+      try {
+        return textOf(file, git("show", `${commit}:${file}`));
+      } catch {
+        return undefined;
+      }
+    };
+    const before = git("merge-base", "origin/main", "HEAD").trim();
+    const replaced = new Set(drifted.map(({ file }) => file).filter((file) => branchChanged.has(file) && textAt(before, file) !== textAt(base, file) && textOf(file, diskAt(root).read(file)) === textAt("HEAD", file)));
+    return { since, branchChanged, onMain, wroteAt, replaced };
   } catch {
     return { branchChanged: undefined, onMain: new Set() };
   }

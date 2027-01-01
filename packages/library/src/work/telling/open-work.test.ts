@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { BACKENDS, later, smallPlan } from "../../map/health/testing/health-record.js";
+import { later, smallPlan } from "../../map/health/testing/health-record.js";
+import { BACKENDS } from "../in-flight/testing/work-in-flight.js";
 import { withLibrary } from "../../testing/with-library.js";
 
 for (const backend of BACKENDS) describe(backend.label, () => {

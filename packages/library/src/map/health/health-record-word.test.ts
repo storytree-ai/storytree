@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
-import { tmpdir } from "node:os";
 import { describe, test } from "node:test";
 
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
-import { mounted, type DoorWords } from "../../door/commands/verbs.js";
-import { connect as connectLibrary } from "../../index.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { withLibrary } from "../../testing/with-library.js";
 import { capabilityStatus } from "./index.js";
 import { BACKENDS, type Library, smallPlan } from "./testing/health-record.js";
@@ -133,53 +128,4 @@ test("5.6 the word of a capability, from whether its flag still holds the word a
   assert.equal(capabilityStatus(false, ["passing", "failing", "not-checked"]), "unhealthy");
   assert.equal(capabilityStatus(false, ["passing", "not-checked"]), "untested");
   assert.equal(capabilityStatus(false, []), "untested", "no contracts, nothing verified");
-});
-
-test("5.44 [postgres] a contract added to a healthy capability by a session holding its increment on a branch is in the live plan at once: the capability is not healthy, its reason naming that contract, until the contract is verified passing", async () => {
-  const name = uniqueProjectName();
-  const storytree = await connectLibrary({ url: testServerUrl() });
-  try {
-    const library = await storytree.openProject(name);
-    const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
-    const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const story = await library.addStory({ title: "Visitor can sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Promise more", objective: "Add a contract", body: "Red then green" });
-    await library.advanceIncrement(increment.id, "active");
-    const context: LibraryVerbContext = {
-      library, project: name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
-      claims: async () => [{ session: "lane", increment: increment.id, since: "2026-12-29T08:00:00.000Z", branch: "claude/promise-more", holder: "live" }],
-      testedNumbers: async () => ({ tested: [], untested: [] }),
-    };
-    const read = async (id: string) => {
-      const { status, why, contracts } = (await library.projectTree()).stories[0]!.capabilities.find((each) => each.id === id)!;
-      return { word: why === undefined ? { status } : { status, reason: why.reason, contracts: why.contracts }, planned: contracts.map((each) => each.id) };
-    };
-
-    for (const flag of ["off", "on"] as const) {
-      const form = await library.addCapability({ title: `Email form, flag ${flag}`, story: story.id });
-      if (flag === "off") await library.setProposed(form.id, false);
-      const first = await library.addContract({ title: "Rejects a bad email", capability: form.id });
-      await library.recordVerified(first.id, "passing");
-      assert.deepEqual(await read(form.id), { word: { status: "healthy" }, planned: [first.id] }, `flag ${flag}: healthy before the new contract`);
-
-      const made = await create.act({ "<kind>": "contract", "<fields>": { capability: form.id, title: "Refuses a blank address" } }, context, words);
-      const added = /^Wrote contract (contract_[0-9a-f]{12})\b/.exec(made.text)?.[1];
-      assert.ok(added !== undefined, `the contract is written, not left waiting: ${made.text}`);
-      assert.equal(((await library.get(increment.id))?.fields as { pending?: unknown[] }).pending, undefined, "nothing waits on the increment");
-      const notHealthy = flag === "on" ? { status: "proposed", reason: "not built", contracts: [added] } : { status: "untested", reason: "no test names it", contracts: [added] };
-      assert.deepEqual(await read(form.id), { word: notHealthy, planned: [first.id, added] }, `flag ${flag}: not healthy at once, naming the new contract`);
-      await library.reportHealth(added, "passing");
-      assert.deepEqual((await read(form.id)).word, notHealthy, `flag ${flag}: a reported pass does not make it healthy`);
-
-      await library.recordVerified(added, "passing");
-      assert.deepEqual((await read(form.id)).word, { status: "healthy" }, `flag ${flag}: healthy again once the new contract is verified passing`);
-    }
-  } finally {
-    try {
-      await storytree.close();
-    } finally {
-      await dropTestDatabases([`storytree_${name}`]);
-    }
-  }
 });

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { SchemaRecord } from "../../records/index.js";
-import { amid } from "../../work/in-flight/testing/amid.js";
-import { memory, postgres } from "../../work/in-flight/testing/pending-changes.js";
+import { amid } from "../../testing/amid.js";
+import { memory, postgres } from "../../testing/instances.js";
 
 const ADDRESS = { title: "1 · The address", contracts: [] };
 const SPEECH = { title: "2 · Speech", contracts: [] };
@@ -18,8 +18,8 @@ for (const backend of [memory, postgres]) {
       const cover = await records.create("decision", { title: "Speak through the browser", text: "The browser speaks.", status: "accepted", frontCoverOf: [speech] });
       const shelves = async (): Promise<string[]> => [...(((await records.get(cover.id)) as SchemaRecord<"decision">).fields.frontCoverOf ?? [])].sort();
 
-      await amid(library, cover.id, (_, one) => one.work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [ADDRESS] }), [
-        (_, two) =>
+      await amid(library, cover.id, (one) => one.work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [ADDRESS] }), [
+        (two) =>
           two.records.inOneWrite(async () => {
             const stored = (await two.records.get(cover.id)) as SchemaRecord<"decision">;
             await two.records.edit(cover.id, { frontCoverOf: [...(stored.fields.frontCoverOf ?? []), address] });

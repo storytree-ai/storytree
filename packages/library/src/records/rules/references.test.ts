@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { z } from "zod";
 
 import { connect as connectLibrary, type Storytree } from "../../door/api/index.js";
-import { useStoryKinds, type StoryPart } from "../../index.js";
+import { useStoryKinds, type ClosingStep, type StoryPart } from "../../index.js";
 import { WorkModel } from "../../map/index.js";
 import { connect as connectProjects, LIBRARY_SCHEMA } from "../../project/index.js";
 import { writtenLibrary } from "../../project/shared/where.js";
@@ -14,7 +14,7 @@ import { MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, 
 
 const FRICTION: readonly StoryPart[] = [
   { kind: "friction", version: 1, schema: z.object({ statement: z.string().min(1) }).strict() },
-  { remedies: "friction" as RecordType },
+  { step: "increment closed", remedies: "friction" as RecordType } as ClosingStep,
 ];
 
 const ARC = { title: "Small fixes", intent: "Fix small things", endState: "Small things are fixed" };

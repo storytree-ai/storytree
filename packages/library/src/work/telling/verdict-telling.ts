@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
 import { byCreation, type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { entryOf, healthId, verdictOf, type HealthEntry, type OpenIncrement, type OpenWait } from "../../map/index.js";
+import { entryOf, healthId, verdictOf, type HealthEntry } from "../../map/index.js";
+import type { OpenIncrement, OpenWait } from "../in-flight/work-in-flight-types.js";
 import type { WorkInFlight } from "../in-flight/work-in-flight.js";
 import type { Holds } from "../in-flight/waits.js";
 import { beingDone, NO_HOLDS } from "../routing.js";

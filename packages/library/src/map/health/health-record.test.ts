@@ -32,13 +32,12 @@ import {
 } from "./testing/health-record.js";
 
 for (const backend of BACKENDS) describe(backend.label, () => {
-  test("5.1 a node with no health entries reads reported: not-checked, verified: not-checked", () => withLibrary(backend, async ({ health, work, flight, records, transactions }) => {
+  test("5.1 a node with no health entries reads reported: not-checked, verified: not-checked", () => withLibrary(backend, async ({ health, work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
     const contract = await work.addContract({ title: "Rejects a bad email", capability: capability.id });
     const bare = await work.addStory({ title: "Visitor can leave" });
     const empty = await work.addCapability({ title: "Password rules", story: story.id });
-    const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
     const before = await transactions.history();
 
     for (const node of [story, capability, contract, bare, empty]) {
@@ -51,7 +50,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await health.annotate(tree), { ...withHealth(tree, () => UNCHECKED), unverified: true });
     assert.deepEqual(tree, asGiven, "annotate leaves the tree it is given unchanged");
     assert.equal(countNodes(tree), 5, "control: the tree holds all five nodes");
-    assert.deepEqual(tree.arcs, [{ id: arc.id, title: "Launch v1", stories: [story.id] }], "control: and the arc");
     assert.deepEqual(await health.annotate(), { ...withHealth(tree, () => UNCHECKED), unverified: true });
 
     assert.deepEqual(await transactions.history(), before, "reading health writes nothing");
@@ -60,7 +58,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     const dropped = await work.addContract({ title: "Accepts a plus address", capability: capability.id });
     await records.retire(dropped.id, "out of scope");
     const history = await transactions.history();
-    for (const id of [NO_CONTRACT, contract.id.toUpperCase(), "", arc.id, note.id, dropped.id, ...UNSTORABLE]) {
+    for (const id of [NO_CONTRACT, contract.id.toUpperCase(), "", note.id, dropped.id, ...UNSTORABLE]) {
       assert.deepEqual(await health.health(id), UNCHECKED, `health(${JSON.stringify(id)})`);
       assert.deepEqual(await health.healthHistory(id), [], `healthHistory(${JSON.stringify(id)})`);
     }
@@ -231,7 +229,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await health.health(S.id), { reported: { state: "passing" }, verified: { state: "passing" } });
   }));
 
-  test("5.5 every reported or verified health entry is kept in history with who wrote it and when, and an entry for a node that does not exist is refused", () => withLibrary(backend, async ({ health, work, flight, records, transactions }) => {
+  test("5.5 every reported or verified health entry is kept in history with who wrote it and when, and an entry for a node that does not exist is refused", () => withLibrary(backend, async ({ health, work, records, transactions }) => {
     const { story, capability, contract, sibling } = await smallPlan(work);
 
     const start = Date.now();
@@ -288,7 +286,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await health.healthHistory(contract.id), [...everything, fresh]);
     assert.deepEqual((await health.health(contract.id)).reported, columnOf(fresh));
 
-    await assertRefusesNoLiveContract({ health, work, flight, records, transactions }, { story, capability, contract });
+    await assertRefusesNoLiveContract({ health, work, records, transactions }, { story, capability, contract });
 
     await records.retire(contract.id, "replaced by a stricter contract");
     assert.deepEqual(await health.healthHistory(contract.id), [...everything, fresh]);
@@ -383,7 +381,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     const failing = await work.addContract({ title: "Refuses a blank email", capability: capability.id });
     const mended = await work.addContract({ title: "Trims the email", capability: capability.id });
     await health.recordVerified(mended.id, "failing", { by: "an earlier run" });
-    const fyis = (await records.list("fyi")).length;
     const ci = { by: "storytree test run on CI", source: "ci" as const };
     const entries = await health.recordVerifiedAll([
       { contractId: contract.id, state: "passing", options: { ...ci, note: "2/2 tests passed", tests: ["1.1 it does a"] } },
@@ -398,7 +395,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.equal((await health.health(sibling.id)).verified.skip, "owner");
     assert.equal((await health.health(failing.id)).verified.state, "not-checked", "a failing verdict is not written here");
     assert.equal((await health.health(mended.id)).verified.state, "failing", "nor one turning green again");
-    assert.equal((await records.list("fyi")).length, fyis, "and nothing is told");
 
     const before = await transactions.history();
     await assert.rejects(health.recordVerifiedAll([{ contractId: contract.id, state: "passing" }, { contractId: NO_CONTRACT, state: "passing" }]), MissingReferenceError);
@@ -559,10 +555,9 @@ async function raceReports({ health, transactions }: Pick<Library, "health" | "t
 }
 
 async function assertRefusesNoLiveContract(
-  { health, work, flight, records, transactions }: Omit<Library, "cleanup">,
+  { health, work, records, transactions }: Omit<Library, "cleanup">,
   { story, capability, contract }: Omit<Awaited<ReturnType<typeof smallPlan>>, "sibling">,
 ): Promise<void> {
-  const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
   const note = await records.create("definition", { term: "Delivery", meaning: "Mailgun needs a verified domain" });
   const healthRecord = at(await healthRecordsOf(transactions, contract.id), 0);
   const retired = await work.addContract({ title: "Accepts a plus address", capability: capability.id });
@@ -576,7 +571,6 @@ async function assertRefusesNoLiveContract(
     ...UNSTORABLE.map((id): [string] => [id]),
     [story.id, "story"],
     [capability.id, "capability"],
-    [arc.id, "arc"],
     [note.id, "definition"],
     [healthRecord.id, "health"],
   ];

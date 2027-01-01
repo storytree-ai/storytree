@@ -1,6 +1,7 @@
 import { byCreation, checkReference, checkReferences, type FieldsOf, inTurn, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import * as overlap from "./capability-overlap.js";
+import * as routing from "./routed-capabilities.js";
 import { handedClosingSteps } from "./closing-steps.js";
 import { checkArcRules, checkMovedListing, checkReadOnlyListing } from "./read-only-work.js";
 import * as pending from "./pending-changes.js";
@@ -14,7 +15,7 @@ import * as waits from "./waits.js";
 import * as waitWrites from "./wait-writes.js";
 import { WorkModel, type ProjectTree } from "../../map/index.js";
 import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdict-telling.js";
-import type { OpenIncrement, HealthEntry } from "../../map/index.js";
+import type { HealthEntry, PartWork, VerdictReactions } from "../../map/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
 import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, outcomeOf, rank, refuseUneditable, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type Overtake, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
@@ -22,14 +23,14 @@ import { checkOvertakes, overtakingAtClose } from "./overtaking.js";
 import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snapshot, type IncrementField } from "./work-snapshot.js";
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
-export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, Overtake, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
+export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, OpenWait, Overtake, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
 export type { AppliedPending, NewRecord, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
 
 const VOICE_NOTE = /\bvoice\.note_[0-9a-f]{12}\b/g;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
-export class WorkInFlight {
+export class WorkInFlight implements VerdictReactions {
   readonly #records: SchemaRecords;
   readonly #work: WorkModel;
   readonly #project: string | undefined;
@@ -49,8 +50,16 @@ export class WorkInFlight {
     return this.#telling.afterVerdict(contractId, earlier, entry, write, options);
   }
 
-  openWork(owners: ReadonlyMap<string, string>): Promise<Map<string, OpenIncrement[]>> {
-    return this.#telling.openWork(owners);
+  async openWork(owners: ReadonlyMap<string, string>): Promise<Map<string, PartWork>> {
+    return new Map([...(await this.#telling.openWork(owners))].map(([capability, openWork]) => [capability, { openWork }]));
+  }
+
+  routed(): Promise<Set<string>> {
+    return routing.routedCapabilities(this.#records);
+  }
+
+  async parked(): Promise<Map<string, PartWork>> {
+    return new Map([...(await this.parkedCapabilities())].map(([capability, parkedOn]) => [capability, { parkedOn }]));
   }
 
   tellUntold(from: string, options?: WriteOptions): Promise<ToldTurn[]> {
@@ -585,26 +594,8 @@ export class WorkInFlight {
     });
   }
 
-  async parkedCapabilities(at: Date = new Date()): Promise<Map<string, ParkedOn[]>> {
-    const [arcs, increments, questions] = await Promise.all([
-      this.#records.select("arc", ["title", "waits", "parked", "parkedUntil"]),
-      this.#records.select("increment", ["arc", "status", "waits", "waitsFor", "heldOn", "outcome", "capabilities"]),
-      this.#records.select("question", ["arc", "lifecycle"]),
-    ]);
-    const of = <T extends { fields: { arc: string } }>(records: readonly T[], arc: string): T[] => records.filter((record) => record.fields.arc === arc);
-    const parked = new Map(arcs.filter((arc) => arcState(arc, of(increments, arc.id).sort(byCreation), of(questions, arc.id), at) === "parked").map((arc) => [arc.id, arc.fields.title]));
-    const named = new Map<string, { arcs: ParkedOn[]; asks: boolean }>();
-    for (const increment of [...increments].sort(byCreation)) {
-      if (increment.fields.status === "closed") continue;
-      const title = parked.get(increment.fields.arc);
-      const asks = title === undefined || noteWaits(increment.fields.waitsFor, at).some(({ releaser, holds }) => holds && releaser === "owner") || heldOnOpen(increment, questions).length > 0;
-      for (const capability of increment.fields.capabilities ?? []) {
-        const seen = named.get(capability) ?? { arcs: [], asks: false };
-        if (title !== undefined && !seen.arcs.some(({ arc }) => arc === increment.fields.arc)) seen.arcs.push({ arc: increment.fields.arc, title });
-        named.set(capability, { arcs: seen.arcs, asks: seen.asks || asks });
-      }
-    }
-    return new Map([...named].flatMap(([capability, { arcs, asks }]) => (asks ? [] : [[capability, arcs] as const])));
+  parkedCapabilities(at: Date = new Date()): Promise<Map<string, ParkedOn[]>> {
+    return routing.parkedCapabilities(this.#records, at);
   }
 
   async #snapshot(fields: readonly IncrementField[] = FACT_FIELDS): Promise<Snapshot> {

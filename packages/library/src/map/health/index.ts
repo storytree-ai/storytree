@@ -8,8 +8,6 @@ export { healthRunMethods } from "./health-runs.js";
 export type { HealthRun, HealthRunMethods, HealthRunVerdict, NewHealthRun } from "./health-runs.js";
 export type {
   AnnotatedCapability,
-  OpenIncrement,
-  OpenWait,
   AnnotatedContract,
   AnnotatedEdge,
   AnnotatedStory,
@@ -31,7 +29,8 @@ export type {
   PendingRun,
   HealthSource,
   SkipKind,
-  ParkedOn,
+  HealthReactionsStep,
+  PartWork,
   VerdictReactions,
   VerifiedVerdict,
 } from "./health-record.js";

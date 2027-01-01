@@ -1,11 +1,11 @@
 import path from "node:path";
 
 import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, stepsNamed, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, linksNow, type PendingPlanChange, relink, relisted, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
-import { type Anchor, ANCHOR_ID, type AnchorEdit, type ProjectTree, treeOf } from "./plan-tree.js";
+import { type Anchor, ANCHOR_ID, type AnchorEdit, type ArcNode, type ProjectTree, treeOf } from "./plan-tree.js";
 import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
 import { historyOf, PR_CUTOVER_ID, type PrCutover } from "./pr-cutover.js";
 
@@ -40,6 +40,16 @@ export interface CapabilityWriteOptions extends WriteOptions {
   readonly levels?: readonly string[] | undefined;
   readonly levelsChecked?: boolean | undefined;
   readonly relist?: ((live: readonly string[]) => readonly string[]) | undefined;
+}
+
+export interface PlanPendingStep {
+  readonly step: "plan pending";
+  open(records: SchemaRecords): Promise<readonly { readonly id: string; readonly changes: readonly PendingPlanChange[] }[]>;
+  over(records: SchemaRecords, holderId: string, tree: ProjectTree): Promise<ProjectTree | null>;
+}
+export interface PlanArcsStep {
+  readonly step: "plan arcs";
+  arcs(records: SchemaRecords): Promise<ArcNode[]>;
 }
 
 export class WorkModel {
@@ -279,7 +289,7 @@ export class WorkModel {
       this.#records.list("capability"),
       this.#records.list("contract"),
       this.#records.list("edge"),
-      this.#records.list("arc"),
+      stepsNamed<PlanArcsStep>("plan arcs")[0]?.arcs(this.#records) ?? [],
       this.anchor(),
     ]);
     return treeOf({ stories, capabilities, contracts, edges, arcs, anchor });
@@ -349,21 +359,24 @@ export class WorkModel {
   }
 
   async #links(): Promise<{ id: string; from: string }[]> {
-    const open = await this.#records.select("increment", ["pending"], { not: { status: "closed" } });
-    const waiting = open.flatMap((increment) => increment.fields.pending ?? []).flatMap((change) => (change.type === "edge" && isNew(change) ? [{ id: change.record, from: change.after["from"] as string }] : []));
+    const waiting = (await this.#open()).flatMap(({ changes }) => changes).flatMap((change) => (change.type === "edge" && isNew(change) ? [{ id: change.record, from: change.after["from"] as string }] : []));
     return [...(await this.#records.list("edge")).map(({ id, fields }) => ({ id, from: fields.from })), ...waiting];
   }
 
-  async #pended(owners: ReadonlySet<string>, self: string | undefined): Promise<{ number: string | undefined; contract: string; increment: string }[]> {
-    const held: { number: string | undefined; contract: string; increment: string }[] = [];
-    for (const increment of await this.#records.select("increment", ["pending"], { not: { status: "closed" } })) {
-      for (const change of increment.fields.pending ?? []) {
+  async #open(): ReturnType<PlanPendingStep["open"]> {
+    return (await stepsNamed<PlanPendingStep>("plan pending")[0]?.open(this.#records)) ?? [];
+  }
+
+  async #pended(owners: ReadonlySet<string>, self: string | undefined): Promise<{ number: string | undefined; contract: string; on: string }[]> {
+    const held: { number: string | undefined; contract: string; on: string }[] = [];
+    for (const { id, changes } of await this.#open()) {
+      for (const change of changes) {
         if (change.type !== "contract" || change.record === self || !("after" in change)) continue;
         const { title, capability, edge } = change.after as ContractEdit;
         if (title === undefined && capability === undefined && edge === undefined) continue;
         const live = isNew(change) ? { fields: change.after as FieldsOf<"contract"> } : ((await this.#records.get(change.record)) as SchemaRecord<"contract"> | null);
         if (live === null || !owners.has(capability ?? edge ?? live.fields.capability ?? live.fields.edge ?? "")) continue;
-        held.push({ number: contractNumber(title ?? live.fields.title), contract: change.record, increment: increment.id });
+        held.push({ number: contractNumber(title ?? live.fields.title), contract: change.record, on: id });
       }
     }
     return held;
@@ -372,7 +385,7 @@ export class WorkModel {
   async #refusePended(number: string, owners: ReadonlySet<string>, self: string | undefined): Promise<void> {
     const holder = (await this.#pended(owners, self)).find((one) => one.number === number);
     if (holder !== undefined) {
-      throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: a pending change on ${holder.increment} gives it to ${holder.contract}; leave the number off to be given the next free one` }]);
+      throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: a pending change on ${holder.on} gives it to ${holder.contract}; leave the number off to be given the next free one` }]);
     }
   }
 

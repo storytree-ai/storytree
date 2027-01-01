@@ -1,4 +1,4 @@
-import type { AnnotatedStory, CapabilityStatus, CapabilityWhy, EarlierVerdict, HealthSource, HealthState, OpenWait } from "@storytree/library";
+import type { AnnotatedCapability, AnnotatedStory, CapabilityStatus, CapabilityWhy, EarlierVerdict, HealthSource, HealthState } from "@storytree/library";
 
 export interface ContractLine {
   id: string;
@@ -44,7 +44,7 @@ export interface CapabilityLine {
   why?: WhyLine;
   reportOnly?: true;
   parkedOn?: { arc: string; title: string }[];
-  openWork?: { increment: string; title: string; active?: true; waits?: OpenWait[] }[];
+  openWork?: NonNullable<AnnotatedCapability["openWork"]>;
 }
 
 export interface EdgeLine {

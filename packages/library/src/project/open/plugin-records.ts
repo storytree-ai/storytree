@@ -62,7 +62,7 @@ export function pluginRecordMethods(project: Project): PluginRecordMethods {
       if (JSON.stringify(now) !== JSON.stringify({ plugin: listed.plugin, kinds: listed.kinds })) {
         throw new Error(`${listed.plugin}'s records have changed since they were listed; nothing was removed. List them again.`);
       }
-      for (const { ids } of now.kinds) for (const id of ids) await project.flight.retire(id, reason, options);
+      for (const { ids } of now.kinds) for (const id of ids) await project.records.retire(id, reason, options);
       return now;
     },
     async dormantKinds() {

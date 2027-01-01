@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
+import { useStoryKinds } from "../../project/index.js";
 import type { RecordType, SchemaRecord } from "../../records/index.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { assertCreated, at, BACKENDS, createInOrder, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, NO_STORY, schemaError, UNSTORABLE, untyped, type Library } from "./testing/work-model.js";
 import { withLibrary } from "../../testing/with-library.js";
 
@@ -14,12 +16,12 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     await moveAndRetire(library, nested.signUp, ordered);
   }));
 
-  test("4.3 a capability naming a missing or retired story is refused, as is a contract naming a missing capability", () => withLibrary(backend, async ({ work, records, transactions }) => {
+  test("4.3 a capability naming a missing or retired story is refused, as is a contract naming a missing capability", (t) => (t.after(useStoryKinds([slip])), withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const elsewhere = await work.addStory({ title: "Visitor can sign in" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
     const contract = await work.addContract({ title: "Rejects a bad email", capability: capability.id });
-    const arc = await records.create("arc", { title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
+    const other = await fileSlip(records, "Launch v1");
     const retiredStory = await work.addStory({ title: "Visitor can pay" });
     const retiredCapability = await work.addCapability({ title: "Card form", story: story.id });
     await records.retire(retiredStory.id, "out of scope");
@@ -32,7 +34,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       [() => work.addCapability({ title: "Email form", story: "" }), "story", ""],
       [() => work.addCapability({ title: "Email form", story: story.id.toUpperCase() }), "story", story.id.toUpperCase()],
       [() => work.addCapability({ title: "Email form", story: capability.id }), "story", capability.id, "capability"],
-      [() => work.addCapability({ title: "Email form", story: arc.id }), "story", arc.id, "arc"],
+      [() => work.addCapability({ title: "Email form", story: other.id }), "story", other.id, "slip" as RecordType],
       [() => work.editCapability(capability.id, { story: NO_STORY }), "story", NO_STORY],
       [() => work.editCapability(capability.id, { story: retiredStory.id }), "story", retiredStory.id],
       [() => work.editCapability(capability.id, { title: "Renamed", story: contract.id }), "story", contract.id, "contract"],
@@ -53,7 +55,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     }
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
 
-    for (const id of [story.id, contract.id, arc.id, retiredCapability.id, NO_CAPABILITY, ...UNSTORABLE]) {
+    for (const id of [story.id, contract.id, other.id, retiredCapability.id, NO_CAPABILITY, ...UNSTORABLE]) {
       assert.equal(await work.editCapability(id, { title: "Renamed" }), null, `editCapability(${JSON.stringify(id)})`);
     }
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
@@ -65,7 +67,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     await assertCreated(transactions, second, "capability", { title: "2 · Password rules", story: elsewhere.id, proposed: true });
     const covered = await work.addContract({ title: "Refuses a short password", capability: second.id });
     await assertCreated(transactions, covered, "contract", { title: "2.1 · Refuses a short password", capability: second.id });
-  }));
+  })));
 
   test("4.4 a capability depending on a capability that does not exist is refused", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });

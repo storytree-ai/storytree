@@ -352,6 +352,14 @@
             "by": "test-criterion",
             "reason": "A test can ask whyNotCloud about an increment naming a plugin the checkout holds, one it does not, and both, and read the reason."
           }
+        },
+        {
+          "title": "14.23 · The pool's brief tells any lane whose increment names an earlier cloud lane's pushed branch to continue from that branch instead of building again",
+          "description": "src/pool-brief.md. In: an increment whose body holds a line \"Cloud lane branch: <branch>\". The rule says: use the newest branch named; ask GitHub for its pull requests through the REST API; with none merged or closed and the branch still on origin, merge it into the lane's own worktree and continue; with one merged or closed, or the branch gone, build from main. It says to remove the earlier branch's remote ref before each review, so the review does not take it as its base, and that the earlier reviews still stand in the ledger. (increment_25fb35214d4f)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the rule in the brief a box lane is given."
+          }
         }
       ]
     },
@@ -1498,6 +1506,70 @@
           "proof": {
             "by": "test-criterion",
             "reason": "a pool configuration, a stand-in gh and a test library show which projects are asked for, under which sign-in, and what is said and written"
+          }
+        }
+      ]
+    },
+    {
+      "title": "39 · A cloud lane runs by this runner's own rules, library wait and report",
+      "description": "A Claude Code cloud session that the pool or the question prep launcher fires finds everything it follows in this plugin: what it does differently from a box lane, how it waits for a library it cannot reach, and how it leaves a report when the library stays away. No runner starts or ends it, so the rules say what it does for itself.\n\nsrc/pool-brief-cloud.md (read whole by the session, as shipped, with nothing filled in; it sends a build lane on to src/pool-brief.md beside it), src/library-wait.mjs and src/lane-report.mjs. Its hand-over is src/watch.mjs's, capability 16. They stand beside the base agent runner's copies until increment_4348c95c1028 deletes those. (ADR-1216 D4, ADR-1628 D1, D2; increment_25fb35214d4f)",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "39.1 · The cloud brief tells a cloud build lane to follow the pool brief beside it, and says what it does for itself that a box lane's runner does",
+          "description": "src/pool-brief-cloud.md as shipped. For an increment id it says to read src/pool-brief.md whole and keep it except where the cloud brief differs: no runner claimed, made a worktree or named the session, so it claims the increment first, ending at once if refused; {checkout} and {home}, left unfilled, are its own clone and home folder; it pushes at its first commit and after each later one to the branch its harness allows, and writes \"Cloud lane branch: <branch>\" on its increment; its pull request's body holds the line \"Increment: <id>\"; without `storytree quality` it never lands unreviewed; a picture or look added at plan review makes the increment the Mint box's; it hands over with factory/plugins/micks-agent-runner/src/watch.mjs; it closes itself out; and its report is a paragraph headed \"Cloud lane report\" added to its increment's body. It names no file of packages/agent-pool.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read each rule in the shipped file, and that every file it names stands in the checkout."
+          }
+        },
+        {
+          "title": "39.2 · The cloud brief tells a question prep session to prep or score only the question its payload names, change only the library, and record its outcome there",
+          "description": "In: a payload `Question prep <attempt> for <question>`. The rule: follow process_04f988e3237f's prep session for that question only, without the pool brief; take no claim, worktree or pull request; end with `storytree schedule ran` carrying [attempt=<attempt>]: ok once the would-be answer and prep mark are written, once the question is retired under a standing rule (step 7a), or once a settled question's score is recorded; failed otherwise. It agrees with the payload Work board's contracts 6.5 and 6.13 fire.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the rule's outcomes, its note and its limits in the shipped file."
+          }
+        },
+        {
+          "title": "39.3 · The cloud brief tells a cloud lane that cannot reach the library to wait up to an hour inside its turn, then leave its report and stop",
+          "description": "When a storytree call cannot reach the library, or Cloudflare Access refuses the token (401 or 403), the lane runs 39.4's command in the foreground of the same turn, with the longest time limit the tool allows. On exit 75 it runs the command printed; on exit 0 it checks it still holds its claims before carrying on, and pushes and ends if another lane holds them; on exit 1 it commits and pushes, runs 39.5's command once with the full error and what it was doing in files, says in its last message which cause it met and the line that command printed, and stops. It never puts a report on GitHub. (ADR-1628 D1, D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read what the shipped file says for each exit, and the order of push, report and last message."
+          }
+        },
+        {
+          "title": "39.4 · library-wait tries the library again every 30 seconds for up to an hour, saying when it is back or which of two causes keeps it out",
+          "description": "In: `node --import tsx factory/plugins/micks-agent-runner/src/library-wait.mjs [--since <time>]`; --since is when the wait began, by default now. Out, one line and an exit code: the library answers, exit 0 at once, with the minutes waited; still out after nine minutes of this call, the cause and the exact command to run next with the same --since, exit 75; still out an hour after --since, after one last try, the cause, exit 1. The cause is that the library cannot be reached (no answer within a minute included), or that Cloudflare Access refused the lane's token, with its HTTP status, followed by the first line of the library's own words. Errors: a failure waiting cannot mend is said at once, exit 2; a --since that is no time or lies in the future, or any other argument, prints the usage, exit 2. (ADR-1628 D1)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can inject the clock and the library's answers, and read each line, try and exit code."
+          }
+        },
+        {
+          "title": "39.5 · lane-report leaves one report in the private bucket without the library or a key of its own, or says in one line why it could not",
+          "description": "In: `node --import tsx factory/plugins/micks-agent-runner/src/lane-report.mjs --increment <id> --cause \"<one line>\" --error @<file> --doing @<file>`, any text given directly or as @<file>; the bucket's name from STORYTREE_LANE_REPORT_BUCKET. Out: one new JSON file named `<increment>/<time>-<random UUID>.json`, holding exactly increment, session (or null), time, cause, error (whole) and doing, uploaded to storage.googleapis.com with no Authorization header, since the cloud environment's network secret adds the sign-in; one line naming the file, exit 0. Errors, each one line and exit 1: the bucket is not set, and nothing is sent; Google refuses the upload, with its status, a 401 or 403 pointing at the network secret; Anthropic's proxy could not add the sign-in; no answer within 30 seconds. A missing or unknown argument, a wrong increment id or an unreadable file prints the usage, exit 2, and nothing is sent. (ADR-1628 D2, D4; decision_bbf7a9dc4f66)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can stand in for Google and read the one request sent, the line printed and the exit code."
+          }
+        },
+        {
+          "title": "39.6 · Secrets are masked in a lane's report before it is sent",
+          "description": "In: a cause, error or doing text holding a known secret shape (a private key, a bearer token, an API key, a password in a URL) or the value of one of the environment's secret variables. Out: the uploaded file holds the transcript scrubber's marker in place of each, and the rest of the text unchanged. (ADR-1628 D4)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can send a report holding each shape and read the uploaded file."
+          }
+        },
+        {
+          "title": "39.7 · From a cloud container, with no ssh and no pool configuration of its own, this runner's hand-over goes through the library",
+          "description": "In: `node factory/plugins/micks-agent-runner/src/watch.mjs handover <pr> <increment>` on a computer with no ssh command, no ~/.storytree/agent-pool.json and no AGENT_POOL_CONFIG, so on the configuration the plugin ships, which names the Mint box. Out: the increment waits on the pull request and the session's claims are held for it, both through the library, the lines printed say the Mint box's watcher takes it at its next look, and it exits 0. The box's watcher takes such a request as 4.30 of the base runner has it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start the shipped program with stand-in gh and storytree commands and no ssh, and read the commands it runs, its lines and its exit code."
           }
         }
       ]

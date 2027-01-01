@@ -3652,14 +3652,6 @@
           }
         },
         {
-          "title": "25.31 · An assertion a paired test loses is not listed when the change adds to that test an assertion of the same matcher and the same expected value whose subject is the old one but for one or more calls in it, the subject itself or a call inside it, that keep every old argument, in order and first, and gain one or more after them; one such added assertion answers one lost one, and one whose subject changed in any other way, whose matcher or expected value changed or whose matcher states no expected value, whose gaining call is slice, subarray, substring, substr or split, or whose old subject the change's own added assertions still check with that matcher or a looser one, is listed as before",
-          "description": "The report paired a lost assertion with an added one by its subject's text, so a tested function that gained a parameter read as an assertion removed: assert.deepEqual(patchEdits(patch), edits) turned assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits) was hit 9882 on increment_298822185f2a, and a no-weakening rejection could not be confirmed (25.11). An end or limit gained by slice, subarray, substring, substr or split cuts away part of what was checked, so it stays listed. Not promised: an argument gained before or between the old ones, and a check that states no expected value, such as assert.ok(f(a)) or assert.throws(() => f(a)). The hit stood on packages/session-management/package.json, which the change does not touch, because 25.7 puts the weakenings under a contract amended in the library (3.91 there) on the package.json naming its story. friction_ded0b0fe5cfb, increment_251704701f16.",
-          "proof": {
-            "by": "test-criterion",
-            "reason": "A test can scan a test whose asserted call, alone or inside a larger subject, gains an argument at its end and read no weakening, and read it listed when an old argument, the function, the matcher or the expected value changed with it."
-          }
-        },
-        {
           "title": "25.32 · The weakened-test report replays no *.browser.test.ts file: an edited, moved or deleted one is listed as not replayed, saying it runs on Playwright's runner, which the replay does not start, and its scan still lists each weakening",
           "description": "Under node --test a browser test file fails to load whatever the change's code does, so a deleted one read as failing on the change, and an edited one as replayed with no test run (increment_2672c540b348). Protected by factory/plugins/micks-dev-loop/src/code-review/weakening/browser-replay.test.ts.",
           "proof": {
@@ -3673,6 +3665,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can remove a field and the assertion comparing it on two values, run the report with its own runner, and read the weakening unconfirmed, and read it confirmed when the field still holds values."
+          }
+        },
+        {
+          "title": "25.34 · An assertion a paired test loses is not listed when the change adds to that test an assertion of the same matcher and the same expected value whose subject is the old one but for one or more calls in it, the subject itself or a call inside it, that keep every old argument, in order and first, and gain one or more after them; one such added assertion answers one lost one, and one whose subject changed in any other way, whose matcher or expected value changed or whose matcher states no expected value, whose gaining call is slice, subarray, substring, substr or split, or whose old subject the change's own added assertions still check with that matcher or a looser one, is listed as before",
+          "description": "The report paired a lost assertion with an added one by its subject's text, so a tested function that gained a parameter read as an assertion removed: assert.deepEqual(patchEdits(patch), edits) turned assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits) was hit 9882 on increment_298822185f2a, and a no-weakening rejection could not be confirmed (25.11). An end or limit gained by slice, subarray, substring, substr or split cuts away part of what was checked, so it stays listed. Not promised: an argument gained before or between the old ones, and a check that states no expected value, such as assert.ok(f(a)) or assert.throws(() => f(a)). The hit stood on packages/session-management/package.json, which the change does not touch, because 25.7 puts the weakenings under a contract amended in the library (3.91 there) on the package.json naming its story. friction_ded0b0fe5cfb, increment_251704701f16.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose asserted call, alone or inside a larger subject, gains an argument at its end and read no weakening, and read it listed when an old argument, the function, the matcher or the expected value changed with it."
           }
         }
       ]

@@ -11,7 +11,6 @@ export async function readProjectsCi({ projects, open, state, log, github = ghAp
   for (const { name, folder, identity } of projects) {
     let repository: string | undefined;
     let failure: string | undefined;
-    let threw = false;
     let opened: Promise<Library> | undefined;
     let planned: Promise<Plan> | undefined;
     const library = () => (opened ??= open(name));
@@ -19,28 +18,30 @@ export async function readProjectsCi({ projects, open, state, log, github = ghAp
     try {
       repository = repositoryOf(await git(folder)(["remote", "get-url", "origin"]));
       if (repository === undefined) throw new Error("its checkout's origin is not on GitHub");
+      const held = lastRun.get(identity);
       const reading = await readCiOnRefresh({ open: library, github, git, lastRun })(identity, folder);
       if (reading !== undefined) {
         if (reading.written) {
           const notChecked = plannedContracts(await plan()).filter(({ health }) => health.verified.state === "not-checked").length;
           log(`${name}: read ${reading.run} at commit ${reading.commit.slice(0, 12)}: ${reading.passing} contracts passing, ${reading.failing} failing, ${notChecked} not checked`);
         } else {
-          lastRun.delete(identity);
+          if (held === undefined) lastRun.delete(identity);
+          else lastRun.set(identity, held);
           failure = reading.why;
           log(`${name}: ${reading.why}`);
         }
         await writeFile(state, JSON.stringify(Object.fromEntries(lastRun)));
       }
     } catch (error) {
-      threw = true;
       failure = (error as Error).message;
       log(`${name}: its CI was not read: ${failure}`);
     }
     if (repository === undefined) continue;
     try {
-      await reportNoGreen({ name, identity, repository, read: lastRun.get(identity), failure, threw, opened: () => opened !== undefined, library, plan });
+      await reportNoGreen({ name, identity, repository, read: lastRun.get(identity), failure, opened: () => opened !== undefined, library, plan });
     } catch (error) {
-      log(`${name}: its lack of a green part was not reported: ${(error as Error).message}`);
+      const { message } = error as Error;
+      if (message !== failure) log(`${name}: its lack of a green part was not reported: ${message}`);
     }
   }
 }

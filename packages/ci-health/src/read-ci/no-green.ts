@@ -13,7 +13,6 @@ export type Looked = {
   repository: string;
   read: number | undefined;
   failure: string | undefined;
-  threw: boolean;
   opened: () => boolean;
   library: () => Promise<Library>;
   plan: () => Promise<Plan>;
@@ -100,10 +99,7 @@ export async function noGreenReports({ state, github, now }: { state: string; gi
   };
 
   return async (looked) => {
-    const run = await dueRun(looked).catch((error: unknown) => {
-      if (!looked.threw) throw error;
-      return undefined;
-    });
+    const run = await dueRun(looked);
     if (run === undefined) return;
     const said = wording(looked.name, await looked.plan(), looked.read !== undefined, looked.failure);
     await workRecords(await looked.library()).recordFyi({ ...said, about: run, by: "the project-ci reader", reason: "broken" });

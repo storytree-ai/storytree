@@ -1618,7 +1618,9 @@
       "title": "40 · A reviewed script prepares the pool's own user and the token helper",
       "description": "One reviewed root command for Mick's first sudo sitting, modelled on voice's confine.sh: box/setup-pool-user.sh prepares the pool's own user and calls box/token-helper/install.sh, but does not move or cut over the running pool; the second sudo sitting performs cutover. Supporting fixed backup-status export files/units keep factory health's backup reading working after mickh's home closes. src/setup-pool-user.test.mjs and the README cover it. Public deploy-key text is the only key material printed; private keys, passwords and tokens never are. (research_03d90776c578, arc_53833ac00639)",
       "proposed": false,
-      "dependsOn": [],
+      "dependsOn": [
+        "capability_5fd2585c7ef1"
+      ],
       "contracts": [
         {
           "title": "40.1 · Setup is dry-run-first and fail-closed, with --apply performing only the printed ordered plan",

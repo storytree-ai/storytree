@@ -64,6 +64,7 @@ const view = (zoom, label, pick, aimed) => ({
     if (!await page.evaluate(id => window.storytreeGlobe.face({ kind: 'story', story: id }), story.id)) throw new Error('no camera stop');
     await until(page, () => window.storytreeGlobe.still(), undefined, 60_000).catch(() => console.error(label, 'never still'));
     console.error(label, 'faced');
+    await settle(page, 6);
     const plate = await page.locator(`.planet-nameplate[data-story-id="${story.id}"]`).first().boundingBox();
     await page.mouse.click(plate.x + plate.width / 2, plate.y + plate.height / 2);
     await settle(page, 6);

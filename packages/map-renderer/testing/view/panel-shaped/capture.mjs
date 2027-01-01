@@ -57,6 +57,7 @@ await runCapture({
       if (await page.evaluate(() => document.body.dataset.selected !== undefined)) { await page.keyboard.press('Escape'); await until(page, () => document.body.dataset.selected === undefined, undefined, 60_000); }
       if (!await page.evaluate(story => window.storytreeGlobe.face({ kind: 'story', story }), library.id)) throw new Error('no camera stop for The library');
       await until(page, () => window.storytreeGlobe.still());
+      await settle(page, 6);
       const box = await page.locator(`.planet-nameplate[data-story-id="${library.id}"]`).first().boundingBox();
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await settle(page, 6);

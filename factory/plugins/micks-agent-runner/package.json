@@ -15,6 +15,7 @@
     "./interface": "./src/interface.mjs",
     "./launch": "./src/launch.mjs",
     "./policy-verbs": "./src/policy-verbs.mjs",
+    "./project-ci": "./src/project-ci.mjs",
     "./runner": "./src/runner.mjs",
     "./services": "./src/services.mjs",
     "./watch": "./src/watch.mjs",
@@ -25,6 +26,7 @@
     "@storytree/agent-pool": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
     "@storytree/base-dev-loop": "workspace:*",
+    "@storytree/ci-health": "workspace:*",
     "@storytree/claude-code-mod": "workspace:*",
     "@storytree/file-replacement": "workspace:*",
     "@storytree/leases": "workspace:*",
@@ -38,6 +40,7 @@
     "tsx": "^4.23.15"
   },
   "devDependencies": {
+    "@storytree/contract-health": "workspace:*",
     "@storytree/property-checks": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",
@@ -59,6 +62,14 @@
         "from": "./services",
         "export": "watcher",
         "run": "always"
+      },
+      {
+        "name": "project-ci",
+        "from": "./project-ci",
+        "export": "projectCi",
+        "run": {
+          "every": "5m"
+        }
       }
     ],
     "declares": [

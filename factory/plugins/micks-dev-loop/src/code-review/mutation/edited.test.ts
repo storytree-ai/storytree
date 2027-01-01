@@ -207,7 +207,25 @@ test("20.15 · with an edited test's breaks under way, a break that makes its te
     const report = await mutationReport(dir, diff, [], { from, run, budgetMs: 5_000, now: () => clock });
     assert.ok(report.ran);
     assert.deepEqual(report.edited?.map(({ planted, caught, notRun, weakened, why }) => ({ planted, caught, notRun, weakened: weakened.length, why })), [
-      { planted: 3, caught: 1, notRun: 2, weakened: 0, why: "the report's time ran out first" },
+      { planted: 3, caught: 1, notRun: 2, weakened: 0, why: "its test run could not name the tests that passed; the report's time ran out first" },
+    ]);
+    assert.equal(calls, 4);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.78 · an edited test's breaks whose planted runs end in time but cannot name the tests that passed are not run, saying that once and nothing about time", async () => {
+  const dir = weakenedCheckout();
+  try {
+    const from = execFileSync("git", ["rev-parse", "origin/main"], { cwd: dir, encoding: "utf8" }).trim();
+    const diff = execFileSync("git", ["diff", from, "HEAD"], { cwd: dir, encoding: "utf8" });
+    let calls = 0;
+    const run: TestRun = async (_root, tests) => ++calls === 1 ? { passed: true, ms: 1, passing: tests.map((test) => `${test}:4:1 grades`) } : { passed: true, ms: 1 };
+    const report = await mutationReport(dir, diff, [], { from, run });
+    assert.ok(report.ran);
+    assert.deepEqual(report.edited?.map(({ planted, caught, notRun, weakened, why }) => ({ planted, caught, notRun, weakened: weakened.length, why })), [
+      { planted: 3, caught: 0, notRun: 3, weakened: 0, why: "its test run could not name the tests that passed" },
     ]);
     assert.equal(calls, 4);
   } finally {

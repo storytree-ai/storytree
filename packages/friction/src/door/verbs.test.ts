@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
@@ -112,48 +112,6 @@ test("2.4 · Session management declares record_friction, reinforce, record_rest
       const record = FRICTION_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "record_friction")!;
       await assert.rejects(record.act({ title: "Slow", description: "Slow", statement: "Slow", evidence: "it was slow", impact: "Slow" }, context, WORDS), VerbRefusal);
       assert.deepEqual(await library.history(), []);
-    });
-  });
-});
-
-test("2.5 · Friction marked about storytree is kept in the user's library and its reply carries a pre-filled GitHub issue draft, the paths and project name stripped, without telling the agent to offer it; storytree sends nothing", async () => {
-  await withLibrary(async (library) => {
-    await onBranch(library, "main", async (context) => {
-      const project = { ...context, project: "acme-shop" };
-      const filed = await verbNamed("new").act({
-        title: "acme-shop: the red agent had no shell",
-        description: "The red agent could not run tests",
-        statement: `In acme-shop the red agent's Bash was refused at ${path.join(context.folder, ".claude", "agents", "red.md")}`,
-        evidence: `Error: no shell tool, seen in ${path.join(homedir(), "notes", "run.log")} and /opt/acme-shop/logs/red.txt`,
-        impact: "Tests were written blind",
-        "about-storytree": true,
-      }, project, WORDS);
-      const [note] = await library.list("friction");
-      assert.equal(note!.fields.title, "acme-shop: the red agent had no shell", "the user's own library keeps the friction as written");
-      const link = filed.text.match(/https:\/\/github\.com\/\S+/)?.[0];
-      assert.ok(link, "the reply carries the draft's link");
-      const draft = new URL(link);
-      assert.equal(`${draft.origin}${draft.pathname}`, "https://github.com/storytree-ai/storytree/issues/new");
-      const [title, body] = [draft.searchParams.get("title")!, draft.searchParams.get("body")!];
-      assert.match(title, /the red agent had no shell/);
-      assert.match(body, /Error: no shell tool/);
-      assert.match(body, /Tests were written blind/);
-      for (const told of [title, body]) {
-        assert.doesNotMatch(told, /acme-shop/i, "the project's name is stripped");
-        assert.ok(!told.includes(context.folder) && !told.includes(homedir()), "the project's folder and the home folder are stripped");
-        assert.doesNotMatch(told, /\/opt\//, "other absolute paths are stripped");
-      }
-      assert.doesNotMatch(filed.text, /\boffer/i, "the agent is not told to offer the draft per filing (ADR-1270 D2)");
-      assert.match(filed.text, /the user's call/i, "the agent is told sending it is the user's call");
-      assert.deepEqual((filed.data as { issueDraft?: string }).issueDraft, link);
-
-      const plain = await verbNamed("new").act({ title: "Plain", description: "Plain", statement: "Plain", evidence: "src/mail.ts: TimeoutError after 30 seconds", impact: "Plain", "none-match": true }, project, WORDS);
-      assert.doesNotMatch(plain.text, /github\.com/, "friction not marked about storytree offers no draft");
-
-      const long = await verbNamed("new").act({ title: "Long", description: "Long", statement: "Long", evidence: `src/mail.ts: TimeoutError ${"x".repeat(5_000)}`, impact: "Long", "about-storytree": true, "none-match": true }, project, WORDS);
-      const cut = new URL((long.data as { issueDraft: string }).issueDraft).searchParams.get("body")!;
-      assert.equal(cut.length, 4_001, "a long body is cut short of GitHub's link limit");
-      assert.ok(cut.endsWith("…"), "and says it was cut");
     });
   });
 });
@@ -335,8 +293,8 @@ test("2.12 · Friction filed in a product project is written to its factory's li
 
       const shown = (await verbNamed("new").act({ ...report, "none-match": undefined }, context, WORDS)).data as { closest: { id: string }[] };
       assert.deepEqual(shown.closest.map((one) => one.id), [note!.id], "the closest earlier reports are the factory's");
-      const sent = await verbNamed("new").act({ ...report, title: "Hook drops the branch", "about-storytree": true }, context, WORDS);
-      assert.match(sent.text, new RegExp(`^Recorded friction \\S+ in factory ${factory.name}'s library, from project ${product.name}, which storytree's maintainers cannot see\\.`));
+      const sent = await verbNamed("new").act({ ...report, title: "Hook drops the branch" }, context, WORDS);
+      assert.match(sent.text, new RegExp(`^Recorded friction \\S+ in factory ${factory.name}'s library, from project ${product.name}\\.$`));
       await verbNamed("new").act({ ...report, title: "Review brief misses a file" }, context, WORDS);
       await assert.rejects(verbNamed("new").act({ ...report, title: "A fourth" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /Filing cap/.test(error.message), "the cap counts this writer's reports in the factory");
 

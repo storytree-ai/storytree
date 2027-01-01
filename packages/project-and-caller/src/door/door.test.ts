@@ -11,7 +11,7 @@ const ROOT_NAMES = [
   "PROJECT_FILE", "ProjectFolderError", "ROOT_MARKER_FILE", "TRUNKS_DATABASE", "approveTrunk", "approvedHere",
   "decisionRights", "decisionRightsGuidance", "factoryFolder", "findProject", "forgetTrunk", "idleAfterMs", "importsOf",
   "inMainCheckout", "leaveAfterMs", "locateApp", "locateLibrary", "locateStorytree", "machineOf", "makeFactoryFolder",
-  "markerIn", "openNamedProject", "ownFactory", "partsSaid", "projectOnShow", "readExperiment", "readLibrary",
+  "markerIn", "openNamedProject", "ownFactory", "partsSaid", "projectCheckout", "projectOnShow", "readExperiment", "readLibrary",
   "readPartsOff", "readProjectChoice", "readServicesOn", "readSettings", "readSetupApproval", "readStandIns",
   "readSurfaceChoices", "readSystemSwitches", "recordImport", "recordProjectChoice", "registerTrunk",
   "rememberApproval", "requireApproval", "route", "servicesSaid", "setFactory", "setLibrary", "setPartOff",

@@ -1,6 +1,6 @@
 ---
 name: plan-work
-description: "How a storytree 0.3 session plans or queues an arc or increment:\n- plan from contracts and split by path or pull request;\n- bound an arc;\n- queue last-lander and owner-review steps up front;\n- name a visual check's surface;\n- enforce hard boundaries with tooling;\n- set rules and leave-outs;\n- turn review findings into end states;\n- predict capabilities with the explorer;\n- send another repository's work to its own library.\n\nUse when planning, queueing or reshaping work."
+description: "How a storytree 0.3 session plans or queues an arc or increment:\n- plan from contracts and split by path or pull request;\n- bound an arc;\n- queue last-lander steps up front, and join work he will try to the project's one review;\n- name a visual check's surface;\n- enforce hard boundaries with tooling;\n- set rules and leave-outs;\n- turn review findings into end states;\n- predict capabilities with the explorer;\n- send another repository's work to its own library.\n\nUse when planning, queueing or reshaping work."
 ---
 
 <!-- GENERATED from the library's "Planning an arc or an increment" process; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->
@@ -21,7 +21,11 @@ Use it when planning or queueing an arc or an increment, or when turning an owne
    - Quote the owner's own words that asked for the work in the increment's body, or the request it came from, with the record they are in. Quote his latest words where he changed his mind, and label any reading of them as a reading. Words left only on the arc or in a voice note do not reach the plan reviewer, who compares the plan with them (ADR-1650).
    - On trial (ADR-1651): when his quoted words are about something he will see or hear (the app, the map, the website, or what his voice session reads him), add the section `## His words to drive` to the body before its plan review. Each top bullet quotes him and says what should be true, and each bullet indented under it is one place it applies: a screen, level or state, or an answer read aloud (voice's `catch_up` with open reports), every one his words cover. His latest words win. After the build the drive agent drives each line at each place, and a mismatch goes back to the builder. Leave the section out when no words of his are about something he sees or hears, and never plan a contract for each of his sentences. The week runs from 2027-01-01; from 2027-01-08 the section is not read until he decides.
 2. Bound an arc when you make it (ADR-1321). Its end state names its increments, or a condition an agent can check is done. It never names a time span or "until no more X". When the owner asks for an unbounded arc, push back with a split into goal-scoped arcs.
-3. Some steps fall to whichever increment lands last, such as a pick question or a refactor. Queue each now as its own increment waiting on the others (`--waits-on`), and queue an owner review as `--wait-for owner`.
+3. Some steps fall to whichever increment lands last, such as a pick question or a refactor. Queue each now as its own increment waiting on the others (`--waits-on`).
+   - **Work he will try joins the project's one review action** (ADR-1661). A project has one open review action for him, never one per arc or round, and an arc's end state asks for no look of its own.
+   - Find it first: `storytree arc waits --project <project>`. Make each piece he could see or play something it waits on (`storytree arc increment wait <review> --on <piece> --reason …`); the last piece alone is enough when it waits on the rest.
+   - Only when there is none, make it: an increment titled "<project> is ready for your review", `--wait-for owner`, waiting from the start (`--waits-on`) on every open piece of the work he has asked for on that project, on every arc. Work queued later from his feedback joins it too.
+   - Its note says where to open it and asks what he thinks, and lists nothing to judge. A piece he could not see or play (a picture check, a repository chore) does not hold it.
 4. Ask whether the change can be verified by looking at the frontend: the desktop app, the map or its panels, or the website. If it can:
    - the end state or Done names that surface and how it is checked;
    - its last step takes a picture on freshly merged main (the map with the drive-and-capture-the-map skill) and judges it against what the owner asked;
@@ -50,6 +54,7 @@ The `queue_increment`, `edit_plan` and `plan_arc` tools, or `storytree arc new` 
 ## Failure modes
 
 - A step left to "the session that lands last", which then falls to no one.
+- A review of its own for each arc or round, or one that reaches him while work he asked for on that project is still open.
 - A hard boundary kept by self-report.
 - Queued taste work, or an end state written from a finding that contradicts an accepted decision.
 - Queueing work and holding it after, so the pool dispatches it in between.

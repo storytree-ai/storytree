@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
+import { commandInput } from "@storytree/library/command-input";
 import { VerbRefusal } from "@storytree/library/verbs";
 
 import { NOT_WINDOWS, RECORD_ARGV, WORDS, journalsOf, prepWake, raiseOpen, withFakeSystemctl, withFakeSystemdRun, withRunner } from "./testing/wake-door.js";
@@ -36,7 +37,8 @@ test("6.14 · `schedule prep-wake` starts run-lane.sh from, and journals the att
         const lanes = path.join(box.home, one.folder);
         await put(path.join(lanes, "run-lane.sh"), "#!/bin/sh\n");
         const wake = async () => {
-          await prepWake.act({ questions: [one.question] }, context, WORDS);
+          const typed = commandInput(prepWake, { word: (at) => [one.question][at], flag: () => undefined, flags: () => [], has: () => false, names: () => [] });
+          await prepWake.act(typed, context, WORDS);
           const prep = path.join(lanes, "question-prep");
           assert.deepEqual((await journalsOf(prep).catch(() => [])).map(({ questions }) => questions), [[one.question]], `${one.name}: the attempt is journalled in ${prep}`);
           const script = (await box.argv()).at(-1) ?? "";

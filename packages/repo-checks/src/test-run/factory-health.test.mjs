@@ -555,18 +555,32 @@ test("7.33 · factory-health.service clones and refreshes its runner, runs that 
       "",
     ].join("\n"));
     chmodSync(path.join(bin, "git"), 0o755);
-
-    const said = runUnit(service, home, [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"));
+    const withoutNode = path.join(root, "without-node");
+    mkdirSync(withoutNode);
+    for (const tool of ["bash", "ls", "mkdir", "sort", "tail"]) {
+      symlinkSync(execFileSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), path.join(withoutNode, tool));
+    }
+    const nvm = (version) => path.join(home, ".nvm", "versions", "node", version, "bin");
+    for (const version of ["v9.0.0", "v24.0.0"]) mkdirSync(nvm(version), { recursive: true });
+    writeFileSync(path.join(nvm("v9.0.0"), "node"), "#!/bin/sh\nexit 1\n");
+    chmodSync(path.join(nvm("v9.0.0"), "node"), 0o755);
+    symlinkSync(process.execPath, path.join(nvm("v24.0.0"), "node"));
 
     const runner = path.join(lanes, "factory-health", "runner");
-    assert.deepEqual(readFileSync(calls, "utf8").split("\n").filter(Boolean), [
-      `clone -q https://github.com/storytree-ai/storytree.git ${runner}`,
-      `-C ${runner} fetch -q origin main`,
-      `-C ${runner} checkout -q --detach FETCH_HEAD`,
-    ], said);
     const log = path.join(lanes, "factory-health", "timer.log");
-    assert.ok(existsSync(log), `the log is ${log}: ${said}`);
-    assert.equal(readFileSync(log, "utf8"), `tick ran from ${runner}/packages/repo-checks/box/factory-health.sh\ntick error\n`);
-    if (configured) assert.deepEqual(readdirSync(path.join(usual, "factory-health")), [], "nothing is written to ~/storytree-lanes");
+    for (const searchPath of [[bin, path.dirname(process.execPath), "/usr/bin", "/bin"], [bin, withoutNode]]) {
+      for (const left of [calls, log, runner]) rmSync(left, { recursive: true, force: true });
+
+      const said = runUnit(service, home, searchPath.join(":"));
+
+      assert.deepEqual(readFileSync(calls, "utf8").split("\n").filter(Boolean), [
+        `clone -q https://github.com/storytree-ai/storytree.git ${runner}`,
+        `-C ${runner} fetch -q origin main`,
+        `-C ${runner} checkout -q --detach FETCH_HEAD`,
+      ], said);
+      assert.ok(existsSync(log), `the log is ${log}: ${said}`);
+      assert.equal(readFileSync(log, "utf8"), `tick ran from ${runner}/packages/repo-checks/box/factory-health.sh\ntick error\n`);
+      if (configured) assert.deepEqual(readdirSync(path.join(usual, "factory-health")), [], "nothing is written to ~/storytree-lanes");
+    }
   });
 });

@@ -172,6 +172,20 @@ test("40.2 · a repeated --apply leaves the prepared filesystem and generated si
   noSecrets(second);
 });
 
+test("40.2 · first apply survives unregistered deploy keys, prints public-key paths and completes later setup", { skip }, async (t) => {
+  const box = await sandbox(t, { clonesFail: true });
+  const done = await box.run(["--apply"]);
+  succeeded(done, "apply before deploy-key registration");
+  assert.equal(new Set(done.stdout.split(/\s+/).filter((word) => word.endsWith(".pub"))).size, 7, "all generated public-key paths are printed");
+  for (const key of ["storytree_deploy", "website_deploy", "docflow_deploy", "little_forest_deploy", "storytree-bench-slopcode_deploy", "factory_deploy"]) {
+    const path = join(box.poolHome, ".ssh", `${key}.pub`);
+    assert.ok(done.stdout.split(path).length - 1 >= 2, `${key}'s failed clone repeats its public-key path`);
+  }
+  assert.ok(done.stdout.includes("pool lanes configuration"), "setup continues through pool settings after the failed clones");
+  assert.ok(named(done, "install").some((call) => call.words.includes("/usr/local/bin/storytree-agent")), `setup reaches the final launcher installation: ${listed(done.calls)}`);
+  noSecrets(done);
+});
+
 test("40.2 · --undo is dry-run-first, applies only its printed bounded removal plan and can be repeated", { skip }, async (t) => {
   const box = await sandbox(t);
   succeeded(await box.run(["--apply"]), "setup before undo");
@@ -236,16 +250,15 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, ".storytree", "your-factory")), `the voice factory has its fixed clone: ${text}`);
   const sql = done.calls.filter((call) => basename(call.words[0]) === "psql").map((call) => call.stdin).join("\n");
   const beginAt = sql.search(/BEGIN;/i);
-  const setAt = sql.search(/SET ROLE storytree_library/i);
+  const panicAt = sql.search(/SET SESSION log_min_error_statement\s*=\s*panic/i);
   const createAt = sql.search(/CREATE ROLE storytree_agents/i);
   const alterAt = sql.search(/ALTER ROLE storytree_agents SET ROLE storytree_library/i);
-  const resetAt = sql.search(/RESET ROLE/i);
   const grantAt = sql.search(/GRANT storytree_library TO storytree_agents/i);
   const commitAt = sql.search(/COMMIT;/i);
-  const defaultSetAt = sql.search(/SET ROLE storytree_library;\s*ALTER ROLE storytree_agents SET ROLE storytree_library/i);
   assert.equal(beginAt, 0, "the role SQL begins one recorded transaction");
-  assert.ok(setAt > beginAt && createAt > setAt && resetAt > createAt && grantAt > resetAt, "CREATE runs under SET ROLE, then RESET ROLE precedes the membership GRANT");
-  assert.ok(defaultSetAt > grantAt && alterAt > defaultSetAt && commitAt > alterAt, "the membership GRANT precedes SET ROLE, the ALTER ROLE default, and COMMIT");
+  assert.match(sql, /CREATE ROLE storytree_agents LOGIN/i, "the owner creates an ordinary LOGIN role");
+  assert.ok(panicAt > beginAt && createAt > panicAt && grantAt > createAt && alterAt > grantAt && commitAt > alterAt, "session panic logging precedes owner CREATE, GRANT, ALTER ROLE default, and COMMIT");
+  assert.equal(/(?:^|;)\s*(?:SET|RESET)\s+ROLE\b/i.test(sql), false, "the superuser owner creates and alters the role without SET ROLE or RESET ROLE");
   const studyRole = join(box.poolHome, "code", "storytree03", "factory", "plugins", "micks-agent-runner", "box", "pool-user", "study-role.mjs");
   const study = done.calls.find((call) => basename(call.words[0]) === "node" && call.words.at(-1) === studyRole);
   assert.deepEqual(study?.words, ["node", "--import", "tsx", studyRole], "study-role generation uses the established TypeScript loader");
@@ -258,6 +271,32 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
     const key = call.words[call.words.indexOf("-f") + 1];
     if (key.startsWith(box.root)) assert.equal(statSync(key).mode & 0o777, 0o600, `${key} is private`);
   }
+  noSecrets(done);
+});
+
+test("40.3 · password-bearing role SQL is fed to psql over stdin without creating an owner-home SQL file", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "role SQL stdin transport");
+  const psql = named(done, "psql").find((call) => /CREATE ROLE storytree_agents/i.test(call.stdin));
+  assert.ok(psql, `psql receives the role SQL on stdin: ${listed(done.calls)}`);
+  assert.equal(psql.runAs, OWNER, "the selected owner runs psql");
+  assert.ok(psql.words.includes("ON_ERROR_STOP=1"), "psql stops if the session log setting fails");
+  const sqlFile = join(box.ownerHome, ".storytree", ".pool-user-library-role.sql");
+  assert.equal(done.calls.some((call) => call.words.includes(sqlFile)), false, `no password-bearing SQL file is created: ${listed(done.calls)}`);
+  noSecrets(done);
+});
+
+test("40.3 · password-bearing role SQL has no PL/pgSQL DO wrapper that can repeat it in CONTEXT", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "role SQL without PL/pgSQL context");
+  const psql = named(done, "psql").find((call) => /CREATE ROLE storytree_agents/i.test(call.stdin));
+  assert.ok(psql, `the role SQL is recorded with its password redacted: ${listed(done.calls)}`);
+  assert.equal(/\bDO\s+\$/i.test(psql.stdin), false, "password-bearing CREATE and ALTER are not wrapped in PL/pgSQL DO");
+  assert.match(psql.stdin, /^\\else$/m, "the psql conditional contains a literal backslash-else line");
+  assert.match(psql.stdin, /^\\endif$/m, "the psql conditional contains a literal backslash-endif line");
+  assert.equal(psql.stdin.includes(String.fromCharCode(27)), false, "printf escape interpretation introduces no escape byte");
   noSecrets(done);
 });
 

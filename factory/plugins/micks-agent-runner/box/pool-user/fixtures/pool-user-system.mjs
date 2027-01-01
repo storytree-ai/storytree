@@ -82,8 +82,9 @@ function installEffect(root, args) {
   }
 }
 
-function gitEffect(root, args) {
+function gitEffect(root, args, world) {
   if (args[0] !== "clone") return 0;
+  if (world.clonesFail) return 1;
   const destination = args.at(-1);
   if (inside(root, destination)) mkdirSync(join(destination, ".git"), { recursive: true });
   return 0;
@@ -137,6 +138,7 @@ function runAs(root, name, args, world) {
   const done = spawnSync(inner[0], inner.slice(1), {
     cwd: process.cwd(),
     env: { ...process.env, ...extra, HOME: home, USER: user, LOGNAME: user, STORYTREE_TEST_RUNUSER: user },
+    input: readInput(),
     encoding: "utf8",
     timeout: 10_000
   });
@@ -268,7 +270,6 @@ function standIn(root, name, args, command = name) {
     const [target, link] = paths.slice(-2);
     if (link && inside(root, link)) {
       if (args.includes("-f")) rmSync(link, { force: true });
-      mkdirSync(dirname(link), { recursive: true });
       symlinkSync(target, link);
     }
     return 0;
@@ -278,7 +279,7 @@ function standIn(root, name, args, command = name) {
     for (const path of args.filter((word) => !word.startsWith("-") && word !== mode)) if (inside(root, path)) chmodSync(path, Number.parseInt(mode ?? "700", 8));
     return 0;
   }
-  if (name === "git") return gitEffect(root, args);
+  if (name === "git") return gitEffect(root, args, world);
   if (name === "ssh-keygen") return keyEffect(root, args);
   return 0;
 }
@@ -326,6 +327,7 @@ export async function sandbox(t, options = {}) {
     exportDest,
     systemdDir,
     helperCopy,
+    clonesFail: options.clonesFail ?? false,
     linger: options.linger ?? false,
     failAt: 0
   };

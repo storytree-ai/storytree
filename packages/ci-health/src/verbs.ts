@@ -41,6 +41,21 @@ const ci = verb({
   },
 });
 
+const contracts = verb({
+  command: { family: "health", name: "contracts", summary: "name every contract linked to an increment that no test at a commit would credit" },
+  tool: { absent: "a final hand-over's preflight in the project's checkout" },
+  inputs: {
+    increment: { kind: "text", word: 0, describe: "the increment whose linked contracts need a creditable test" },
+    commit: { kind: "text", describe: "the pull request's head commit" },
+  },
+  async act({ increment, commit }, { library, folder }) {
+    const { gitIn, uncreditedContractsAt } = await import("./read-ci/read-ci.js");
+    const missing = await uncreditedContractsAt({ library, git: gitIn(folder), increment, commit });
+    if (missing.length > 0) throw new VerbRefusal(`No test at ${commit} credits ${missing.join("; ")}`);
+    return { text: `Every linked contract has a creditable test at ${commit}.` };
+  },
+});
+
 const times = verb({
   baseSet: "process_c119421eb305 · CI times",
   command: { family: "health", name: "times", summary: "record this project's CI times from its GitHub Actions (runs, merges and the merge queue's per-package test times) and print the map's CI averages" },
@@ -128,5 +143,5 @@ const investigate = verb({
 });
 
 export const HEALTH_FAMILIES: readonly VerbFamily[] = [
-  { name: "health", summary: "the health worklist, and reading a project's CI, a local run of its own tests, or a factory plugin's own tests, into its verified health; recording its CI times", order: 18, verbs: [worklist, ci, times, local, plugin, tell, investigate] },
+  { name: "health", summary: "the health worklist, and reading a project's CI, a local run of its own tests, or a factory plugin's own tests, into its verified health; recording its CI times", order: 18, verbs: [worklist, ci, contracts, times, local, plugin, tell, investigate] },
 ];

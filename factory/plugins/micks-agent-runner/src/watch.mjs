@@ -113,7 +113,7 @@ export function wrongRepo({ pr, increment, named, owner, ours }) {
     + ` the watcher would read PR #${pr} as ${home}'s. Plan the increment in the library of the repository its pull request is on, and hand that one over.`;
 }
 
-const VIEW = ["--json", "headRefName,isCrossRepository,headRepository,headRepositoryOwner,state"];
+const VIEW = ["--json", "headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,state"];
 
 const QUERY = `query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
   id title state isDraft headRefOid headRefName isCrossRepository headRepository { nameWithOwner } mergeable mergeQueueEntry { state } labels(first: 100) { nodes { name } }
@@ -344,7 +344,11 @@ const requestNote = ({ pr, session, keepOpen }) => `PR #${pr} is open and green 
   + ` which ${keepOpen ? "leaves this open (more pull requests are to come) on its merge" : "closes this on its merge"} or starts a fix session on a red.`;
 const REQUEST = /^\s*- event\s+PR #(\d+) is open and green and handed to the [^,]*?watcher through the library by session ([^\s,]+)(, to keep this open)?, .* — (increment_\w+)\s/;
 
-export async function handThroughLibrary({ pr, increment, session, branch, keepOpen = false, storytree, now = Date.now }) {
+export async function handThroughLibrary({ pr, increment, session, branch, head, keepOpen = false, storytree, now = Date.now }) {
+  if (!keepOpen && head !== undefined) {
+    try { await storytree(["health", "contracts", increment, "--commit", head]); }
+    catch (error) { throw new Error(`not handed over: ${error.message.trim().split("\n").join("; ")}`); }
+  }
   await storytree(["arc", "increment", "wait", increment, "--for", "event", "--note", requestNote({ pr, session, keepOpen }),
     "--check-back", new Date(now() + HELD_MS).toISOString().slice(0, 10)]);
   const held = !branch ? "its branch could not be read, so no claims are held for it, and its close-out releases them"
@@ -1008,7 +1012,7 @@ export async function main(args, box = {}) {
     }
     const { code, lines } = await handOver({ pr: Number(args[1]), increment: args[2], session: b.session, keepOpen, repo: named, onBox: b.onBox,
       local: (hand) => main(hand, box), remote: b.remote,
-      library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), storytree: b.here, now: b.now }) });
+      library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), head: view?.headRefOid, storytree: b.here, now: b.now }) });
     for (const line of lines) out(line);
     return code;
   }
@@ -1027,6 +1031,10 @@ export async function main(args, box = {}) {
       return 1;
     }
     try { branch = ownBranch(args[1], view, project?.repo); } catch (error) { out(error.message); return 1; }
+    if (!keepOpen && view.headRefOid !== undefined) {
+      try { await b.storytree(["health", "contracts", args[2], "--commit", view.headRefOid], libraryOf({ project })); }
+      catch (error) { out(`not handed over: ${error.message.trim().split("\n").join("; ")}`); return 1; }
+    }
     const { closed, held, withdrawn } = await hand({ dir: b.dir, pr: Number(args[1]), increment: args[2], session, branch, keepOpen, refused, capability, holder, project, storytree: b.storytree, now: b.now,
       disposition: b.disposition, withhold: b.withhold,
       startWatcher: () => ensureWatcher({ pidFile: b.pidFile, argsOf: b.argsOf, spawn: () => b.startWatcher(b.log) }) });

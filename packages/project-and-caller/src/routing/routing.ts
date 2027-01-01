@@ -6,7 +6,7 @@ import type { ConnectOptions, Library, OpenOptions, Storytree } from "@storytree
 import { storytreeHome } from "../settings/home.js";
 import { readLibrary } from "../settings/settings.js";
 
-import { approvedTrunk, machineOf, ProjectFolderError, remembered, rememberApproval } from "./trunks.js";
+import { approvedTrunk, machineOf, ProjectFolderError, remembered, rememberApproval, trunksOn } from "./trunks.js";
 
 export { storytreeHome };
 import { authenticatedLocalUrl, HANDOFF_UNAVAILABLE, HandoffPrivacyError, type LocalOwner } from "./local-handoff.js";
@@ -67,6 +67,12 @@ export async function requireApproval(storytree: Storytree, project: string, fol
   if (trunk !== undefined) return rememberApproval(home, machine.id, trunk);
   if (!(await storytree.listProjects()).includes(project)) throw new ProjectFolderError(`${missingProjectReading(project)} To use storytree here, set this folder up as a new project, which replaces its marker (${PROJECT_FILE}, or ${ROOT_MARKER_FILE} in a project set up before it moved there); if "${project}" is in another library you can reach, point this computer's library setting at that library and join it.`);
   throw new ProjectFolderError(`${at} names storytree project "${project}", but it is not approved as "${project}"'s checkout on this machine, so storytree opens nothing and records nothing here. If this is your checkout of "${project}", approve it on purpose: \`storytree doctor --join ${project}\` in a terminal there, or ask your agent to join it.`);
+}
+
+export async function projectCheckout(storytree: Storytree, project: string, folder: string, home: string = storytreeHome()): Promise<string> {
+  if (findProject(folder).project === project) return folder;
+  const trunk = (await trunksOn(storytree, machineOf(home).id)).find((one) => one.project === project);
+  return trunk?.approvedBy === undefined ? folder : trunk.folder;
 }
 
 export function approvedHere(project: string, folder: string, home: string = storytreeHome()): boolean {

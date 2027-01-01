@@ -40,7 +40,7 @@ export const incrementNew = verb({
     const waitsFor = waitNote === undefined ? {} : { waitsFor: [owner] };
     const planned = incrementOf(given);
     const { library, placeFiles } = context;
-    const owned = placeFiles === undefined ? undefined : await refuseOwnedFiles(library.name, planned, placeFiles, () => library.projectTree());
+    const owned = placeFiles === undefined ? undefined : await refuseOwnedFiles(library.name, planned, (paths) => placeFiles(paths, { from: "top" }), () => library.projectTree());
     if (owned !== undefined) throw new VerbRefusal(owned);
     const increment = await workRecords(library).addIncrement({ ...planned, ...waits, ...waitsFor, ...(await machineGiven(given.machine, context)) } as never, context.writer).catch(refusing);
     return { text: `Queued increment ${increment.id} on ${increment.fields.arc}.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see the arc whole" }] };

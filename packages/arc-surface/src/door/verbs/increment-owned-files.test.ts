@@ -85,3 +85,25 @@ test("3.118 · arc increment new in storytree's own project with no capabilities
   assert.deepEqual(await kept(await queue({ "none-needed": "Only a decision record changes" })), [arc.id, "Round prices", "proposal", []]);
   assert.deepEqual(await kept(await queue({ title: "Total", body: `Change ${owned}`, capabilities: till.id })), [arc.id, "Total", "proposal", [till.id]]);
 });
+
+test("3.119 · arc increment new asks for the files its text names to be placed from the top of the checkout", async (t) => {
+  const library = await storytreesOwn(t);
+  const arc = await workRecords(library).createArc({ title: "Prices", intent: "Round prices", endState: "Prices are whole" });
+  const asked: unknown[] = [];
+  const context: ArcVerbContext & { placeFiles(paths: readonly string[], options?: { from: "top" }): Promise<{ file: string; path: string }[]> } = {
+    library,
+    sessions: stubSessions(),
+    project: "storytree",
+    session: "person:test",
+    folder: "/work",
+    writer: { actor: "person:test" },
+    placeFiles: async (paths: readonly string[], options?: { from: "top" }) => {
+      asked.push({ paths, options });
+      return paths.map((file) => ({ file, path: file }));
+    },
+  };
+
+  await incrementNew.act({ arc: arc.id, title: "Round prices", objective: "Round them", body: "Change packages/shop/src/cart.ts" } as never, context, WORDS);
+
+  assert.deepEqual(asked, [{ paths: ["packages/shop/src/cart.ts"], options: { from: "top" } }]);
+});

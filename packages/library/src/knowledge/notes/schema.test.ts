@@ -57,6 +57,8 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     }
     await records.create("process", { ...process, schedule: "daily at 09:15", timeZone: "Europe/London" }, { id: "process-zoned" });
     await records.create("process", { ...process, schedule: "every run", precheck: "feedback-waiting" }, { id: "process-checked" });
+    await records.create("process", { ...process, schedule: "every run", precheck: "app-errors-waiting" }, { id: "process-errors" });
+    assert.equal(((await records.get("process-errors"))?.fields as { precheck?: string } | undefined)?.precheck, "app-errors-waiting");
 
     const before = await transactions.history();
     const refused: [fields: Record<string, unknown>, field: string][] = [

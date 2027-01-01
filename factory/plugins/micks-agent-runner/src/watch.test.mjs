@@ -1011,6 +1011,76 @@ test("16.6 · a fix session refused by another pull request's hold waits on it, 
   assert.equal(b.fixes.length, 2, "retried once pull-request-41 holds no claim");
 });
 
+const claimed = (capability, who, reason = "other") => `  - capability ${capability}  ${who} (live, on claude/y), since 2026-10-10T11:00:00Z: ${reason}`;
+const ownHold = claimed("capability_shared", "watcher pull-request-42", `handed over by ${SESSION} at its end`);
+const taken = claimed("capability_shared", "Claude Code cccc-other");
+
+async function refusedCapability(t, holder) {
+  const b = await box(t);
+  let board = "No claims now.";
+  b.options.storytree = async (args) => { b.calls.push(args); return args[0] === "noticeboard" ? board : ""; };
+  await handOff(b, 42, "increment_42");
+  b.looks[42] = red;
+  await watchOnce(b.options);
+  const said = [];
+  const code = await main(["hand", "42", "increment_42", "--session", SESSION, "--refused", "--capability", "capability_shared", ...(holder ? ["--holder", holder] : [])], {
+    env: {}, home: b.dir, platform: "linux", dir: b.dir, now: b.options.now, out: (line) => said.push(line), storytree: b.options.storytree, viewOf: b.options.viewOf,
+    pidFile: join(b.dir, "pid"), argsOf: async () => "", startWatcher: async () => 1 });
+  assert.equal(code, 0, said.join("\n"));
+  b.live.clear();
+  const lookWith = async (...claims) => { board = `${claims.length} claims now:\n${claims.join("\n")}`; await watchOnce(b.options); };
+  return { b, lookWith };
+}
+
+test("16.6 · a fix session refused a capability is not followed by another while a session that took it over holds it, and is once only its own hold has it", async (t) => {
+  const { b, lookWith } = await refusedCapability(t, "bbbb-other");
+  await lookWith(claimed("capability_other", "Claude Code bbbb-other"), ownHold);
+  assert.equal(b.fixes.length, 1, "the named holder still holds a claim, though not the refused capability");
+  for (let round = 0; round < 3; round++) { b.tick(60 * 60_000); await lookWith(taken, ownHold); }
+  assert.equal(b.fixes.length, 1, "the named holder let go, but cccc-other holds the refused capability");
+  await lookWith(ownHold);
+  assert.equal(b.fixes.length, 2, "retried once only pull-request-42's own hold has the capability");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
+test("16.6 · a fix session refused by its own pull request's hold still waits after the back-off while any other holder has the refused capability", async (t) => {
+  const { b, lookWith } = await refusedCapability(t, "pull-request-42");
+  b.tick(60 * 60_000);
+  await lookWith(ownHold, taken);
+  assert.equal(b.fixes.length, 1, "another session holds the capability");
+  await lookWith(ownHold, claimed("capability_shared", "watcher pull-request-420"));
+  assert.equal(b.fixes.length, 1, "pull request 420's hold is not this pull request's own");
+  await lookWith(ownHold, claimed("capability_shared", "Claude Code dddd-other", "after watcher pull-request-42 (live, on claude/y) lets go"));
+  assert.equal(b.fixes.length, 1, "a claim's reason naming this pull request's hold does not make it that hold");
+  await lookWith(ownHold);
+  assert.equal(b.fixes.length, 2, "its own hold on the refused capability stops nothing");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
+test("16.6 · a fix session refused a capability with no holder named waits while any session holds it, and for the back-off", async (t) => {
+  const { b, lookWith } = await refusedCapability(t);
+  b.tick(5 * 60_000);
+  await lookWith();
+  assert.equal(b.fixes.length, 1, "nobody holds the capability, but the back-off has not passed");
+  for (let round = 0; round < 3; round++) { b.tick(60 * 60_000); await lookWith(taken); }
+  assert.equal(b.fixes.length, 1, "the back-off has passed, but a session holds the refused capability");
+  await lookWith();
+  assert.equal(b.fixes.length, 2, "retried once no session holds it");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
+test("16.6 · only a claim of the refused capability holds the retry, not another capability's claim whose reason names it or whose id begins with it", async (t) => {
+  const { b, lookWith } = await refusedCapability(t, "bbbb-other");
+  await lookWith(taken);
+  assert.equal(b.fixes.length, 1, "a claim of the refused capability itself holds it");
+  await lookWith(
+    claimed("capability_unrelated", "Claude Code cccc-other", "needed before capability_shared lands, see - capability capability_shared "),
+    claimed("capability_shared_wide", "Claude Code dddd-other"),
+  );
+  assert.equal(b.fixes.length, 2, "neither claim is of capability_shared, so one fix starts");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
 test("16.4 · a refused fix session records its contested capability beside its holder and refusal time, and its brief names both options", async (t) => {
   const b = await box(t);
   await handOff(b, 42, "increment_two");

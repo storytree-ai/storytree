@@ -1143,6 +1143,14 @@
             "by": "test-criterion",
             "reason": "A test can survey a throwaway package holding a numbered browser test and read its map."
           }
+        },
+        {
+          "title": "13.30 · A storytree coverage survey that starts its own test Postgres first takes its worktree's run slot, after the machine's heavy-run lock: while another test run holds the slot the survey waits, naming that run's pid and what it runs, and once it ends the survey runs and writes its maps",
+          "description": "A named test run in the same worktree holds a light slot and the worktree's run slot, so a survey that waited only for the heavy-run lock then died on the test database's folder, its whole wait lost. The order is pnpm test's, so neither can wait on the other. A survey given STORYTREE_TEST_PG_URL takes no slot. (increment_6ab2fcf1b6c1, friction_2a80a5801e06.) Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hold the run slot of a throwaway checkout, start a survey there, see it name the holder and wait, then release the slot and see the survey pass and write its map."
+          }
         }
       ]
     },
@@ -3109,6 +3117,22 @@
             "by": "test-criterion",
             "reason": "A test can report on a change reached only by a browser test and read its rows."
           }
+        },
+        {
+          "title": "20.78 · An edited test's break whose planted run ends in time but cannot name the tests that passed is not run for that reason, never for lack of time; one the report's time runs out on keeps the time reason",
+          "description": "Both were listed not run because the report's time ran out, so a run that crashed read as a budget problem (friction_4e05ab3c3d26, increment_f0350a0ae05d). The reason holds for the break's first planted run and for the old version's second (20.67), and is worded as the run with nothing broken words it: its test run could not name the tests that passed. An edited test with breaks not run for both reasons gives each once, in the order met. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/edited.test.ts and edited-replayed.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the report a planted run that names no passing tests, and one its time runs out on, and read each break's reason."
+          }
+        },
+        {
+          "title": "20.79 · The mutation report plants no break in a changed file the edit hook counts as test code, such as a shared suite file, a fixture or a file in a test folder, and still plants them in the production code of the same change",
+          "description": "The report kept its own narrower rule, so it broke the test bodies in the library's behaviour-suite-*.ts files, where no test could notice (friction_f96fe1a3e56d, increment_ccb7873e393b). It now asks the edit hook's rule, isTestCode in session-management. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/planned-breaks.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
+          }
         }
       ]
     },
@@ -3468,7 +3492,7 @@
           }
         },
         {
-          "title": "25.11 · A rejection of a weakened-test hit marked as claiming it is no weakening at all is refused, and nothing written, unless the weakened-test report confirms the claim: in the report that found the hit, each assertion the hit names gone is made word for word as often across the change's test files as on the default branch, or the test file's default-branch version passed its replay on the change's code; or, for a fails-on-change hit, that version passed its replay in the change's newest report, an older report's pass never counting; the report's text names each test file whose default-branch version passed; the refusal says to restore the test, reject the hit with its real reason for the reviewer to judge, or raise a question to the owner, and a confirmed claim is recorded with the report's confirmation and still goes to the next review to judge",
+          "title": "25.11 · A rejection of a weakened-test hit marked as claiming it is no weakening at all is refused, and nothing written, unless the weakened-test report confirms the claim: in the report that found the hit, each assertion the hit names gone is made word for word as often across the change's test files as on the default branch, or the test file's default-branch version passed its replay on the change's code, no comparison the hit names gone having met undefined on both sides there (25.33); or, for a fails-on-change hit, that version passed its replay in the change's newest report, an older report's pass never counting; the report's text names each test file whose default-branch version passed; the refusal says to restore the test, reject the hit with its real reason for the reviewer to judge, or raise a question to the owner, and a confirmed claim is recorded with the report's confirmation and still goes to the next review to judge",
           "description": "ADR-1469 D1 (question_cf4bc3c2c68b, option D without its citation requirement): about 399 of 924 rejections of weakened-test hits to 2026-12-04 said the hit was no weakening (\"a move\", \"still in the new test\"), and the Kimi lane's rejection of hit 6039 said so too (\"retained and strengthened, not dropped\"). A claim a reviewer believes is replaced by one the report checks with the two checks it already makes: the assertion counted word for word (25.9) and the old test replayed (25.3). The claim is marked on the answer (`quality answer <hit> rejected --no-weakening`, or quality_answer's noWeakening). A fails-on-change hit is by definition unconfirmed in the report that found it, so hits 9841 and 9842, raised by a defect of the replay itself, could not be cleared once that defect was fixed (friction_654cc2b9e9a9); so a later run of the same report may confirm it, a default-branch version that passes its replay being what ADR-1572 D4 asks. The newest report alone decides is this contract's own rule, not the decision's: the change may have moved after an older pass.",
           "proof": {
             "by": "test-criterion",
@@ -3633,6 +3657,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can edit one browser test file and delete another and read the report's list and its runs."
+          }
+        },
+        {
+          "title": "25.33 · A weakening that loses an assert comparison of two values, neither written as a literal, is not confirmed by its test file's passing replay when that comparison met undefined on both sides in the replay on the change's code; one that compared real values there, or whose one side alone was undefined, is still confirmed",
+          "description": "When a change removes a field and the assertion comparing that field on two values, the default-branch version replayed on the change's code compares undefined with undefined, so it passes and read as proof that nothing was lost (friction_439a5e9d72d3: hits 10576 and 10577 on increment_1db0818db8b1, two assert.equal lines on an island's area). The replay notes, out of the test's sight, each lost comparison (equal, strictEqual, deepEqual, deepStrictEqual, partialDeepStrictEqual, on assert or a test context's assert) whose two values were both undefined; once is enough, in a loop too. A comparison with undefined written out is a check on purpose and is confirmed as before, and an assertion also made word for word elsewhere is still confirmed kept (25.11). A weakening not confirmed still stands for the reviewer to judge; whether the file's replay passed is unchanged. expect(...) forms are not read: no test file the replay runs uses them. Protected by factory/plugins/micks-dev-loop/src/code-review/weakening/undefined-sides.test.ts. (increment_2b1e892e903c)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can remove a field and the assertion comparing it on two values, run the report with its own runner, and read the weakening unconfirmed, and read it confirmed when the field still holds values."
           }
         }
       ]

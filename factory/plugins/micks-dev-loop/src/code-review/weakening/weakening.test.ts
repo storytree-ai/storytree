@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
@@ -660,8 +661,8 @@ test("25.20 · each run the replay makes of an edited test file, its own version
 async function plan(library: Library): Promise<string> {
   const story = await library.addStory({ title: "Grades" });
   const capability = await library.addCapability({ title: "1 · Grading", story: story.id });
-  const arc = await library.createArc({ title: "Grade", intent: "Grade numbers", endState: "Numbers graded", stories: [story.id] });
-  return (await library.addIncrement({ arc: arc.id, title: "Grade", objective: "Grade numbers", body: "Grade numbers.", capabilities: [capability.id] })).id;
+  const arc = await workRecords(library).createArc({ title: "Grade", intent: "Grade numbers", endState: "Numbers graded", stories: [story.id] });
+  return (await workRecords(library).addIncrement({ arc: arc.id, title: "Grade", objective: "Grade numbers", body: "Grade numbers.", capabilities: [capability.id] })).id;
 }
 
 type Act = (args: Record<string, unknown>, call: Record<string, unknown>) => Promise<{ text: string; data: Record<string, unknown> }>;
@@ -1995,6 +1996,38 @@ test("25.11 · a rejection marked no weakening is recorded with the report's con
 
     assert.deepEqual((await reviews.standing(library.name, increment)).map(({ id }) => id).sort(), [kept!.id, replayed!.id, unconfirmed!.id].sort());
     assert.deepEqual([...(await reviews.brief(library, increment, DIFF)).judge].sort(), [kept!.id, replayed!.id, unconfirmed!.id].sort());
+  });
+});
+
+test("25.33 · of two weakenings the report lists for one file with the same kind and words in two tests, one confirmed replayed and one not, neither hit is recorded as no weakening, with nothing written, whichever is listed first, and once both are confirmed each is recorded with the confirmation", async () => {
+  await withLibrary(async (library, storytree) => {
+    const WORDS = "`assert.equal(five(), 5)` is gone";
+    const other = (confirms?: "replayed"): Weakening => ({ ...SHOWN(TO, WORDS, confirms), line: 2, test: "8.2 · other pair" });
+    const { increment, hits } = await weakened(library, storytree, [SHOWN(TO, WORDS, "replayed"), other()]);
+    assert.equal(hits.length, 2, JSON.stringify(hits));
+    const ledger = await openLedger(storytree);
+    const row = async (id: number) => (await ledger.rows(library.name)).hits.find((hit) => hit.id === id)!;
+    const claim = (id: number) => ledger.answer(library.name, id, { answer: "rejected", reason: "a move", noWeakening: true });
+    const listing = (iteration: number, weakenings: readonly Weakening[]) => keptAt(storytree, library.name, increment, iteration, { weakenings: { own: { ran: true, weakenings, tests: [TO], edited: 1, replayed: 1, notRun: [], ms: 1 }, outside: [] } });
+    const refusesBoth = async (why: string) => {
+      for (const { id } of hits) {
+        await assert.rejects(claim(id), (error: unknown) => /restore/.test((error as Error).message) && /real reason/.test((error as Error).message) && /owner/.test((error as Error).message), `${why}: hit ${id} was not refused`);
+        const refused = await row(id);
+        assert.deepEqual([refused.answer, refused.claim, refused.reason], ["unanswered", undefined, undefined], why);
+      }
+    };
+
+    await refusesBoth("the confirmed entry is listed first");
+    await listing(2, [other(), SHOWN(TO, WORDS, "replayed")]);
+    await refusesBoth("the unconfirmed entry is listed first");
+
+    await listing(3, [SHOWN(TO, WORDS, "replayed"), other("replayed")]);
+    for (const { id } of hits) {
+      await claim(id);
+      const recorded = await row(id);
+      assert.deepEqual([recorded.answer, recorded.claim, recorded.accepted], ["rejected", "no-weakening", false]);
+      assert.match(recorded.reason!, /^a move\. .*origin\/main version passes on the change's code/);
+    }
   });
 });
 

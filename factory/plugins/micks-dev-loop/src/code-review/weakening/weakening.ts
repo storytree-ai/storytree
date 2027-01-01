@@ -19,6 +19,7 @@ import { MIN_REPLAY_MS, replayEdited, type FailsOnChange, type Replay } from "./
 import { deletedNames, isSource } from "./deleted.js";
 import { helpersIn, localsIn, readGathered, readThrough, throughCall, throughReturn, type Locals } from "./followed.js";
 import { namesIn, parseProgram, SKIPPED_KEYS, sourceOf, UNPLACED_KEYS, type Node } from "./syntax.js";
+import type { LostComparisons } from "./undefined-sides.js";
 import { sameValue } from "./valued.js";
 
 export const TEST_WEAKENING = "test-weakening";
@@ -70,6 +71,7 @@ interface Assertion {
   readonly literal: boolean;
   readonly text: string;
   readonly line: number;
+  readonly at: number;
   readonly names: ReadonlySet<string>;
   readonly expectedNames?: ReadonlySet<string>;
   readonly shape: string;
@@ -112,13 +114,13 @@ function assertionIn(node: Node, text: string): Assertion | undefined {
   const args = node["arguments"] as Node[];
   const names = namesIn(node);
   const form = shapeOf(node);
-  if (nameOf(callee) === "assert") return { ...form, method: "assert", parts: args.slice(0, 1) as Node[], subject: args[0] === undefined ? "" : source(args[0]), literal: false, text: source(node), line: node.loc.start.line, names };
+  if (nameOf(callee) === "assert") return { ...form, method: "assert", parts: args.slice(0, 1) as Node[], subject: args[0] === undefined ? "" : source(args[0]), literal: false, text: source(node), line: node.loc.start.line, at: node.start, names };
   const method = propertyOf(callee);
   if (method === undefined) return undefined;
   const object = callee["object"] as Node;
   if (nameOf(object) === "assert" || propertyOf(object) === "assert") {
     const expected = EXPECTING.has(method) ? args[1] : undefined;
-    return { ...form, method, takesPromise: method === "rejects" || method === "doesNotReject", parts: args.slice(0, method === "ok" ? 1 : 2) as Node[], subject: args[0] === undefined ? "" : source(args[0]), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
+    return { ...form, method, takesPromise: method === "rejects" || method === "doesNotReject", parts: args.slice(0, method === "ok" ? 1 : 2) as Node[], subject: args[0] === undefined ? "" : source(args[0]), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, at: node.start, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
   }
   let target = object;
   let negated = false;
@@ -131,7 +133,7 @@ function assertionIn(node: Node, text: string): Assertion | undefined {
   if (target.type !== "CallExpression" || nameOf(target["callee"] as Node) !== "expect") return undefined;
   const subject = (target["arguments"] as Node[])[0];
   const expected = EXPECTING.has(method) ? args[0] : undefined;
-  return { ...form, method: negated ? `not.${method}` : method, takesPromise, parts: [subject, args[0]].filter((one): one is Node => one !== undefined), subject: subject === undefined ? "" : source(subject), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
+  return { ...form, method: negated ? `not.${method}` : method, takesPromise, parts: [subject, args[0]].filter((one): one is Node => one !== undefined), subject: subject === undefined ? "" : source(subject), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, at: node.start, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
 }
 
 function pinnedIn(assertion: Assertion, text: string, read: (part: string) => string = (part) => part): string {
@@ -290,7 +292,7 @@ function pairing(old: readonly TestCase[], now: readonly TestCase[]): (one: Test
   };
 }
 
-export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }): Weakening[] {
+export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }, lost: Map<Weakening, LostComparisons> = new Map()): Weakening[] {
   const old = Object.entries(before).flatMap(([file, text]) => readTests(file, text));
   const now = Object.entries(after).flatMap(([file, text]) => readTests(file, text));
   const pair = pairing(old, now);
@@ -301,17 +303,21 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
     return declared.get(file)!;
   };
   const found: Weakening[] = [];
-  const unreplaced: Lost<{ match: TestCase; gone: Assertion; under: { contract?: string }; reworded?: Assertion; reshaped?: Assertion }>[] = [];
+  const losing = (weakening: Weakening, file: string, gone: readonly Assertion[]): void => {
+    found.push(weakening);
+    lost.set(weakening, { file, at: gone.filter(({ parts }) => !parts.some(literal)).map(({ at }) => at) });
+  };
+  const unreplaced: Lost<{ match: TestCase; from: string; gone: Assertion; under: { contract?: string }; reworded?: Assertion; reshaped?: Assertion }>[] = [];
   for (const one of old) {
     const match = pair(one);
     const under = one.contract === undefined ? {} : { contract: one.contract };
     if (match === undefined) {
       if (one.suite) continue;
       const counted = one.id === undefined || count === undefined ? undefined : count(one.file, one.id);
-      found.push({
+      losing({
         file: one.file, line: one.line, kind: "deleted", test: one.title, ...under, ...confirmed(one.assertions.map(({ text }) => text)),
         what: `${one.id === undefined ? "test" : "numbered test"} "${one.title}" is deleted${counted === undefined ? "" : `: contract ${one.id} has ${counted.after} numbered test${counted.after === 1 ? "" : "s"}, ${counted.before} before`}`,
-      });
+      }, one.file, one.assertions);
       continue;
     }
     if (!one.skipped && match.skipped) found.push({ file: match.file, line: match.line, kind: "skipped", test: match.title, ...under, what: `"${match.title}" is now skipped or todo` });
@@ -327,12 +333,12 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
     for (const gone of unkept) {
       const same = take(added.find(({ subject, method }) => subject === gone.subject && method === gone.method));
       if (same !== undefined) {
-        if (gone.literal && same.expected !== gone.expected && !(STRICT.has(gone.method) && same.literal && onlyGains(gone.parts.at(-1)!, same.parts.at(-1)!))) found.push({ file: match.file, line: same.line, kind: "re-pinned", test: match.title, ...under, ...confirmed([gone.text]), what: `\`${same.text}\` expects \`${same.expected}\` where it expected \`${gone.expected}\``, names: { lost: minus(gone.expectedNames, same.expectedNames), added: minus(same.expectedNames, gone.expectedNames) } });
+        if (gone.literal && same.expected !== gone.expected && !(STRICT.has(gone.method) && same.literal && onlyGains(gone.parts.at(-1)!, same.parts.at(-1)!))) losing({ file: match.file, line: same.line, kind: "re-pinned", test: match.title, ...under, ...confirmed([gone.text]), what: `\`${same.text}\` expects \`${same.expected}\` where it expected \`${gone.expected}\``, names: { lost: minus(gone.expectedNames, same.expectedNames), added: minus(same.expectedNames, gone.expectedNames) } }, one.file, [gone]);
         continue;
       }
       const looser = take(added.find(({ subject, text, method }) => (subject === gone.subject || holds(text, gone.subject)) && STRICT.has(gone.method) && !STRICT.has(method)));
       if (looser !== undefined) {
-        found.push({ file: match.file, line: looser.line, kind: "loosened", test: match.title, ...under, ...confirmed([gone.text]), what: `\`${gone.text}\` is loosened to \`${looser.text}\``, names: { lost: minus(gone.names, looser.names), added: [] } });
+        losing({ file: match.file, line: looser.line, kind: "loosened", test: match.title, ...under, ...confirmed([gone.text]), what: `\`${gone.text}\` is loosened to \`${looser.text}\``, names: { lost: minus(gone.names, looser.names), added: [] } }, one.file, [gone]);
         continue;
       }
       if (take(added.find(({ subject }) => subject === gone.subject && gone.subject !== "")) !== undefined) continue;
@@ -342,7 +348,7 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
       if (take(added.find((candidate) => candidate.method === gone.method && pinnedIn(candidate, after[match.file]!, (part) => readGathered(part, one.locals, match.locals, match.declared)) === lostPins)) !== undefined) continue;
       const reworded = take(added.find(({ method, shape }) => method === gone.method && shape === gone.shape));
       const reshaped = reworded === undefined ? take(added.find((candidate) => reshapes(gone, candidate, new Set(minus(one.declared, match.declared))))) : undefined;
-      unreplaced.push({ entry: { match, gone, under, ...(reworded === undefined ? {} : { reworded }), ...(reshaped === undefined ? {} : { reshaped }) }, file: match.file, from: one.file, text: gone.text });
+      unreplaced.push({ entry: { match, from: one.file, gone, under, ...(reworded === undefined ? {} : { reworded }), ...(reshaped === undefined ? {} : { reshaped }) }, file: match.file, from: one.file, text: gone.text });
     }
   }
   const hoisted = new Map<string, ReadonlyMap<string, string>>();
@@ -350,8 +356,8 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
     if (!hoisted.has(file)) hoisted.set(file, hoistedNames(file, before[file], after[file]));
     return hoisted.get(file)!;
   };
-  for (const { match, gone, under, reworded, reshaped } of unmoved(unreplaced, before, after, countAssertions, (file, text) => renamedIn(text, renames(file)))) {
-    found.push({ file: match.file, line: match.line, kind: "removed", test: match.title, ...under, ...confirmed([gone.text]), what: reworded === undefined ? `\`${gone.text}\` is gone, and no assertion on \`${gone.subject}\` replaces it` : `\`${gone.text}\` is reworded to \`${reworded.text}\``, names: { lost: reworded === undefined ? [...gone.names] : minus(gone.names, reworded.names), added: [] }, ...(reworded === undefined ? {} : { reworded: rewordedWords(gone, reworded) }), ...(reshaped === undefined ? {} : { reshaped: { was: gone.text, now: reshaped.text } }) });
+  for (const { match, from, gone, under, reworded, reshaped } of unmoved(unreplaced, before, after, countAssertions, (file, text) => renamedIn(text, renames(file)))) {
+    losing({ file: match.file, line: match.line, kind: "removed", test: match.title, ...under, ...confirmed([gone.text]), what: reworded === undefined ? `\`${gone.text}\` is gone, and no assertion on \`${gone.subject}\` replaces it` : `\`${gone.text}\` is reworded to \`${reworded.text}\``, names: { lost: reworded === undefined ? [...gone.names] : minus(gone.names, reworded.names), added: [] }, ...(reworded === undefined ? {} : { reworded: rewordedWords(gone, reworded) }), ...(reshaped === undefined ? {} : { reshaped: { was: gone.text, now: reshaped.text } }) }, from, [gone]);
   }
   return found.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
@@ -511,11 +517,12 @@ export async function weakeningReport(root: string, base: string, options: { run
     }
     if (status !== "D" && existsSync(path.join(root, file))) after[file] = readFileSync(path.join(root, file), "utf8");
   }
-  const weakenings = scanWeakenings(before, after, (file, id) => ({ before: numbered(root, file, id, base), after: numbered(root, file, id) }));
+  const lost = new Map<Weakening, LostComparisons>();
+  const weakenings = scanWeakenings(before, after, (file, id) => ({ before: numbered(root, file, id, base), after: numbered(root, file, id) }), lost);
   const edited = Object.keys(before);
-  const { replayed, passed, notRun } = edited.length === 0 ? { replayed: 0, passed: new Set<string>(), notRun: [] } : await replayEdited(root, { before, after, renamedFrom, moved, weakenings, failed }, { ...options, slotWait, left: () => Math.min(ownLeft(), sharedLeft()), within: () => options.deadline === undefined ? Math.max(ownLeft(), MIN_REPLAY_MS) : sharedLeft(), failsOnChange });
+  const { replayed, passed, notRun, met } = edited.length === 0 ? { replayed: 0, passed: new Set<string>(), notRun: [], met: new Map<string, ReadonlySet<number>>() } : await replayEdited(root, { before, after, renamedFrom, moved, weakenings, failed, lost }, { ...options, slotWait, left: () => Math.min(ownLeft(), sharedLeft()), within: () => options.deadline === undefined ? Math.max(ownLeft(), MIN_REPLAY_MS) : sharedLeft(), failsOnChange });
   const deleted: ReadonlySet<string> | undefined = amendments.some(({ retired }) => retired) ? deletedNames(root, base, diff.filter(({ status, from }) => status !== "A" && isSource(from)).map(({ from }) => from)) : undefined;
-  return { ran: true, weakenings: foldAmended(withReplayed(weakenings, passed), amendments, failed, deleted), tests: changed.map(({ file }) => file), edited: edited.length, replayed, passed: [...passed], notRun, ms: now() - started, ...slotWait.since(waitedBefore) };
+  return { ran: true, weakenings: foldAmended(withReplayed(weakenings, passed, lost, met), amendments, failed, deleted), tests: changed.map(({ file }) => file), edited: edited.length, replayed, passed: [...passed], notRun, ms: now() - started, ...slotWait.since(waitedBefore) };
 }
 
 export function weakeningText(report: WeakeningReport, folder?: string): string {

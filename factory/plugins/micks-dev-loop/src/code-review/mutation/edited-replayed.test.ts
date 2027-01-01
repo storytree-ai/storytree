@@ -395,7 +395,7 @@ test("20.67 · the second run of the old version, limited as the first is, leave
     assert.deepEqual(late.planted.map(({ alone }) => alone), [false]);
 
     const unnamed = await judgedWith(() => ({ passed: true, ms: 1 }));
-    assert.deepEqual(unnamed.judged.map(({ planted, caught, notRun, weakened }) => ({ planted, caught, notRun, weakened })), [{ planted: 3, caught: 0, notRun: 2, weakened: [] }]);
+    assert.deepEqual(unnamed.judged, [{ test: TOUCHED_TEST, planted: 3, caught: 0, notRun: 2, weakened: [], why: "its test run could not name the tests that passed" }]);
   } finally {
     await removeTemp(checkout.dir);
   }

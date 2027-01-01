@@ -34,6 +34,27 @@ test("20.2 · each break runs against the tests that reach its file: an untested
   }
 });
 
+test("20.2 · a surviving break's damage counts the production file depending on its file alone, not the shared suite file, fixture and tests/ helper that depend on it too", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-damage-"));
+  try {
+    const size = { "packages/demo/src/size.mjs": "export const big = (n) => n > 10;\n" };
+    write(dir, {
+      ...size,
+      "packages/demo/package.json": JSON.stringify({ name: "@t/demo", type: "module" }),
+      "packages/demo/src/label.mjs": "import { big } from \"./size.mjs\";\nexport const label = big;\n",
+      "packages/demo/src/store/behaviour-suite-writes.mjs": "import { big } from \"../size.mjs\";\nexport const writes = big;\n",
+      "packages/demo/fixtures/rows.mjs": "import { big } from \"../src/size.mjs\";\nexport const rows = big;\n",
+      "packages/demo/tests/helper.mjs": "import { big } from \"../src/size.mjs\";\nexport const help = big;\n",
+      "packages/demo/src/size.test.mjs": "import { test } from \"node:test\";\nimport { big } from \"./size.mjs\";\ntest(\"1.1 · sizes\", () => { big(11); });\n",
+    });
+    const report = await mutationReport(dir, adding(size));
+    assert.ok(report.ran, JSON.stringify(report));
+    assert.deepEqual(report.survivors.map(({ file, damage, untried }) => ({ file, damage, untried })), [{ file: "packages/demo/src/size.mjs", damage: 1, untried: undefined }], JSON.stringify(report));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("20.2 · a break in a file of an infra/ folder runs against the tests that folder's unit runs, and one in a file no test reaches survives untried", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-infra-"));
   try {

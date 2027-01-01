@@ -35,7 +35,7 @@ async function latestRuns(context: SessionVerbContext): Promise<Map<string, Ran>
 }
 
 function precheckOf(precheck: Precheck, context: SessionVerbContext): Promise<PrecheckReading> {
-  if (precheck !== "questions-to-prep") return readPrecheck(precheck, context.library);
+  if (precheck !== "questions-to-prep") return readPrecheck(precheck, context.library, [], context.server);
   return withNamedLibraries(context.server as Storytree | undefined, context.project, (others) => readPrecheck(precheck, context.library, others));
 }
 

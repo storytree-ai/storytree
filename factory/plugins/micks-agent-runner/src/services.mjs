@@ -7,11 +7,11 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { servicePath } from "./github-app.mjs";
-import { argsOf, DISPATCHER } from "./launch.mjs";
+import { argsOf, DISPATCHER, LEAVE } from "./launch.mjs";
 import { poolConfig } from "./pool-config.mjs";
 import { MARKS } from "./watch.mjs";
 
-export const LEAVE = "SIGUSR2";
+export { LEAVE };
 
 export function outsideHost([command, args], { env = process.env, platform = process.platform } = {}) {
   if (platform === "linux" && env.INVOCATION_ID) return ["systemd-run", ["--user", "--scope", "--quiet", "--collect", command, ...args]];

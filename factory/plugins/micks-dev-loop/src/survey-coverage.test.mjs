@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -10,9 +10,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { reach } from "./reach.mjs";
 import { checkout, removeTemp, storytree } from "./testing.mjs";
 import { leaseHome } from "./testing/lease-home.mjs";
+import { heavyLockBusy } from "./heavy-lock.mjs";
 import { coverageOf, packagesNamed } from "./survey-coverage.mjs";
 
 const { executedFiles, recordBrowserCoverage } = await reach(storytree, "@storytree/repo-checks/coverage-map");
+const { takeWorktreeRun } = await reach(storytree, "@storytree/base-dev-loop/worktree-run");
+const { quietFor, startNode, waitUntil } = await reach(storytree, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
 
 test("13.2 a coverage run records, for each source file, the numbered tests of each number that executed it times the functions of it they ran, in processes the tests started and through a bundle's source map", async () => {
   const work = mkdtempSync(path.join(tmpdir(), "survey-coverage-"));
@@ -332,5 +335,71 @@ test("13.28 · the coverage survey runs a numbered *.browser.test.ts file on Bro
     assert.deepEqual({ map, failures }, { map: { "src/steep.ts": { 4: 1, 6: 1 }, "src/work.mjs": { 4: 1, 6: 1 } }, failures: ["src/failed.browser.test.ts"] });
   } finally {
     await removeTemp(work);
+  }
+});
+
+test("13.30 · while another run holds the worktree's run slot, a coverage survey that starts its own test Postgres waits holding the heavy-run lock, names that run's pid and what it runs and starts no test Postgres, and once the slot is released holds it itself while its tests run, writes its map, exits 0 and leaves the slot free; one given STORYTREE_TEST_PG_URL does not wait", async (t) => {
+  const { root } = checkout(t, {
+    "packages/keys/src/work.mjs": "export function work() {\n  return 1;\n}\n",
+    "packages/keys/src/work.test.mjs": [
+      'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
+      'import { test } from "node:test";',
+      'import { work } from "./work.mjs";',
+      'const slot = new URL("../../../.pgtest/run.json", import.meta.url);',
+      'test("3.1 works", () => { writeFileSync(new URL("../../../holder.json", import.meta.url), existsSync(slot) ? readFileSync(slot) : "null"); if (work() !== 1) throw Error("no"); });',
+      "",
+    ].join("\n"),
+  });
+  const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
+  const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+  const lease = leaseHome(t);
+  const password = process.env.PGPASSWORD;
+  process.env.PGPASSWORD = lease.PGPASSWORD;
+  t.after(() => {
+    if (password === undefined) delete process.env.PGPASSWORD;
+    else process.env.PGPASSWORD = password;
+  });
+  const own = Object.fromEntries(Object.entries({ ...process.env, ...lease, STORYTREE_CHECKOUT: storytree }).filter(([name]) => !name.startsWith("STORYTREE_TEST_PG_") && name !== "STORYTREE_HEAVY_LOCK_HOLDER"));
+  const mapFile = path.join(root, "packages/keys/survey-coverage.json");
+  const started = [];
+  const survey = (env) => {
+    const child = startNode(["--import", tsx, script, "--", "keys"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const run = { child, said: "", closed: false };
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (chunk) => (run.said += chunk));
+    child.on("close", () => (run.closed = true));
+    run.until = (check, budget, what) => waitUntil(check, budget, what).catch((error) => assert.fail(`${error.message}\n${run.said}`));
+    run.end = () => run.until(() => run.closed, 180_000, "the survey to end");
+    started.push(run);
+    return run;
+  };
+  const what = "files: packages/keys/src/work.test.mjs";
+  const slot = await takeWorktreeRun(path.join(root, ".pgtest"), { what });
+  try {
+    const given = survey({ ...own, STORYTREE_TEST_PG_URL: process.env.STORYTREE_TEST_PG_URL });
+    await given.end();
+    assert.equal(given.child.exitCode, 0, given.said);
+    assert.deepEqual(JSON.parse(readFileSync(mapFile, "utf8")), { "src/work.mjs": { 3: 1 } }, given.said);
+    rmSync(mapFile);
+
+    const run = survey(own);
+    const waiting = new RegExp(`waiting .*\\bpid ${process.pid}\\b.*${what.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+    const startedPostgres = () => /test Postgres:/.test(run.said) || existsSync(path.join(root, ".pgtest", "data"));
+    await run.until(() => waiting.test(run.said) || startedPostgres() || run.closed, 120_000, "the survey to say it waits for the worktree's other run");
+    assert.match(run.said, waiting);
+    await quietFor(() => startedPostgres() || run.closed, 3_000, "a test Postgres start or the survey's end, while the slot was held,").catch((error) => assert.fail(`${error.message}\n${run.said}`));
+    assert.match(String(await heavyLockBusy(lease.STORYTREE_HOME)), new RegExp(`held by .*\\(pid ${run.child.pid},`), run.said);
+
+    await slot.release();
+    await run.end();
+    assert.equal(run.child.exitCode, 0, run.said);
+    assert.deepEqual(JSON.parse(readFileSync(mapFile, "utf8")), { "src/work.mjs": { 3: 1 } }, run.said);
+    assert.equal(JSON.parse(readFileSync(path.join(root, "holder.json"), "utf8"))?.pid, run.child.pid, `the slot's holder while the survey's tests ran\n${run.said}`);
+    assert.equal(existsSync(path.join(root, ".pgtest", "run.json")), false, run.said);
+  } finally {
+    await slot.release();
+    for (const run of started) {
+      await run.end().catch(() => {});
+      if (!run.closed) run.child.kill("SIGKILL");
+    }
   }
 });

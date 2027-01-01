@@ -7,7 +7,7 @@ import { Knowledge } from "../../knowledge/index.js";
 import { OBSERVED } from "../../map/health/testing/health-record.js";
 import { SchemaError } from "../../records/index.js";
 import { withCountedProject } from "../../testing/pg.js";
-import { WaitLoopError } from "../index.js";
+import { flightOn, WaitLoopError } from "../index.js";
 import { ARC, ASK, BACKENDS, BARE_ARC, BARE_WORK, readAt, WORK } from "./testing/work-in-flight.js";
 import { withLibrary } from "./testing/with-library.js";
 
@@ -525,7 +525,9 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 });
 
 test("10.8 work reads stay small as unrelated closed history grows, preserving blockers and the arc log", async (t) => {
-  await withCountedProject(async ({ work, flight, records, pool }, received) => {
+  await withCountedProject(async (project, received) => {
+    const { work, records, pool } = project;
+    const flight = flightOn(project.records, project.work);
     const arc = await flight.createArc(ARC);
     const history = await flight.createArc({ ...ARC, title: "History" });
     const empty = await flight.createArc({ ...ARC, title: "No increments yet" });

@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 
 import { Knowledge } from "../../knowledge/index.js";
 import { connect } from "../../project/index.js";
+import { flightOn } from "../index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { keepVoiceNotes, keepVoiceNotesIn } from "../../testing/voice-notes.js";
 import { ARC, ASK, BACKENDS, BARE_WORK, laterThan, WORK } from "./testing/work-in-flight.js";
@@ -194,11 +195,12 @@ test("10.42 in a product's library the note is read from its factory's: a close 
 
   for (const [how, options] of [["plain", {}], ["switched", { system: { off: [], on: [] } }]] as const) {
     const opened = await storytree.openProject(product, options);
-    const arc = await opened.flight.createArc(ARC);
+    const flight = flightOn(opened.records, opened.work);
+    const arc = await flight.createArc(ARC);
     const answered: (string | undefined)[][] = [];
     for (const note of ["voice.note_a00000000001", "voice.note_a00000000002", "voice.note_c00000000001", "voice.note_000000000000"]) {
-      const increment = await opened.flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: note, body: `From ${note}.` });
-      await opened.flight.closeIncrement(increment.id, { note: "Done", disposition: "landed" });
+      const increment = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: note, body: `From ${note}.` });
+      await flight.closeIncrement(increment.id, { note: "Done", disposition: "landed" });
       answered.push((await opened.records.list("fyi")).filter(({ fields }) => fields.about === increment.id).map(({ fields }) => fields.answers));
     }
     assert.deepEqual(answered, [["voice.note_a00000000001"], ["voice.note_a00000000002"], [], []], how);

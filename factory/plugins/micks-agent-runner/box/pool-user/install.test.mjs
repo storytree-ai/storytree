@@ -54,6 +54,10 @@ function printedPlan(stdout) {
   });
 }
 
+function appliedPlan(stdout, helperInstaller) {
+  return printedPlan(stdout).map((words) => words[0] === helperInstaller ? [...words, "--apply"] : words);
+}
+
 function succeeded(done, what) {
   assert.equal(done.status, 0, `${what}: ${done.stderr}\n${done.stdout}`);
   assert.equal(done.error, undefined, `${what}: the command started`);
@@ -81,7 +85,7 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
   const cases = [
     ["an unknown option", ["--aply"], {}],
     ["a duplicated apply mode", ["--apply", "--apply"], {}],
-    ["undo and apply in one sitting", ["--undo", "--apply"], {}],
+    ["a duplicated undo mode", ["--undo", "--undo"], {}],
     ["a missing option value", ["--owner"], {}],
     ["a non-root caller", [], { uid: 42000 }],
     ["no non-root owner", [], { env: { SUDO_USER: "" } }],
@@ -102,13 +106,13 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
   }
 });
 
-test("40.1 · --apply performs exactly the printed top-level command plan in order", { skip }, async (t) => {
+test("40.1 · --apply performs the printed top-level command plan in order, adding --apply only to the helper invocation", { skip }, async (t) => {
   const box = await sandbox(t);
   const dry = await box.dry();
   succeeded(dry, "the dry run whose plan is applied");
   const applied = await box.run(["--apply"]);
   succeeded(applied, "apply");
-  assert.deepEqual(topLevel(applied).map((call) => call.words), printedPlan(dry.stdout));
+  assert.deepEqual(topLevel(applied).map((call) => call.words), appliedPlan(dry.stdout, box.helperInstaller));
   noSecrets(applied);
 });
 
@@ -160,7 +164,7 @@ test("40.2 · --undo is dry-run-first, applies only its printed bounded removal 
   assert.deepEqual(await box.snapshot(), before, "dry-run undo changes nothing");
   const undone = await box.run(["--undo", "--apply"]);
   succeeded(undone, "applied undo");
-  assert.deepEqual(topLevel(undone).map((call) => call.words), printedPlan(dry.stdout));
+  assert.deepEqual(topLevel(undone).map((call) => call.words), appliedPlan(dry.stdout, box.helperInstaller));
   const again = await box.run(["--undo", "--apply"]);
   succeeded(again, "repeated undo");
   noSecrets(undone);

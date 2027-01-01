@@ -145,7 +145,7 @@ function runAs(root, name, args, world) {
   return done.status ?? 1;
 }
 
-function standIn(root, name, args) {
+function standIn(root, name, args, command = name) {
   const world = loadWorld(root);
   if (name === "getent") {
     const [kind, user] = args;
@@ -164,7 +164,7 @@ function standIn(root, name, args) {
     return 0;
   }
   const stdin = name === "psql" ? readInput() : "";
-  record(root, { words: [name, ...args], stdin: redacted(stdin), cwd: process.cwd(), runAs: process.env.STORYTREE_TEST_RUNUSER ?? "root" });
+  record(root, { words: [command, ...args], stdin: redacted(stdin), cwd: process.cwd(), runAs: process.env.STORYTREE_TEST_RUNUSER ?? "root" });
   if (callCount(root) === world.failAt) {
     console.error(`synthetic failure at ${name}`);
     return 74;
@@ -295,7 +295,8 @@ export async function sandbox(t, options = {}) {
   };
   saveWorld(root, world);
   for (const name of [...COMMANDS, "getent", "id"]) {
-    await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2));\n`);
+    const command = name === "helper-installer" ? join(bin, name) : name;
+    await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2), ${JSON.stringify(command)});\n`);
     await chmod(join(bin, name), 0o755);
   }
   const args = ["--owner", OWNER, "--pool-user", POOL_USER, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
@@ -329,7 +330,7 @@ export async function sandbox(t, options = {}) {
     const after = await snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]);
     return { ...done, unchanged: JSON.stringify(before) === JSON.stringify(after) };
   };
-  return { root, ...paths, claude, args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]), callsFile: join(root, "calls.jsonl") };
+  return { root, ...paths, claude, helperInstaller: join(bin, "helper-installer"), args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]), callsFile: join(root, "calls.jsonl") };
 }
 
 export async function backupFixture(t) {
@@ -356,26 +357,33 @@ export async function launcherFixture(t) {
   const poolHome = join(root, "pool-home");
   const checkout = join(poolHome, "code", "storytree03");
   const bin = join(root, "bin");
+  const runtime = join(root, "fixed-root", "opt", "storytree-agents");
+  const engine = join(runtime, "claude");
+  const launcher = join(root, "storytree-agent");
   const report = join(root, "claude-report.json");
   mkdirSync(checkout, { recursive: true });
   mkdirSync(bin);
+  mkdirSync(runtime, { recursive: true });
   saveWorld(root, { users: [OWNER, POOL_USER], ownerHome: join(root, "owner"), poolHome, linger: true, failAt: 0 });
+  await writeFile(launcher, readFileSync(LAUNCHER, "utf8").replaceAll("/opt/storytree-agents", runtime), { mode: 0o755 });
   for (const name of ["runuser", "claude", "id"]) {
     await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2));\n`);
     await chmod(join(bin, name), 0o755);
   }
-  const run = (args = [], settings = {}) => spawnSync("/bin/bash", [LAUNCHER, ...args], {
+  await writeFile(engine, `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, "claude", process.argv.slice(2), ${JSON.stringify(engine)});\n`);
+  await chmod(engine, 0o755);
+  const run = (args = [], settings = {}) => spawnSync("/bin/bash", [launcher, ...args], {
     cwd: root,
     env: { PATH: [bin, "/usr/bin", "/bin"].join(delimiter), HOME: join(root, "owner"), SUDO_USER: OWNER, STORYTREE_TEST_UID: String(settings.uid ?? 0), STORYTREE_POOL_USER_REPORT: report, ...settings.env },
     encoding: "utf8",
     timeout: 10_000
   });
-  return { root, poolHome, checkout, bin, report, run };
+  return { root, poolHome, checkout, bin, runtime, engine, report, run };
 }
 
-export function standInEntry(root, name, args) {
+export function standInEntry(root, name, args, command = name) {
   try {
-    return standIn(root, name, args);
+    return standIn(root, name, args, command);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 75;

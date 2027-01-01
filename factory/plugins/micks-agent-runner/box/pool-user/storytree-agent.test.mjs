@@ -34,6 +34,7 @@ test("40.6 · the simple command starts Claude as storytree-agents with that use
   assert.ok(runuser.words.includes("-u") && runuser.words.includes(POOL_USER), `runuser names the pool user: ${runuser.words.join(" ")}`);
   assert.equal(runuser.words.includes("root"), false, "root is never the engine identity");
   const claude = recorded.find((call) => basename(call.words[0]) === "claude");
+  assert.equal(claude?.words[0], box.engine, "the fixed runtime Claude runs, not the caller's PATH stand-in");
   assert.equal(claude?.runAs, POOL_USER, "the engine runs after the identity drop");
 });
 
@@ -48,5 +49,6 @@ test("40.6 · the owner launcher starts no dispatcher, watcher, pool service or 
   assert.ok(runuser, `the launcher uses runuser: ${text}`);
   for (const call of recorded.filter((entry) => entry.runAs === "root")) assert.equal(basename(call.words[0]), "runuser", `no root shell or pool machinery runs before the identity drop: ${call.words.join(" ")}`);
   const claude = recorded.find((call) => basename(call.words[0]) === "claude");
+  assert.equal(claude?.words[0], box.engine, "exit propagation comes from the fixed runtime Claude");
   assert.equal(claude?.runAs, POOL_USER, "the failing engine is still the pool user's, not root's");
 });

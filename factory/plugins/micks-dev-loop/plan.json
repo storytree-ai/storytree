@@ -3167,7 +3167,7 @@
           }
         },
         {
-          "title": "20.76 · The mutation report of a change that records a copied folder (15.100) plants breaks only in the lines the change altered in it since the copy, never in a line copied unchanged",
+          "title": "20.76 · The mutation report of a change that records a copied folder (15.100) plants its breaks on the change's own lines only in those altered in it since the copy, never in a line copied unchanged; a test file altered since the copy is still judged old against new on all the source it reaches (20.15)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can copy a module, alter one line of it and read which lines the report planted breaks in."

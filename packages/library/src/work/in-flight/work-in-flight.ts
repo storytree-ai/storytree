@@ -6,6 +6,7 @@ import { checkArcRules, checkMovedListing, checkReadOnlyListing } from "./read-o
 import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
+import { askedSomething } from "../questions/message-links.js";
 import { heldOnOpen, type Change, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
 import * as ruleRetirements from "../questions/rule-retirements.js";
 import type { QuestionRetiredByRule, RuleRetirement } from "../questions/rule-retirements.js";
@@ -24,7 +25,7 @@ export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVE
 export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, Overtake, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
 export type { AppliedPending, NewRecord, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
 
-const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
+const VOICE_NOTE = /\bvoice\.note_[0-9a-f]{12}\b/g;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
@@ -161,15 +162,26 @@ export class WorkInFlight {
     return (await this.#records.select("question", ["links"])).some((question) => Date.parse(question.createdAt) > opened && (question.fields.links ?? []).some((link) => own.has(link)));
   }
 
+  async #firstAsked(ids: readonly string[]): Promise<string | undefined> {
+    for (const id of ids) if (await askedSomething(this.#records, id)) return id;
+    return undefined;
+  }
+
+  async #reported(text: string, made: string): Promise<boolean> {
+    const reports = await Promise.all((text.match(RESEARCH) ?? []).map((id) => this.#records.get(id)));
+    return reports.some((report) => report !== null && JSON.stringify(report.fields).includes(made));
+  }
+
   async #offerFindings(increment: SchemaRecord<"increment">, close: CloseInput, options?: WriteOptions, bornClosed = false): Promise<void> {
     const { id, fields } = increment;
     if (close.disposition !== "landed" || close.pr !== undefined || close.note === undefined) return;
+    if (fields.waitsFor?.some(({ releaser }) => releaser === "owner")) return;
     const from = [fields.body, ...(fields.links ?? [])].join("\n");
-    if (!FROM_HIS_ANSWER.test(from)) return;
     if ((close.note.match(QUESTION) ?? []).some((question) => !from.includes(question))) return;
     if (!bornClosed && (await this.#askedSince(increment))) return;
-    const answers = from.match(/\bvoice\.note_[0-9a-f]{12}\b/)?.[0];
-    await this.#records.create("fyi", { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), ...(answers === undefined ? {} : { answers }) }, options);
+    const answers = await this.#firstAsked(from.match(VOICE_NOTE) ?? []);
+    if (answers === undefined || (await this.#reported(`${from}\n${close.note}`, bornClosed ? answers : id))) return;
+    await this.#records.create("fyi", { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), answers }, options);
   }
 
   correctIncrementClosure(id: string, close: CloseInput, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {

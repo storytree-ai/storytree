@@ -1,4 +1,4 @@
-import { checkMessageLinks } from "./message-links.js";
+import { askedSomething, checkMessageLinks } from "./message-links.js";
 import { FYI_REASONS } from "../schema.js";
 import { couldBeId, inProject, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
@@ -8,6 +8,7 @@ export interface FyiStore {
   readonly project?: string | undefined;
   inOneWrite<T>(work: () => Promise<T>): Promise<T>;
   get(id: string): Promise<SchemaRecord | null>;
+  getNote(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
   create<K extends RecordType>(kind: K, fields: FieldsOf<K>, options?: WriteOptions): Promise<SchemaRecord<K>>;
   edit(id: string, fields: Partial<FieldsOf<"fyi">>, options?: WriteOptions): Promise<SchemaRecord | null>;
@@ -31,8 +32,12 @@ const newestFirst = (one: SchemaRecord<"fyi">, other: SchemaRecord<"fyi">): numb
 
 const isResearchRecord = (about: string): boolean => /^research_[0-9a-f]{12}$/.test(about);
 
-export function reachesOwner({ title, about, reason, answers }: FieldsOf<"fyi">): boolean {
-  return reason !== undefined || answers !== undefined || title.startsWith("What your answer found: ") || isResearchRecord(about);
+async function reachingOwner(records: FyiStore, fyis: readonly FieldsOf<"fyi">[]): Promise<(fyi: FieldsOf<"fyi">) => boolean> {
+  const without = ({ about, reason }: FieldsOf<"fyi">): boolean => reason === undefined && !isResearchRecord(about);
+  const answered = [...new Set(fyis.filter(without).flatMap(({ answers }) => answers ?? []))];
+  const asked = await Promise.all(answered.map((id) => askedSomething(records, id)));
+  const questions = new Set(answered.filter((_, at) => asked[at]));
+  return (fyi) => !without(fyi) || (fyi.answers !== undefined && questions.has(fyi.answers));
 }
 
 function statedReason(word: string | undefined): FieldsOf<"fyi">["reason"] {
@@ -124,7 +129,8 @@ function fyiWriting(records: FyiStore): Pick<FyiInbox, "recordFyi" | "nameFyiRea
         const report = about?.type === "research" || about?.type === "experiment" ? replaced.find((older) => older.fields.about === fields.about) : undefined;
         if (arc !== undefined && report?.fields.arc !== undefined && report.fields.arc !== arc) throw new RangeError(`${report.id} is on ${report.fields.arc}, not ${arc}; nothing was recorded`);
         if (word === undefined) {
-          const waiting = replaced.find((older) => reachesOwner(older.fields) && !reachesOwner(older === report ? { ...older.fields, ...fields } : fields));
+          const reaches = await reachingOwner(records, [fields, ...replaced.map((older) => older.fields)]);
+          const waiting = replaced.find((older) => reaches(older.fields) && !reaches(older === report ? { ...older.fields, ...fields } : fields));
           if (waiting !== undefined) throw new RangeError(`${waiting.id} is waiting for the owner, and this FYI would replace it without reaching him: give a reason (${FYI_REASONS.join(", ")}), or none if the trouble is over; nothing was recorded`);
         }
         if (report !== undefined) {
@@ -161,8 +167,9 @@ function fyiReading(records: FyiStore): Pick<FyiInbox, "unheardFyis" | "fyisWith
     async offeredFyis() {
       const { unheard, questions } = await liveMessages(records);
       const increments = await records.list("increment");
+      const reaches = await reachingOwner(records, unheard.map(({ fields }) => fields));
       return unheard.filter(({ fields }) => {
-        if (!reachesOwner(fields)) return false;
+        if (!reaches(fields)) return false;
         const tied = tiedQuestions(fields.about, questions, increments);
         if (tied.some(({ fields: one }) => one.lifecycle === "open")) return false;
         return !tied.some(({ fields: one }) => one.settledAt !== undefined && Date.parse(one.settledAt) >= Date.parse(fields.at));
@@ -171,9 +178,9 @@ function fyiReading(records: FyiStore): Pick<FyiInbox, "unheardFyis" | "fyisWith
     async heldBackFyis(since) {
       const from = since === undefined ? -Infinity : Date.parse(since);
       if (Number.isNaN(from)) throw new RangeError(`${JSON.stringify(since)} is not a time it can read: give an ISO 8601 time`);
-      return (await records.list("fyi"))
-        .filter(({ fields }) => fields.heardAt === undefined && !reachesOwner(fields) && Date.parse(fields.at) >= from)
-        .sort((one, other) => one.fields.at.localeCompare(other.fields.at));
+      const unheard = (await records.list("fyi")).filter(({ fields }) => fields.heardAt === undefined && Date.parse(fields.at) >= from);
+      const reaches = await reachingOwner(records, unheard.map(({ fields }) => fields));
+      return unheard.filter(({ fields }) => !reaches(fields)).sort((one, other) => one.fields.at.localeCompare(other.fields.at));
     },
     async unplacedFyis() {
       return (await records.list("fyi")).filter(({ fields }) => fields.arc === undefined).sort(newestFirst);
@@ -207,7 +214,9 @@ function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFy
       const asked = await askedFyis(records, ids, "nothing was marked heard");
       const heardAt = new Date().toISOString();
       const { unheard: live } = await liveMessages(records);
-      const groups = groupFyis([...live, ...asked.filter(({ id }) => !live.some((one) => one.id === id))].filter(({ fields }) => reachesOwner(fields)));
+      const atHand = [...live, ...asked.filter(({ id }) => !live.some((one) => one.id === id))];
+      const reaches = await reachingOwner(records, atHand.map(({ fields }) => fields));
+      const groups = groupFyis(atHand.filter(({ fields }) => reaches(fields)));
       const marked: string[] = [];
       for (const record of asked) {
         if (record.fields.heardAt !== undefined || marked.includes(record.id)) continue;
@@ -222,10 +231,11 @@ function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFy
     },
     async markFyisUnheard(ids, options = {}) {
       const found = await askedFyis(records, ids, "nothing was marked unheard");
+      const reaches = await reachingOwner(records, found.map(({ fields }) => fields));
       const cleared: string[] = [];
       for (const record of found) {
         if (record.fields.heardAt === undefined || cleared.includes(record.id)) continue;
-        await records.edit(record.id, { heardAt: undefined, ...(reachesOwner(record.fields) ? {} : { reason: "asked" }) }, options);
+        await records.edit(record.id, { heardAt: undefined, ...(reaches(record.fields) ? {} : { reason: "asked" }) }, options);
         cleared.push(record.id);
       }
       return cleared;

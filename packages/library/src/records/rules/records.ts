@@ -87,6 +87,10 @@ export class SchemaRecords {
     return record === null ? null : this.current(record);
   }
 
+  getNote(id: string): Promise<SchemaRecord | null> {
+    return this.get(id);
+  }
+
   async list<T extends RecordType>(type: T | readonly T[], filter?: Omit<ListFilter, "projection">): Promise<SchemaRecord<T>[]> {
     const kinds: T[] = [];
     for (const kind of typeof type === "string" ? [type] : type) if (await this.#live(kind)) kinds.push(kind);

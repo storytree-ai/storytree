@@ -20,6 +20,11 @@ export async function checkMessageLinks(records: { get(id: string): Promise<Sche
   if (answers !== undefined && !NOTE.test(answers)) refuse(answers, "is no note's id (a voice note or feedback note)");
 }
 
+export async function askedSomething(records: { getNote(id: string): Promise<SchemaRecord | null> }, id: string): Promise<boolean> {
+  const note = await records.getNote(id);
+  return (note?.type as string | undefined) === "voice.note" && (note!.fields as { kind?: unknown }).kind === "question";
+}
+
 export const named = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : typeof value === "string" ? [value] : []);
 
 export function leaveReplaced<T extends { readonly id: string; readonly fields: Readonly<Record<string, unknown>> }>(questions: readonly T[]): T[] {

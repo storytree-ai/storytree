@@ -8,6 +8,11 @@ import { OWNER_SECRET, backupFixture } from "./fixtures/pool-user-system.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: backup receipt permissions and symlink confinement are the Mint box's behaviour";
 
+function controlledUmask(t) {
+  const previous = process.umask(0o022);
+  t.after(() => process.umask(previous));
+}
+
 function entries(folder) {
   const found = [];
   const visit = (path) => {
@@ -34,6 +39,7 @@ async function receiptTree(folder) {
 }
 
 test("40.5 · the exporter mirrors only manifest.json and uploaded.json from every valid uploaded backup, retaining the timestamp-id factory-health reads", { skip }, async (t) => {
+  controlledUmask(t);
   const box = await backupFixture(t);
   const older = box.id(1, 1);
   const newer = box.id(2, 2);
@@ -69,6 +75,7 @@ test("40.5 · the exporter mirrors only manifest.json and uploaded.json from eve
 });
 
 test("40.5 · the exporter creates an absent receipt destination and exports the valid source into it", { skip }, async (t) => {
+  controlledUmask(t);
   const box = await backupFixture(t, { destination: false });
   const id = box.id(1, 1);
   await box.receipt(join(box.source, id));

@@ -4,7 +4,7 @@ import { chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
-import { COMMANDS, NEW_CLAUDE_TOKEN, OWNER, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
+import { COMMANDS, EXPORTER, NEW_CLAUDE_TOKEN, OWNER, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
 import { main as studyMain } from "./study-role.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: box/pool-user/install.sh is the Mint box's bash script";
@@ -59,6 +59,14 @@ function appliedPlan(stdout, helperInstaller) {
   return printedPlan(stdout).map((words) => words[0] === helperInstaller ? [...words, "--apply"] : words);
 }
 
+function deployKeyPlan(stdout) {
+  return stdout.split("\n").flatMap((line) => {
+    const words = shellWords(line);
+    const at = words.indexOf("gh");
+    return at >= 0 && words[at + 1] === "repo" && words[at + 2] === "deploy-key" ? [words.slice(at)] : [];
+  });
+}
+
 function succeeded(done, what) {
   assert.equal(done.status, 0, `${what}: ${done.stderr}\n${done.stdout}`);
   assert.equal(done.error, undefined, `${what}: the command started`);
@@ -88,6 +96,26 @@ test("40.1 · without --apply the installer prints a non-empty ordered plan, run
   noSecrets(done);
 });
 
+test("40.1 · a token-bearing dry run prints the token-storage operation without performing it or exposing the token", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.dry([], { input: NEW_CLAUDE_TOKEN });
+  succeeded(done, "dry run with a synthetic token on stdin");
+  assert.equal(done.calls.length, 0, `token storage is not performed: ${listed(done.calls)}`);
+  assert.equal(done.unchanged, true, "the token-bearing dry run leaves credentials and all other fixture files unchanged");
+  assert.ok(printedPlan(done.stdout).some((words) => words[0] === "runuser" && words.some((word) => word.includes("STORYTREE_NEW_CLAUDE_TOKEN"))), `the token-storage operation is printed: ${done.stdout}`);
+  noSecrets(done);
+});
+
+test("40.1 · terminal stdin is not read as a Claude token and no token-storage operation is printed", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.dry([], { terminal: true, input: NEW_CLAUDE_TOKEN });
+  succeeded(done, "dry run with terminal stdin");
+  assert.equal(done.calls.length, 0, `the terminal dry run performs no mutation: ${listed(done.calls)}`);
+  assert.equal(done.unchanged, true, "terminal input changes no fixture file");
+  assert.equal(done.stdout.includes("STORYTREE_NEW_CLAUDE_TOKEN"), false, "terminal input does not select token storage");
+  noSecrets(done);
+});
+
 test("40.1 · malformed arguments, a non-root caller, an absent owner and each missing runtime or App prerequisite are refused before any mutation in dry-run and apply modes", { skip }, async (t) => {
   const control = await sandbox(t);
   succeeded(await control.dry(), "the valid dry-run control");
@@ -95,7 +123,17 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
     ["an unknown option", ["--aply"], {}],
     ["a duplicated apply mode", ["--apply", "--apply"], {}],
     ["a duplicated undo mode", ["--undo", "--undo"], {}],
+    ["a duplicated deploy-key upload mode", ["--upload-deploy-keys", "--upload-deploy-keys"], {}],
+    ["deploy-key upload combined with undo", ["--undo", "--upload-deploy-keys"], {}],
+    ["an option followed by another option", ["--node-dir", "--upload-deploy-keys"], {}],
     ["a missing option value", ["--owner"], {}],
+    ["a root sudo caller", [], { env: { SUDO_USER: "root" } }],
+    ["an explicit root owner", ["--owner", "root"], {}],
+    ["a known owner with an unavailable home", [], { ownerHomeUnavailable: true }],
+    ["default Node discovery with Node absent", [], { discover: true, missingCommand: "node", pathOnly: true }],
+    ["a selected Node that does not execute", [], { nodeFails: true }],
+    ["default Claude discovery with Claude absent", [], { discover: true, missingCommand: "claude", pathOnly: true }],
+    ["deploy-key upload with gh absent", ["--upload-deploy-keys"], { missingCommand: "gh", pathOnly: true }],
     ["a non-root caller", [], { uid: 42000 }],
     ["no non-root owner", [], { env: { SUDO_USER: "" } }],
     ["an unknown owner", ["--owner", "no-such-owner-40"], {}],
@@ -152,6 +190,10 @@ test("40.1 · explicit runtime paths need no node or claude on PATH, and optiona
   succeeded(dockerDone, "dry run without optional rootless Docker commands");
   assert.equal(dockerDone.calls.length, 0, `the no-Docker dry run mutates nothing: ${listed(dockerDone.calls)}`);
   assert.equal(dockerDone.unchanged, true, "the no-Docker dry run preserves fixture files");
+  const dockerApplied = await optionalDocker.run(["--apply"]);
+  succeeded(dockerApplied, "apply without optional rootless Docker commands");
+  assert.equal(named(dockerApplied, "docker").length + named(dockerApplied, "dockerd-rootless-setuptool.sh").length, 0, "neither absent Docker command is invoked");
+  assert.ok(named(dockerApplied, "install").some((call) => call.words.at(-1) === "/usr/local/bin/storytree-agent"), "later launcher installation still completes");
 });
 
 test("40.1 · default discovery finds PATH Node and Claude and the owner's App folder, and installs their explicit paths", { skip }, async (t) => {
@@ -165,7 +207,10 @@ test("40.1 · default discovery finds PATH Node and Claude and the owner's App f
   succeeded(done, "default discovery apply");
   const helper = named(done, "helper-installer")[0];
   assert.ok(helper?.words.includes(join(box.ownerHome, ".storytree", "github-app")), "the helper receives the discovered App folder");
-  assert.ok(named(done, "install").some((call) => call.words.includes(join(box.bin, "claude"))), "the discovered Claude is installed");
+  assert.ok(named(done, "install").some((call) => call.words.includes(join(box.bin, "claude")) && call.words.includes("/opt/storytree-agents/claude")), "the discovered Claude is installed at the fixed destination");
+  const installedClaude = join(box.root, "fixed-runtime", "claude");
+  assert.equal(await readFile(installedClaude, "utf8"), await readFile(join(box.bin, "claude"), "utf8"), "the fixed destination contains the Claude file discovered on PATH");
+  assert.ok(statSync(installedClaude).mode & 0o111, "the installed Claude remains executable");
   noSecrets(done);
 });
 
@@ -253,11 +298,14 @@ test("40.2 · first apply survives unregistered deploy keys, prints public-key p
   noSecrets(done);
 });
 
-test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed gh registrations with the owner's existing sign-in, captures key lists, permits their clones and mutates neither keys nor clones on rerun", { skip }, async (t) => {
-  const box = await sandbox(t, { requireRegisteredKeys: true });
+test("40.2 · --upload-deploy-keys dry-runs apply's exact list, full-path add and authorized clone plan, applies six registrations with the owner's sign-in and is idempotent", { skip }, async (t) => {
+  const box = await sandbox(t, { requireRegisteredKeys: true, poolExists: true });
   const dry = await box.dry(["--upload-deploy-keys"]);
   succeeded(dry, "deploy-key upload dry run");
-  assert.equal(dry.calls.length, 0, `the upload dry run changes nothing: ${listed(dry.calls)}`);
+  const dryLists = named(dry, "gh").filter((call) => call.words[1] === "repo" && call.words[2] === "deploy-key" && call.words[3] === "list");
+  assert.equal(dry.calls.filter((call) => !(basename(call.words[0]) === "loginctl" && call.words.includes("show-user")) && !dryLists.includes(call)).length, 0, `the upload dry run changes nothing: ${listed(dry.calls)}`);
+  assert.equal(named(dry, "gh").filter((call) => call.words[3] === "add").length, 0, "the dry run performs no deploy-key addition");
+  assert.equal(dry.unchanged, true, "the upload dry run preserves every fixture file");
   assert.equal((dry.stdout.match(/gh repo deploy-key add/g) ?? []).length, 6, `all six private clone registrations are in the reviewed plan: ${dry.stdout}`);
   assert.ok(dry.stdout.includes(`GH_CONFIG_DIR=${box.ownerHome}/.config/gh`), "the dry run names the selected owner's existing GitHub CLI configuration");
   const done = await box.run(["--upload-deploy-keys", "--apply"]);
@@ -265,12 +313,19 @@ test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed gh registra
   const lists = named(done, "gh").filter((call) => call.words[1] === "repo" && call.words[2] === "deploy-key" && call.words[3] === "list");
   const adds = named(done, "gh").filter((call) => call.words[1] === "repo" && call.words[2] === "deploy-key" && call.words[3] === "add");
   const repos = ["storytree-ai/storytree", "storytree-ai/storytree-website", "storytree-ai/docflow", "storytree-ai/little-forest", "storytree-ai/storytree-bench-slopcode", "HuaMick/storytree-factory"];
-  assert.deepEqual(adds.map((call) => call.words[call.words.indexOf("--repo") + 1]).sort(), repos.sort(), "exactly the six missing private-clone keys are uploaded");
+  const dryClones = printedPlan(dry.stdout).filter((words) => words[0] === "runuser" && words.some((word) => word.includes('git clone "$url"')));
+  const appliedClones = done.calls.filter((call) => call.words[0] === "runuser" && call.words.some((word) => word.includes('git clone "$url"')));
+  assert.deepEqual({ deployKeys: deployKeyPlan(dry.stdout), clones: dryClones }, { deployKeys: named(done, "gh").map((call) => call.words), clones: appliedClones.map((call) => call.words) }, "the dry run prints apply's exact ordered list reads, full-path additions and authorized clone operation");
+  assert.equal(dryLists.length, 6, "the dry run actually reads all six deploy-key lists without performing an addition");
+  assert.deepEqual(adds.map((call) => call.words[call.words.indexOf("--repo") + 1]).sort(), [...repos].sort(), "exactly the six missing private-clone keys are uploaded");
+  assert.deepEqual(adds.map((call) => call.words[3]).sort(), ["storytree_deploy", "website_deploy", "docflow_deploy", "little_forest_deploy", "storytree-bench-slopcode_deploy", "factory_deploy"].map((key) => join(box.poolHome, ".ssh", `${key}.pub`)).sort(), "every add names the generated public key by its full path");
   assert.equal(lists.length, 6, "registration is checked through gh repo deploy-key list --json key");
-  for (const call of [...lists, ...adds]) {
+  for (const call of [...dryLists, ...lists, ...adds]) {
     assert.equal(call.runAs, "root", `GitHub registration is part of the root sitting: ${call.words.join(" ")}`);
     assert.equal(call.environment.GH_CONFIG_DIR, join(box.ownerHome, ".config", "gh"), "the selected owner's existing GitHub CLI configuration is explicit");
   }
+  assert.equal(appliedClones.length, 1, "apply runs one clone operation with the authorized repository set");
+  assert.ok(appliedClones[0].words.includes(`|${repos.join("|")}|`), "all six registered private repositories and no unnamed authorization reach the clone operation");
   const firstClones = named(done, "git").filter((call) => call.words[1] === "clone");
   assert.equal(firstClones.length, 7, "successful registration permits all six keyed clones and the public clone");
   for (const call of firstClones) assert.equal(existsSync(join(call.words.at(-1), ".git")), true, `the clone completed at ${call.words.at(-1)}`);
@@ -301,6 +356,20 @@ test("40.2 · a listed deploy key matches by type and base64 body without its .p
   assert.ok(named(failed, "install").some((call) => call.words.at(-1) === "/usr/local/bin/storytree-agent"), "later bounded setup still completes without the registered clone");
   noSecrets(failed);
 });
+test("40.2 · a failed deploy-key list read still attempts registration and authorizes the clone only after the exact key is added", { skip }, async (t) => {
+  const box = await sandbox(t, { requireRegisteredKeys: true, listFails: true, poolExists: true });
+  const done = await box.run(["--upload-deploy-keys", "--apply"]);
+  succeeded(done, "recovery from failed deploy-key list reads");
+  const github = named(done, "gh");
+  assert.equal(github.filter((call) => call.words[3] === "list").length, 6, "each unavailable list read is attempted");
+  assert.equal(github.filter((call) => call.words[3] === "add").length, 6, "a failed list read falls back to adding the exact key");
+  const clones = named(done, "git").filter((call) => call.words[1] === "clone");
+  assert.equal(clones.length, 7, "the successful additions permit all six private clones and the public clone");
+  for (const call of clones) assert.equal(existsSync(join(call.words.at(-1), ".git")), true, `the recovered clone completed at ${call.words.at(-1)}`);
+  assert.ok(named(done, "install").some((call) => call.words.at(-1) === "/usr/local/bin/storytree-agent"), "later launcher setup completes after recovery");
+  noSecrets(done);
+});
+
 test("40.2 · --undo is dry-run-first, applies only its printed bounded removal plan and can be repeated", { skip }, async (t) => {
   const box = await sandbox(t);
   succeeded(await box.run(["--apply"]), "setup before undo");
@@ -429,6 +498,7 @@ test("40.3 · runtime installation copies each sibling lib, include and share di
   succeeded(done, "optional sibling runtime layout");
   for (const folder of ["lib", "include", "share"]) {
     assert.ok(named(done, "cp").some((call) => call.words.includes(`${join(box.root, folder)}/.`) && call.words.includes(`/opt/storytree-agents/${folder}`)), `${folder} is copied into the fixed runtime: ${listed(done.calls)}`);
+    assert.equal(await readFile(join(box.root, "fixed-runtime", folder, "synthetic-runtime-file"), "utf8"), folder, `the actual ${folder} file arrives in the fixed runtime`);
   }
 });
 
@@ -611,6 +681,14 @@ test("40.4 · an unexpected loginctl show-user error fails closed before any mut
   }
 });
 
+test("40.4 · a successful Linger=no response enables that pool user's linger without restarting its user manager", { skip }, async (t) => {
+  const box = await sandbox(t, { poolExists: true, lingerNo: true });
+  const done = await box.run(["--apply"]);
+  succeeded(done, "an existing pool user with a successful Linger=no response");
+  assert.ok(named(done, "loginctl").some((call) => call.words.includes("enable-linger") && call.words.includes(POOL_USER)), `Linger=no leads to enable-linger: ${listed(done.calls)}`);
+  assert.equal(named(done, "systemctl").some((call) => call.words.includes("restart") && call.words.some((word) => /^user@\d+\.service$/.test(word))), false, "a user manager is not restarted when linger was not already enabled");
+});
+
 test("40.4 · rootless Docker setup and info run as the pool user with that user's runtime, Docker socket and session bus", { skip }, async (t) => {
   const box = await sandbox(t);
   const done = await box.run(["--apply"]);
@@ -674,7 +752,7 @@ test("40.5 · setup gives the selected owner the receipt destination, exports be
   assert.equal(receiptDirectory.words[receiptDirectory.words.indexOf("-o") + 1], OWNER, "the selected owner owns the receipt destination");
   assert.equal(receiptDirectory.words[receiptDirectory.words.indexOf("-g") + 1], OWNER, "the selected owner's group owns the receipt destination");
   assert.ok(receiptDirectory.words.includes("0755"), `the receipt destination keeps its bounded mode: ${receiptDirectory.words.join(" ")}`);
-  const exportAt = done.calls.findIndex((call) => call.words.some((word) => word.includes("library-backup-status.mjs")));
+  const exportAt = done.calls.findIndex((call) => call.runAs === OWNER && call.words[0] === join(box.nodeDir, "node") && call.words[1] === EXPORTER && call.words[2] === box.backupSource && call.words[3] === box.exportDest);
   const closeAt = done.calls.findIndex((call) => basename(call.words[0]) === "chmod" && call.words.includes(box.ownerHome) && call.words.includes("700"));
   assert.ok(exportAt >= 0, `the fixed exporter runs: ${listed(done.calls)}`);
   assert.ok(closeAt > exportAt, `the export is proved before the owner's home closes: ${listed(done.calls)}`);
@@ -682,6 +760,38 @@ test("40.5 · setup gives the selected owner the receipt destination, exports be
   const receiptsConfiguration = await readFile(join(box.poolHome, ".config", "systemd", "user", "factory-health.service.d", "library-backup-receipts.conf"), "utf8");
   assert.equal(receiptsConfiguration, `[Service]\nEnvironment=STORYTREE_LIBRARY_BACKUPS=${box.exportDest}\n`, "factory-health receives the exact exported receipt destination");
   assert.ok(configuration.includes("factory-health"), `the setting belongs to factory-health: ${configuration}`);
+});
+
+test("40.1 · default paths select the owner's backups and pool configuration and print the fixed receipt and systemd destinations, while apply uses the fixed helper destination", { skip }, async (t) => {
+  const dryBox = await sandbox(t);
+  const dry = await dryBox.dry([], { defaultReceipts: true, defaultSystemd: true });
+  succeeded(dry, "dry run with fixed default receipt and systemd destinations");
+  assert.equal(dry.unchanged, true, "the default-path dry run preserves fixture files");
+  const defaultReceipts = "/var/lib/storytree-library-backup-receipts";
+  const defaultSystemd = "/etc/systemd/system";
+  const plan = printedPlan(dry.stdout);
+  assert.ok(plan.some((words) => words[0] === "install" && words.includes("-d") && words.at(-1) === defaultReceipts), `the fixed default receipt destination is printed: ${dry.stdout}`);
+  assert.ok(plan.some((words) => words[0] === join(dryBox.nodeDir, "node") && words.includes(join(defaultSystemd, "storytree-library-backup-status.service")) && words.at(-1) === defaultReceipts), `the backup service receives both fixed defaults: ${dry.stdout}`);
+  assert.ok(plan.some((words) => words[0] === "install" && words.at(-1) === join(defaultSystemd, "storytree-library-backup-status.timer")), `the timer uses the default systemd directory: ${dry.stdout}`);
+  noSecrets(dry);
+
+  const box = await sandbox(t);
+  const ownerPool = JSON.stringify({ lanes: "synthetic-owner-lanes-40", selected: "owner-default" });
+  await writeFile(join(box.ownerHome, ".storytree", "agent-pool.json"), ownerPool);
+  const defaultBackups = join(box.ownerHome, "storytree-lanes", "library-backups");
+  const id = "20270101T010203004Z-deadbeef";
+  const receipt = join(defaultBackups, id);
+  const manifest = JSON.stringify({ databases: [{ name: "storytree-activity" }] });
+  await mkdir(receipt, { recursive: true });
+  await writeFile(join(receipt, "manifest.json"), manifest);
+  await writeFile(join(receipt, "uploaded.json"), JSON.stringify({ at: "2027-01-01T01:02:03.004Z" }));
+  const done = await box.run(["--apply"], { defaultBackupSource: true, defaultHelperCopy: true });
+  succeeded(done, "apply with owner backup and pool defaults and the fixed helper destination");
+  assert.equal(await readFile(join(box.poolHome, ".storytree", "agent-pool.json"), "utf8"), ownerPool, "the owner's agent-pool.json wins over the plugin fallback");
+  assert.equal(await readFile(join(box.exportDest, id, "manifest.json"), "utf8"), manifest, "the owner's default backup folder supplies the exported receipt");
+  assert.equal(await readFile(join(box.defaultHelperCopy, "install.json"), "utf8"), "synthetic fixed helper copy", "the helper's fixed default destination receives the actual copy");
+  assert.equal(named(done, "helper-installer")[0]?.environment.STORYTREE_POOL_USER_HELPER_COPY, undefined, "no helper-copy override replaces the fixed default");
+  noSecrets(done);
 });
 
 test("40.6 · setup installs the owner launcher root-owned and not agent-writable at /usr/local/bin/storytree-agent", { skip }, async (t) => {

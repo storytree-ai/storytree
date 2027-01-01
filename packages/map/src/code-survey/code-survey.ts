@@ -102,25 +102,36 @@ type Token = { readonly type: { readonly label: string } | string; readonly star
 
 const CLOSERS = ["}", ")", "]"];
 const JSX_CLOSERS = ["</x>", "/>"];
-const FILLERS = ["0", "}`", " x", "{}", ":0", "=>0", " from ''", "catch{}", "while(0)", ";;", ">", " class{}"];
+const FILLERS = ["0", "}`", " class{}", " x", "{}", ":0", "=>0", " from ''", "catch{}", "while(0)", ";;", ">", "=0", "(){}", "()=>0", "?0:0"];
 const MOST_FILLERS_IN_A_ROW = 3;
 const OPENING_LABELS = new Set(["{", "(", "[", "${"]);
 const CLOSING_LABELS = new Set(CLOSERS);
-const HANGING_LABELS = new Set([",", "=", "_=", "+/-", "&&", "||", "??", "|", "&", "=>", ".", "?."]);
+const HANGING_LABELS = new Set([",", "=", "_=", "+/-", "&&", "||", "??", "|", "&", "=>", ".", "?.", ":", "*", "**", "/", "%", "^", "==/!=/===/!=="]);
 
 function syntaxOf(file: SourceFile, tokens = false): Syntax | undefined {
   let text = file.text;
   let read = attempt(file.path, text, tokens);
   if ("syntax" in read) return read.syntax;
   let end = cutBefore(text, read.failedAt);
+  let cutsToStep = 0;
+  let stepsAfterNoGain = 1;
   while (end >= 0) {
     text = text.slice(0, end);
     read = attempt(file.path, text, tokens);
     if ("syntax" in read) return read.syntax;
     end = cutBefore(text, read.failedAt);
     if (end < 0) break;
+    if (cutsToStep > 0) {
+      cutsToStep--;
+      continue;
+    }
     const completed = completionOf(file.path, text.slice(0, end));
-    if (completed !== undefined) end = closedCut(text, end, completed);
+    const closed = completed === undefined ? end : closedCut(text, end, completed);
+    if (closed === end) {
+      cutsToStep = stepsAfterNoGain;
+      stepsAfterNoGain *= 2;
+    } else stepsAfterNoGain = 1;
+    end = closed;
   }
   return undefined;
 }
@@ -138,6 +149,14 @@ function attempt(path: string, text: string, tokens: boolean): Attempt {
   }
 }
 
+function attemptEnding(path: string, text: string): Attempt {
+  try {
+    return attempt(path, text, true);
+  } catch {
+    return { failedAt: -1 };
+  }
+}
+
 function cutBefore(text: string, at: number): number {
   return Math.max(text.lastIndexOf("\n", at - 1), text.lastIndexOf(";", at - 1));
 }
@@ -150,7 +169,7 @@ function completionOf(path: string, broken: string): Syntax | undefined {
     let further: string | undefined;
     for (const ending of [...closers, ...FILLERS]) {
       const longer = text + ending;
-      const read = attempt(path, longer, true);
+      const read = attemptEnding(path, longer);
       if ("syntax" in read) return read.syntax;
       if (read.failedAt >= longer.length) {
         further = longer;

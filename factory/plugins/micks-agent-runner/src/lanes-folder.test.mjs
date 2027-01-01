@@ -50,9 +50,11 @@ async function storytreeReads(home, extra) {
   }
 }
 
-test("27.7 · `node src/lanes-folder.mjs` prints the lanes folder the pool configuration names, ~/storytree-lanes on a machine with none, and the runner's poolConfig and storytree's poolLanes give that same folder", async (t) => {
+test("27.7 · `node src/lanes-folder.mjs` prints the lanes folder the pool configuration names, ~/.storytree/agent-pool for a configuration naming no `lanes` and ~/storytree-lanes on a machine with no configuration, and the runner's poolConfig and storytree's poolLanes give that same folder", async (t) => {
   const cases = [
     { name: "no pool configuration", want: (home) => path.join(home, "storytree-lanes") },
+    { name: "~/.storytree/agent-pool.json names no `lanes`", machine: { sessions: 2 }, want: (home) => path.join(home, ".storytree", "agent-pool") },
+    { name: "AGENT_POOL_CONFIG names a file naming no `lanes`", machine: { lanes: "~/pool-elsewhere" }, named: { sessions: 2 }, want: (home) => path.join(home, ".storytree", "agent-pool") },
     { name: "~/.storytree/agent-pool.json names `lanes`", machine: { lanes: "~/pool-elsewhere" }, want: (home) => path.join(home, "pool-elsewhere") },
     { name: "AGENT_POOL_CONFIG names a file", machine: { lanes: "~/pool-elsewhere" }, named: { lanes: "~/pool-named" }, want: (home) => path.join(home, "pool-named") },
     { name: "LANES_DIR is set", machine: { lanes: "~/pool-elsewhere" }, lanesDir: "pool-forced", want: (home) => path.join(home, "pool-forced") },

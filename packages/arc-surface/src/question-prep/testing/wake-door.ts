@@ -71,7 +71,7 @@ export function realLeaseGuard(db: pg.Pool, machine: string, beforeRelease?: (ti
 export async function withPoolRecord(projects: readonly { name: string; checkout?: string }[], body: () => Promise<void>, policy: Readonly<Record<string, unknown>> = {}): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "pool-record-"));
   const file = path.join(dir, "agent-pool.json");
-  await writeFile(file, JSON.stringify({ machine: "test", projects, ...policy }));
+  await writeFile(file, JSON.stringify({ machine: "test", lanes: "~/storytree-lanes", projects, ...policy }));
   const saved = process.env.AGENT_POOL_CONFIG;
   process.env.AGENT_POOL_CONFIG = file;
   try {

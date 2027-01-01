@@ -115,7 +115,7 @@ test("9.2 · `experiment bench sweep --apply` deletes what is due and its answer
   });
 });
 
-test("9.4 · `experiment bench sweep` looks for benches in the lanes folder the pool configuration names (`lanes`), ~/storytree-lanes when it names none, beside ~/storytree-experiments", async () => {
+test("9.4 · `experiment bench sweep` looks for benches in the lanes folder the pool configuration names (`lanes`), ~/.storytree/agent-pool when it names none, ~/storytree-lanes with no configuration file, beside ~/storytree-experiments", async () => {
   const [family] = EXPERIMENT_FAMILIES;
   const sweepVerb = family!.families!.find((one) => one.name === "bench")!.verbs[0]!;
   const names = ["HOME", "USERPROFILE", "AGENT_POOL_CONFIG", "LANES_DIR"] as const;
@@ -124,8 +124,8 @@ test("9.4 · `experiment bench sweep` looks for benches in the lanes folder the 
     await withLibrary(async (library) => {
       const arc = await workRecords(library).createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
       const due = await workRecords(library).addIncrement({ arc: arc.id, title: "Due study", objective: "Run it", body: "Run it.", outcome: { disposition: "landed", pr: "#1", date: daysAgo(31) } });
-      const [configured, usual, experiments] = ["pool-elsewhere", "storytree-lanes", "storytree-experiments"].map((under) => path.join(home, under, "bench"));
-      for (const folder of [configured!, usual!, experiments!]) {
+      const [configured, unnamed, usual, experiments] = ["pool-elsewhere", path.join(".storytree", "agent-pool"), "storytree-lanes", "storytree-experiments"].map((under) => path.join(home, under, "bench"));
+      for (const folder of [configured!, unnamed!, usual!, experiments!]) {
         await mkdir(folder, { recursive: true });
         await writeFile(path.join(folder, "BENCH.json"), JSON.stringify({ study: due.id, bench: ["clone.bin"] }));
         await writeFile(path.join(folder, "clone.bin"), Buffer.alloc(4));
@@ -137,12 +137,12 @@ test("9.4 · `experiment bench sweep` looks for benches in the lanes folder the 
       process.env.HOME = home;
       process.env.USERPROFILE = home;
       try {
-        await mkdir(path.join(home, ".storytree"));
+        assert.equal(await answered(), ["Dry run, nothing deleted: add --apply to delete.", listed(usual!), listed(experiments!)].join("\n"));
         const config = path.join(home, ".storytree", "agent-pool.json");
         await writeFile(config, JSON.stringify({ lanes: "~/pool-elsewhere" }));
         assert.equal(await answered(), ["Dry run, nothing deleted: add --apply to delete.", listed(configured!), listed(experiments!)].join("\n"));
         await writeFile(config, JSON.stringify({ machine: "box" }));
-        assert.equal(await answered(), ["Dry run, nothing deleted: add --apply to delete.", listed(usual!), listed(experiments!)].join("\n"));
+        assert.equal(await answered(), ["Dry run, nothing deleted: add --apply to delete.", listed(unnamed!), listed(experiments!)].join("\n"));
       } finally {
         for (const [name, value] of before) {
           if (value === undefined) delete process.env[name];

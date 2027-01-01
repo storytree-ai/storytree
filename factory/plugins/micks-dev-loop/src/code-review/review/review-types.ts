@@ -157,7 +157,7 @@ export interface ReviewReturn {
   readonly review: number;
   readonly checks: readonly {
     readonly check: string; readonly tripped?: boolean; readonly unverified?: string; readonly drives?: readonly string[];
-    readonly hits?: readonly { readonly file?: string; readonly line?: number; readonly found: string; readonly part?: string; readonly to?: string }[];
+    readonly hits?: readonly { readonly file?: string; readonly line?: number; readonly found: string; readonly part?: string; readonly to?: string; readonly fails?: string }[];
     readonly named?: readonly { readonly file: string; readonly line: number; readonly found: string }[];
   }[];
   readonly contracts: readonly { readonly contract: string; readonly met?: boolean; readonly why?: string; readonly touched?: boolean; readonly test?: string; readonly at?: { readonly file: string; readonly line: number } }[];

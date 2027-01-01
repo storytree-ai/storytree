@@ -17,7 +17,7 @@ import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-driv
 import { keptWords, wordsLive } from "./review-words.js";
 import { droveText } from "./review-text.js";
 import { carriedStore, changeFolder, factoryHalf, worktreeChange } from "./review-git.js";
-import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
+import { coverage, handedHit, hitPackage, hitWords, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
 import type { Base, Brief, Doors, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, ReadCheckout, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
 
 export type { Grant, Mark, Moved, OwnerGrant, PanelBrief, PanelMember, PanelVerdict, Rounds, Unmet } from "./loop.js";
@@ -143,7 +143,7 @@ class PgReviews implements Reviews {
         ran: (planned
           ? run.map(({ check, hits }) => ({ check, hits: (hits ?? []).map(({ part, found }) => ({ package: PLAN_PACKAGE, file: part!, line: 1, found })) }))
           : [
-          ...run.map(({ check, hits }) => ({ check, hits: (hits ?? []).map(({ file, line, found, part, to }) => ({ package: hitPackage(brief, file!), file: file!, line: line!, found, ...(part === undefined ? {} : { part }), ...(check === OUT_OF_KIND ? { to: to as Agent } : {}) })) })),
+          ...run.map(({ check, hits }) => ({ check, hits: (hits ?? []).map(({ file, line, part, to, ...said }) => ({ package: hitPackage(brief, file!), file: file!, line: line!, found: hitWords(said), ...(part === undefined ? {} : { part }), ...(check === OUT_OF_KIND ? { to: to as Agent } : {}) })) })),
           ...coverage(brief, review),
           ...redRuns(brief),
           ...graduatedRan(graduated, brief.packages, packageOf, theirs),

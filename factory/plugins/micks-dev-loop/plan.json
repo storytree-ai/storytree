@@ -2020,6 +2020,14 @@
             "by": "test-criterion",
             "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
           }
+        },
+        {
+          "title": "15.107 · A code or test slice's brief also asks one check for a defect no other check names, a failure the reviewer can state and never a preference; `quality take` refuses a return leaving it unanswered, or a hit of it that does not say in `fails` the input or state that makes the code fail, recording nothing, and records such a hit, its words ending with that input or state, as one that stands until it is answered and that `quality ledger` counts on a line of its own; a plan's and a whole change's brief ask no such check",
+          "description": "storytree increment_4b6710ef74df (arc_72704c6c7703, friction_b52064290b20): in two drill reviews the reviewer saw a spread that throws once its list is large enough, no check named it, and it reached the session only as prose beside a review with no hits.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which checks each slice's brief asks, the take's refusals, the hit standing until it is answered and the ledger's own count of it."
+          }
         }
       ]
     },

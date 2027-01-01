@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+
+import { waitUntil } from "@storytree/test-waits";
 
 import { runLane, SIGNALED } from "./runner.mjs";
 import { within } from "./testing/leaving-box.mjs";
@@ -147,4 +150,27 @@ test("3.70 · with no sleep of its caller's, a lane holding for a lost connectio
   assert.equal((await calls()).length, 1);
   assert.deepEqual(recorded, []);
   assert.deepEqual(told.filter((args) => args[0] === "arc"), []);
+});
+
+const posix = { skip: process.platform === "win32" && "platform:posix: Windows has no named pipe file to hold the runner's open with" };
+
+test("3.70 · a stop that arrives while the runner is still opening the engine's files, its last wait before the spawn, starts no engine", posix, async (t) => {
+  const { options, failed, residue, runs, ran } = await building(t);
+  options.commands.claude = command(counted(runs));
+  const controller = leaving(options);
+  execFileSync("mkfifo", [options.err]);
+  let reader, running;
+  try {
+    running = runLane(options);
+    await waitUntil(() => existsSync(options.log), 5_000, "the runner to open the engine's log");
+  } finally {
+    controller.abort();
+    reader = openSync(options.err, constants.O_RDONLY | constants.O_NONBLOCK);
+  }
+  const code = await running;
+  closeSync(reader);
+  assert.equal(await ran(), 0, "the engine started");
+  assert.equal(code, SIGNALED);
+  assert.deepEqual(failed, []);
+  assert.deepEqual(residue(), []);
 });

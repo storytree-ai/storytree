@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+
+import { waitUntil } from "@storytree/test-waits";
 
 import { runLane, SIGNALED } from "./runner.mjs";
 import { within } from "./fixtures/leaving-box.mjs";
@@ -204,4 +207,93 @@ test("3.70 · with no sleep of its caller's, a lane holding for a lost connectio
   assert.equal(await ran(), 1);
   assert.deepEqual(failed, []);
   assert.deepEqual(residue(), []);
+});
+
+const posix = { skip: process.platform === "win32" && "platform:posix: Windows has no named pipe file to hold the runner's open with" };
+
+test("3.70 · a stop that arrives while the runner is still opening the engine's files, its last wait before the spawn, starts no engine", posix, async (t) => {
+  const { options, failed, residue, runs, ran } = await building(t);
+  options.commands.claude = command(counted(runs));
+  const controller = leaving(options);
+  execFileSync("mkfifo", [options.err]);
+  let reader, running;
+  try {
+    running = runLane(options);
+    await waitUntil(() => existsSync(options.log), 5_000, "the runner to open the engine's log");
+  } finally {
+    controller.abort();
+    reader = openSync(options.err, constants.O_RDONLY | constants.O_NONBLOCK);
+  }
+  const code = await running;
+  closeSync(reader);
+  assert.equal(await ran(), 0, "the engine started");
+  assert.equal(code, SIGNALED);
+  assert.deepEqual(failed, []);
+  assert.deepEqual(residue(), []);
+});
+
+function claiming(session, controller) {
+  const { options } = session;
+  const claims = { holder: undefined, first: undefined };
+  options.lane = { name: "Build the thing", increment: "increment_abc" };
+  options.install = async () => ({});
+  options.storytree = async (args, as) => {
+    session.told.push(args);
+    if (args[0] === "workspace" && args[1] === "increment_abc") {
+      claims.holder = claims.first = as?.as;
+      return "Made workspace /checkout/.claude/worktrees/abc\nBranch: claude/increment-abc-1, from freshly fetched origin/main.\n";
+    }
+    if (args[0] === "workspace" && args[1] === "claim") {
+      claims.holder = as?.as;
+      if (as?.harness === "claude-code" && as.as !== claims.first) controller.abort();
+    }
+    if (args[0] === "workspace" && args[1] === "release" && claims.holder === as?.as) claims.holder = undefined;
+    if (args[0] === "noticeboard") return claims.holder ? `  - increment increment_abc  storytree ${claims.holder} (live), since then: Build the thing\n` : "";
+    return args[0] === "library" ? "The breakdown." : "";
+  };
+  return claims;
+}
+
+async function stoppedInTheClaimMove(session) {
+  const { options } = session;
+  const controller = leaving(options);
+  const claims = claiming(session, controller);
+  const tracked = tracking(options);
+  const code = await runLane(options);
+  const sessions = tracked.filter((facts) => facts.session).map((facts) => facts.session);
+  assert.ok(controller.signal.aborted, "the claims were moved to a new Claude session");
+  return { code, claims, sessions };
+}
+
+function movedToTheTrackedSession({ claims, sessions }) {
+  assert.ok(claims.holder && claims.holder !== claims.first && claims.holder !== "thread-codex", `claims held by ${claims.holder}`);
+  assert.equal(sessions.at(-1), claims.holder);
+}
+
+for (const [handover, engine, engines, limit] of [
+  ["Codex hands over to Claude", "codex", {}, "console.log(JSON.stringify({type:'thread.started',thread_id:'thread-codex'}));console.log(JSON.stringify({type:'turn.failed',error:{message:'usage limit'}}));process.exitCode=1;"],
+  ["Claude hands over to Kimi", "claude", { fallback: ["claude", "kimi"] }, "console.log(JSON.stringify({type:'result',is_error:true,result:'Claude AI usage limit reached'}));process.exitCode=1;"],
+]) {
+  test(`3.70 · a stop that arrives while the claims are being moved as ${handover} starts no further engine: SIGNALED, with the claims on the session tracked`, async (t) => {
+    const session = await building(t, { engine, engines });
+    const { options, runs, ran, failed } = session;
+    options.env.FAST_FAIL_S = "0";
+    for (const name of ["codex", "claude", "kimi"]) options.commands[name] = command(counted(runs));
+    options.commands[engine] = command(counted(runs) + limit);
+    const stopped = await stoppedInTheClaimMove(session);
+    assert.equal(await ran(), 1, "another engine started");
+    assert.equal(stopped.code, SIGNALED);
+    movedToTheTrackedSession(stopped);
+    assert.deepEqual(failed, []);
+  });
+}
+
+test("3.70 · a stop that arrives while the claims are being moved to a fresh lane starts no further engine: SIGNALED, with the claims on the session tracked", async (t) => {
+  const session = await cutOff(t);
+  const { ran, failed } = session;
+  const stopped = await stoppedInTheClaimMove(session);
+  assert.equal(await ran(), 2, "the fresh lane's engine started");
+  assert.equal(stopped.code, SIGNALED);
+  movedToTheTrackedSession(stopped);
+  assert.deepEqual(failed, []);
 });

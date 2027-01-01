@@ -379,11 +379,21 @@ test("3.70 · a dispatcher told to leave while the process listing fails takes i
 test("3.71 · argsOf asked strictly rejects when the process listing failed; otherwise it answers a pid's command line, or nothing for one not listed or gone", async () => {
   const failed = async () => { throw new Error("powershell.exe failed"); };
   const listed = async () => "123 1 claude -p Your increment\n4567 1 node server.js";
-  await assert.rejects(Promise.resolve(launch.argsOf(123, { strict: true, windows: true, processes: failed })), /powershell\.exe failed/);
-  assert.equal(await launch.argsOf(123, { windows: true, processes: failed }), "");
-  assert.equal(await launch.argsOf(123, { strict: true, windows: true, processes: listed }), "claude -p Your increment");
-  assert.equal(await launch.argsOf(999, { strict: true, windows: true, processes: listed }), "");
-  assert.equal(await launch.argsOf(999_999_999, { strict: true, windows: false }), "");
+  await assert.rejects(Promise.resolve(launch.argsOf(123, { strict: true, platform: "win32", processes: failed })), /powershell\.exe failed/);
+  assert.equal(await launch.argsOf(123, { platform: "win32", processes: failed }), "");
+  assert.equal(await launch.argsOf(123, { strict: true, platform: "win32", processes: listed }), "claude -p Your increment");
+  assert.equal(await launch.argsOf(999, { strict: true, platform: "win32", processes: listed }), "");
+  assert.equal(await launch.argsOf(999_999_999, { strict: true, platform: "linux" }), "");
+});
+
+test("3.71 · on macOS, which has no /proc, argsOf reads ps's padded listing: a live pid's command line, nothing for one not listed, and strictly a rejection when the listing failed", async () => {
+  const failed = async () => { throw new Error("ps failed"); };
+  const listed = async () => "    1     0 /sbin/launchd\n  123     1 claude -p Your increment\n45678   123 node server.js\n";
+  assert.equal(await launch.argsOf(123, { strict: true, platform: "darwin", processes: listed }), "claude -p Your increment");
+  assert.equal(await launch.argsOf(45678, { strict: true, platform: "darwin", processes: listed }), "node server.js");
+  assert.equal(await launch.argsOf(12, { strict: true, platform: "darwin", processes: listed }), "");
+  await assert.rejects(Promise.resolve(launch.argsOf(123, { strict: true, platform: "darwin", processes: failed })), /ps failed/);
+  assert.equal(await launch.argsOf(123, { platform: "darwin", processes: failed }), "");
 });
 
 test("3.71 · only the lane checks ask strictly: `stop` and a starting dispatcher still read a failed listing as no dispatcher", async (t) => {
@@ -426,4 +436,21 @@ test("3.70 · with no leaving, a slot that cannot be reserved stops the dispatch
   const stand = await dispatching(t, { survey: async () => poolWork(["increment_noslot"]) });
   await writeFile(join(stand.b.lanesDir, "engine-slots"), "not a folder");
   await assert.rejects(within(stand.start(), 3_000, "the dispatcher went on as if nothing had failed"), { message: /engine-slots/ });
+});
+
+test("3.70 · a stop during a free pool's survey that finds only an arc to plan saves no arc as planned and says no planning line", async (t) => {
+  const arcs = [{ id: "arc_plan", state: "active", title: "Plan me", created: "2026-10-01T00:00:00Z", openQuestions: 0 }];
+  const freePool = async (during) => {
+    let planning = false;
+    const stand = await dispatching(t, {
+      survey: async () => { if (during) stand.leave(); return { ...poolWork([]), arcs }; },
+      runLane: async () => { planning = true; stand.leave(); return 0; },
+    });
+    assert.equal(await within(stand.start(), 3_000, "the dispatcher did not leave"), 0);
+    const saved = await readFile(join(stand.b.lanesDir, "pool-planned.json"), "utf8").catch(() => "");
+    return { planning, saved, said: stand.b.lines.filter((line) => line.includes("planning arc_plan")) };
+  };
+  const going = await freePool(false);
+  assert.ok(going.planning && going.saved.includes("arc_plan") && going.said.length === 1, "with no stop, that survey plans the arc");
+  assert.deepEqual(await freePool(true), { planning: false, saved: "", said: [] });
 });

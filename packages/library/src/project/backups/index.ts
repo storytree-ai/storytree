@@ -93,7 +93,7 @@ export function repairBackupPermissions(dir: string): void {
 type WindowsPermission = { file: string; kind: "directory" | "file" | "create" };
 
 function windowsPermissions(entries: WindowsPermission[]): void {
-  const script = `
+  const script = `Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 $entries = ConvertFrom-Json ([Console]::In.ReadToEnd())

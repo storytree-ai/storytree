@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 
 import { removeTemp, scaled } from "@storytree/test-waits";
+import { chromium } from "playwright-core";
 
 import { browserTests } from "./index.js";
 import { parseXml, testcases } from "../testing/junit-read.js";
@@ -210,12 +211,18 @@ test("says where", () => writeFileSync("output.log", test.info().project.outputD
   assert.deepEqual(testcases(parseXml(readFileSync(path.join(run.root, "run.xml"), "utf8"))).map(({ name, status }) => [name, status]), [["says where", "passed"]]);
 });
 
-test("5.5 · the command runs installed Chrome when the environment names no browser", async () => {
+test("5.5 · the command runs installed Chrome when the environment names no browser", async t => {
   const asked = "channel.log";
+  const ranBrands = "brands.log";
+  const address = "https://fixture.invalid/";
+  const served = { contentType: "text/html", body: "<p>here</p>" };
+  const readBrands = "navigator.userAgentData.brands.map(each => each.brand)";
   const run = onePageRun("runner-chrome-", `
 import { writeFileSync } from "node:fs";
 test("opens a page", async ({ page, channel }) => {
-  await page.setContent("<p>here</p>");
+  await page.route(${JSON.stringify(address)}, route => route.fulfill(${JSON.stringify(served)}));
+  await page.goto(${JSON.stringify(address)});
+  writeFileSync(${JSON.stringify(ranBrands)}, JSON.stringify(await page.evaluate(${JSON.stringify(readBrands)})));
   writeFileSync(${JSON.stringify(asked)}, String(channel));
 });`);
   const noBundled = path.join(run.root, "no-bundled-browsers");
@@ -223,6 +230,12 @@ test("opens a page", async ({ page, channel }) => {
   const ran = await runnerCommand(run, { PLAYWRIGHT_BROWSERS_PATH: noBundled });
   assert.equal(ran.status, 0, ran.output);
   assert.equal(readFileSync(path.join(run.root, asked), "utf8"), "chrome", ran.output);
+  const installed = await chromium.launch({ channel: "chrome", args: ["--no-sandbox"] });
+  t.after(() => installed.close());
+  const page = await installed.newPage();
+  await page.route(address, route => route.fulfill(served));
+  await page.goto(address);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(run.root, ranBrands), "utf8")), await page.evaluate(readBrands), ran.output);
 });
 
 test("5.5 · the command leaves a channel the environment names in place of installed Chrome", async () => {

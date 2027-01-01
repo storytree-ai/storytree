@@ -125,7 +125,7 @@ test("3.40 the panel closed while its slide still glides sends the sheet home, n
   assert.equal(f.pose().sideOffset, 0, "home, where it opened");
 });
 
-test("3.41 the page's locator gives each drawn island's capability count and client point, each note's point, turns to face one at once, and says when the glide is over", () => {
+test("3.41 the page's locator gives each drawn island's capability count and client point, each note's point, turns to face one at once, and says when the glide is over and the faced pose is drawn", () => {
   const f = fixture();
   const note = new Group(); note.name = "knowledge-point:note_1"; note.position.set(0, 5, 0); f.globe.add(note);
   const island = (story: string, capabilities: (string | undefined)[]) => ({ story, title: story, place: { row: 0, slot: 0, slots: 1 }, capabilities: capabilities.filter((id) => id !== undefined).length, key: story,
@@ -148,13 +148,17 @@ test("3.41 the page's locator gives each drawn island's capability count and cli
   assert.equal(locator.still(), true);
   f.globe.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
   assert.equal(locator.face({ kind: "story", story: "shop" }), true);
-  assert.equal(locator.still(), true, "facing turns at once, with no glide");
+  assert.equal(locator.still(), false, "no frame has drawn the faced pose yet");
+  f.guide.frame(16);
+  assert.equal(locator.still(), true, "a frame has drawn it");
   const faced = locator.islands()[0]!;
   assert.ok(faced.visible && Math.abs(faced.x - 500) < 1e-6 && Math.abs(faced.y - 350) < 1e-6, "the island faces the viewer, mid-canvas");
   assert.equal(locator.face({ kind: "story", story: "missing" }), false);
   const off = new Group(); off.position.set(8, 6, 0); f.globe.add(off); f.world.updateMatrixWorld(true);
   assert.equal(locator.face({ kind: "point", at: off.getWorldPosition(new Vector3()).toArray() }), true);
-  assert.equal(locator.still(), true, "facing a point turns at once too");
+  assert.equal(locator.still(), false, "no frame has drawn the faced point yet");
+  f.guide.frame(16);
+  assert.equal(locator.still(), true, "a frame has drawn it");
   const point = f.guide.position({ kind: "point", at: off.getWorldPosition(new Vector3()).toArray() })!;
   assert.ok(point.visible && Math.abs(point.x - 400) < 1e-6 && Math.abs(point.y - 300) < 1e-6, "the point faces the viewer, mid-canvas");
   const moved = locator.islands()[0]!;
@@ -221,7 +225,7 @@ test("3.45 the locator reads still only once the globe has placed itself beside 
   assert.equal(locator.still(), true);
 });
 
-test("3.44 a pose written but not yet drawn still counts: the guide reads moving until the host draws it, and a stop starts from it", () => {
+test("3.44 a pose written but not yet drawn still counts: the guide reads moving until the host draws it and, after a move with no glide, until a frame has, and a stop starts from it", () => {
   const world = new Group(), globe = new Group(), story = new Group();
   globe.name = "globe"; story.name = "planet:shop"; story.position.set(0, 0, 10); globe.add(story); world.add(globe);
   const camera = new OrthographicCamera(-400, 400, 300, -300, 0.1, 1000);
@@ -232,10 +236,20 @@ test("3.44 a pose written but not yet drawn still counts: the guide reads moving
   guide.slide({ framing: 1, sideOffset: -200 }, 600);
   guide.frame(600);
   assert.equal(guide.moving(), true, "the slide's last pose is not drawn yet");
-  guide.stop({ target: { kind: "core" }, duration: 0 });
+  assert.equal(guide.stop({ target: { kind: "story", story: "shop" }, duration: 0 }), true, "the stop was taken");
+  guide.frame(16);
+  assert.equal(guide.moving(), true, "a frame before the host draws the written offset");
   render();
   assert.equal(drawn.sideOffset, -200, "the stop keeps the slide's end, not the stale drawn offset");
+  assert.equal(guide.moving(), true, "the host has the offset, but no frame has drawn it");
+  guide.frame(16);
   assert.equal(guide.moving(), false);
+  for (const [name, move] of Object.entries({ slide: () => guide.slide(drawn, 0), home: () => guide.home(drawn, 0) })) {
+    move(); render();
+    assert.equal(guide.moving(), true, `a ${name} with no glide, not yet drawn by a frame`);
+    guide.frame(16);
+    assert.equal(guide.moving(), false, `a frame has drawn the ${name}`);
+  }
 });
 
 test("3.51 each drawn island's screen box follows actual transforms and zoom; islands on the far side or hidden are left out", () => {

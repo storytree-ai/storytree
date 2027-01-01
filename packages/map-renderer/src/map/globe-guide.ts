@@ -16,6 +16,7 @@ export type Guide = GlobeControls & { frame(milliseconds: number): boolean; home
 type Motion = { from: GlobePose; to: GlobePose; elapsed: number; duration: number; slide?: boolean };
 export function createGlobeGuide(host: GlobeHost): Guide {
   let motion: Motion | undefined;
+  let awaitingFrame = false;
   const { current, write, forget, undrawn } = drawnPose(host);
   let whole: CameraStop | undefined;
   const toWhole = (stop: CameraStop): boolean => {
@@ -23,6 +24,7 @@ export function createGlobeGuide(host: GlobeHost): Guide {
     return go(from, { turn: { yaw: nearestYaw(from.turn.yaw, opening.turn.yaw), pitch: opening.turn.pitch }, framing: opening.framing, sideOffset: stop.sideOffset ?? from.sideOffset }, stop.duration ?? 600);
   };
   function frame(milliseconds: number): boolean {
+    awaitingFrame &&= undrawn();
     if (motion === undefined) return false;
     motion.elapsed += Math.max(0, milliseconds);
     const progress = Math.min(1, motion.elapsed / motion.duration);
@@ -34,7 +36,7 @@ export function createGlobeGuide(host: GlobeHost): Guide {
   function go(from: GlobePose, to: GlobePose, duration: number, slide = false): boolean {
     if (!Number.isFinite(to.framing) || to.framing <= 0 || !Number.isFinite(to.sideOffset) || !Number.isFinite(duration) || duration < 0) return false;
     motion = undefined;
-    if (duration === 0) write(to);
+    if (duration === 0) { write(to); awaitingFrame = true; }
     else motion = { from, to, duration, elapsed: 0, slide };
     host.invalidate();
     return true;
@@ -78,7 +80,7 @@ export function createGlobeGuide(host: GlobeHost): Guide {
       forget();
     },
     moving() {
-      return undrawn() || motion !== undefined;
+      return awaitingFrame || undrawn() || motion !== undefined;
     },
     notes: () => knowledgeNotes(host),
     islands: () => islandBoxes(host),

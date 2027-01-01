@@ -14,6 +14,7 @@ import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
 import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
+import { noticeboard } from "./noticeboard.mjs";
 import { ownerVerdictEnds } from "./owner-verdict.mjs";
 import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
@@ -24,6 +25,7 @@ import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDUL
 import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
+import { excusedBySuperseding, runOf, unreplaced } from "./replaced-runs.mjs";
 import { WATCH_CODE } from "./watch-code.mjs";
 
 export { workflowCount };
@@ -32,7 +34,6 @@ export { reachOf, readFailures, FOLLOWERS, scanSetup };
 
 const run = promisify(execFile);
 const RED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
-const SUPERSEDED = /^Canceling since a higher priority waiting request for .+ exists/;
 export const MARKS = [/watch\.mjs run( |$)/];
 const LOOP_MARKS = [/watch\.mjs watch( |$)/];
 
@@ -49,11 +50,8 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   if (!ownPull(pull, home)) return { state: "foreign", head };
   if (pull.state === "MERGED") return { state: "merged", head, ...(pull.title ? { title: pull.title } : {}) };
   if (pull.state === "CLOSED") return { state: "closed", head };
-  const checks = pull.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
-  const runOf = (check) => /\/actions\/runs\/(\d+)\//.exec(check.detailsUrl ?? "")?.[1];
-  const superseded = new Set(checks.filter((check) => check.annotations?.nodes?.some((one) => SUPERSEDED.test(one?.message ?? ""))).map(runOf).filter(Boolean));
-  const broke = new Set(checks.filter((check) => RED.has(check.conclusion) && check.conclusion !== "CANCELLED" && !FOLLOWERS.has(check.name)).map(runOf));
-  const excused = (check) => superseded.has(runOf(check)) && (check.conclusion === "CANCELLED" || (FOLLOWERS.has(check.name) && !broke.has(runOf(check))));
+  const checks = unreplaced(pull.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts);
+  const excused = excusedBySuperseding(checks, RED);
   const failed = checks.filter((check) => RED.has(check.conclusion ?? check.state) && !excused(check));
   const why = failed.map((check) => `${check.name ?? check.context} failed`).join("; ");
   const logs = failed.map((check) => check.detailsUrl ?? check.targetUrl).filter(Boolean);
@@ -119,8 +117,8 @@ const VIEW = ["--json", "headRefName,isCrossRepository,headRepository,headReposi
 
 const QUERY = `query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
   id title state isDraft headRefOid headRefName isCrossRepository headRepository { nameWithOwner } mergeable mergeQueueEntry { state } labels(first: 100) { nodes { name } }
-  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-    __typename ... on CheckRun { name status conclusion completedAt detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {
+    __typename ... on CheckRun { name status conclusion completedAt detailsUrl checkSuite { workflowRun { event runNumber workflow { id } } } annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
   timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 20) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason
     beforeCommit { oid parents(first: 2) { nodes { oid } } } } } }
 } } }`;
@@ -525,11 +523,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
   const running = new Map();
   for (const record of all) if (record.fixing && await alive(record.fixing.pid)) running.set(record.pr, { conflict: record.fixes.at(-1)?.conflict ?? false, review: record.fixes.at(-1)?.review ?? false });
   const fixing = () => [...running.values()].some((one) => !one.review);
-  const boards = new Map();
-  const holds = async (session, at) => {
-    if (!boards.has(at?.folder)) boards.set(at?.folder, await tell(["noticeboard"], at));
-    return boards.get(at?.folder).split("\n").some((line) => /^\s*- (?:increment|capability) /.test(line) && line.includes(` ${session} `));
-  };
+  const { holds, claimedByOther } = noticeboard(tell);
   const cutovers = new Map();
   const cutoverOf = async (project) => {
     if (!cutovers.has(project?.folder)) cutovers.set(project?.folder, Date.parse(await cutover(project).catch(() => undefined) ?? ""));
@@ -737,6 +731,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     const other = last?.holder === `pull-request-${pr}` ? undefined : last?.holder;
     if (last?.refused && (other ? await holds(other, at)
       : fixing() || now() < Date.parse(last.refusedAt ?? last.at) + backoff)) continue;
+    if (last?.refused && last.capability && await claimedByOther(last.capability, pr, at)) continue;
     if (pull.conflict && [...running.values()].some((one) => one.conflict)) continue;
     if (!(await room())) continue;
     if (stateOf) {

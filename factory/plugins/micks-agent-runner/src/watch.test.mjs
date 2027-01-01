@@ -12,6 +12,7 @@ import { fc, propertyCheck } from "@storytree/property-checks";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { appHome } from "./fixtures/github-app.mjs";
+import { askedGh } from "./fixtures/asked-gh.mjs";
 import { NO_ROOM, NO_ROOM_TEXT, ROOMY, TWO_ROOM, TWO_ROOM_TEXT } from "./fixtures/readings.mjs";
 import { GH_WRAPPER } from "./github-app.mjs";
 import { countEngines } from "./queue.mjs";
@@ -1009,6 +1010,76 @@ test("16.6 · a fix session refused by another pull request's hold waits on it, 
   b.options.storytree = async (args) => { b.calls.push(args); return args[0] === "noticeboard" ? `1 claim now:\n${watcherHolds(42)}` : ""; };
   await watchOnce(b.options);
   assert.equal(b.fixes.length, 2, "retried once pull-request-41 holds no claim");
+});
+
+const claimed = (capability, who, reason = "other") => `  - capability ${capability}  ${who} (live, on claude/y), since 2026-10-10T11:00:00Z: ${reason}`;
+const ownHold = claimed("capability_shared", "watcher pull-request-42", `handed over by ${SESSION} at its end`);
+const taken = claimed("capability_shared", "Claude Code cccc-other");
+
+async function refusedCapability(t, holder) {
+  const b = await box(t);
+  let board = "No claims now.";
+  b.options.storytree = async (args) => { b.calls.push(args); return args[0] === "noticeboard" ? board : ""; };
+  await handOff(b, 42, "increment_42");
+  b.looks[42] = red;
+  await watchOnce(b.options);
+  const said = [];
+  const code = await main(["hand", "42", "increment_42", "--session", SESSION, "--refused", "--capability", "capability_shared", ...(holder ? ["--holder", holder] : [])], {
+    env: {}, home: b.dir, platform: "linux", dir: b.dir, now: b.options.now, out: (line) => said.push(line), storytree: b.options.storytree, viewOf: b.options.viewOf,
+    pidFile: join(b.dir, "pid"), argsOf: async () => "", startWatcher: async () => 1 });
+  assert.equal(code, 0, said.join("\n"));
+  b.live.clear();
+  const lookWith = async (...claims) => { board = `${claims.length} claims now:\n${claims.join("\n")}`; await watchOnce(b.options); };
+  return { b, lookWith };
+}
+
+test("16.6 · a fix session refused a capability is not followed by another while a session that took it over holds it, and is once only its own hold has it", async (t) => {
+  const { b, lookWith } = await refusedCapability(t, "bbbb-other");
+  await lookWith(claimed("capability_other", "Claude Code bbbb-other"), ownHold);
+  assert.equal(b.fixes.length, 1, "the named holder still holds a claim, though not the refused capability");
+  for (let round = 0; round < 3; round++) { b.tick(60 * 60_000); await lookWith(taken, ownHold); }
+  assert.equal(b.fixes.length, 1, "the named holder let go, but cccc-other holds the refused capability");
+  await lookWith(ownHold);
+  assert.equal(b.fixes.length, 2, "retried once only pull-request-42's own hold has the capability");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
+test("16.6 · a fix session refused by its own pull request's hold still waits after the back-off while any other holder has the refused capability", async (t) => {
+  const { b, lookWith } = await refusedCapability(t, "pull-request-42");
+  b.tick(60 * 60_000);
+  await lookWith(ownHold, taken);
+  assert.equal(b.fixes.length, 1, "another session holds the capability");
+  await lookWith(ownHold, claimed("capability_shared", "watcher pull-request-420"));
+  assert.equal(b.fixes.length, 1, "pull request 420's hold is not this pull request's own");
+  await lookWith(ownHold, claimed("capability_shared", "Claude Code dddd-other", "after watcher pull-request-42 (live, on claude/y) lets go"));
+  assert.equal(b.fixes.length, 1, "a claim's reason naming this pull request's hold does not make it that hold");
+  await lookWith(ownHold);
+  assert.equal(b.fixes.length, 2, "its own hold on the refused capability stops nothing");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
+test("16.6 · a fix session refused a capability with no holder named waits while any session holds it, and for the back-off", async (t) => {
+  const { b, lookWith } = await refusedCapability(t);
+  b.tick(5 * 60_000);
+  await lookWith();
+  assert.equal(b.fixes.length, 1, "nobody holds the capability, but the back-off has not passed");
+  for (let round = 0; round < 3; round++) { b.tick(60 * 60_000); await lookWith(taken); }
+  assert.equal(b.fixes.length, 1, "the back-off has passed, but a session holds the refused capability");
+  await lookWith();
+  assert.equal(b.fixes.length, 2, "retried once no session holds it");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
+});
+
+test("16.6 · only a claim of the refused capability holds the retry, not another capability's claim whose reason names it or whose id begins with it", async (t) => {
+  const { b, lookWith } = await refusedCapability(t, "bbbb-other");
+  await lookWith(taken);
+  assert.equal(b.fixes.length, 1, "a claim of the refused capability itself holds it");
+  await lookWith(
+    claimed("capability_unrelated", "Claude Code cccc-other", "needed before capability_shared lands, see - capability capability_shared "),
+    claimed("capability_shared_wide", "Claude Code dddd-other"),
+  );
+  assert.equal(b.fixes.length, 2, "neither claim is of capability_shared, so one fix starts");
+  assert.match(b.fixes[1].brief, /Fix session 1 of 2/, "the refusal is not counted");
 });
 
 test("16.4 · a refused fix session records its contested capability beside its holder and refusal time, and its brief names both options", async (t) => {
@@ -3291,6 +3362,72 @@ test("4.72 · a failed verify or automerge of a run cancelled for a newer run of
     ["red", ["verify"]], "the newer run's own failed verify stays red");
   assert.deepEqual(redChecks([...cancelled, ...followers, check("lockfile additions", next, "FAILURE", exit)]),
     ["red", ["lockfile additions"]], "another run's real failure does not keep the superseded run's followers red");
+});
+
+test("16.17 · the checks of a run that a newer run of the same workflow and event replaced are left out of the watcher's look on GitHub, a security check and the queue put-back's verify included; it stays red for the newer run's own failure, another workflow or event, a newer run that skipped every job, a failed commit status, a check of no workflow run and a list GitHub says is longer than it gave", async () => {
+  const LIST = "W_capability_list", CI = "W_ci", CODEQL = "W_codeql";
+  const urlOf = (name, workflow, runNumber, event = "pull_request") =>
+    `https://github.com/${HOME}/actions/runs/${80_161_700_000 + [LIST, CI, CODEQL].indexOf(workflow) * 100_000 + (event === "push" ? 50_000 : 0) + runNumber}/job/${80_161_700_000 + runNumber}${name.length}`;
+  const check = (name, workflow, runNumber, conclusion, { event = "pull_request", completedAt = minutes(-40) } = {}) => ({ __typename: "CheckRun", name,
+    status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, completedAt: conclusion ? completedAt : null, detailsUrl: urlOf(name, workflow, runNumber, event),
+    annotations: { nodes: [] }, checkSuite: { workflowRun: { event, runNumber, workflow: { id: workflow } } } });
+  const ofNoRun = (conclusion, job) => ({ __typename: "CheckRun", name: "pages deploy", status: "COMPLETED", conclusion, completedAt: minutes(-40),
+    detailsUrl: `https://pages.example/deploys/${job}`, annotations: { nodes: [] }, checkSuite: { workflowRun: null } });
+  const look = (checks, { more = false, removed = [] } = {}) => {
+    const raw = { ...pull({ head: "h1617", removed }), commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: more }, nodes: checks } } } }] } };
+    return lookOnGitHub(1617, { repo: join(tmpdir(), "no-checkout-16.17"), since: minutes(-60), now: () => at, gh: askedGh(raw) });
+  };
+
+  const listFailed = check("capability list", LIST, 4909, "FAILURE");
+  const listPassed = check("capability list", LIST, 4910, "SUCCESS");
+  const replaced = [listFailed, listPassed];
+  const cases = {
+    "PR 2109: the newer run passed": [replaced],
+    "the newer run is still going": [[listFailed, check("capability list", LIST, 4910, null)]],
+    "the newer run is listed first": [[listPassed, listFailed]],
+    "the replaced run finished after the newer one": [[check("capability list", LIST, 4909, "FAILURE", { completedAt: minutes(-10) }), listPassed]],
+    "the run number gains a digit": [[check("capability list", LIST, 999, "FAILURE"), check("capability list", LIST, 1000, "SUCCESS")]],
+    "two replaced runs, one timed out": [[check("capability list", LIST, 4907, "TIMED_OUT"), ...replaced]],
+    "the newer run skipped only some jobs": [[listFailed, check("report", LIST, 4910, "SKIPPED"), listPassed]],
+    "a security check only a replaced run holds": [[check("Analyze (javascript)", CODEQL, 7070, "FAILURE"), check("Analyze (javascript)", CODEQL, 7073, "SUCCESS")]],
+    "the queue's put-back reads the newer run's verify": [[check("verify", CI, 7605, "FAILURE", { completedAt: minutes(-30) }), check("verify", CI, 7606, "SUCCESS", { completedAt: minutes(-60) })],
+      { removed: [{ createdAt: minutes(-20), reason: "FAILED_CHECKS" }] }],
+    "the newer run's own failure": [[listFailed, check("lint", LIST, 4910, "FAILURE")]],
+    "the newer run's own failed security check": [[check("Analyze (python)", CODEQL, 7070, "FAILURE"), check("Analyze (javascript)", CODEQL, 7073, "FAILURE")]],
+    "the only newer run is of another workflow": [[listFailed, check("verify", CI, 7606, "SUCCESS")]],
+    "the only newer run is for another event": [[listFailed, check("capability list", LIST, 4910, "SUCCESS", { event: "push" })]],
+    "the newer run skipped every job": [[listFailed, check("capability list", LIST, 4910, "SKIPPED"), check("report", LIST, 4910, "SKIPPED")]],
+    "a failed commit status": [[...replaced, { __typename: "StatusContext", context: "deploy/preview", state: "FAILURE", targetUrl: "https://preview.example/1" }]],
+    "a failed check of no workflow run": [[...replaced, ofNoRun("FAILURE", 1), ofNoRun("SUCCESS", 2)]],
+    "GitHub says the list is longer than it gave": [replaced, { more: true }],
+  };
+
+  const read = {};
+  for (const [what, [checks, options]] of Object.entries(cases)) {
+    const found = await look(checks, options);
+    read[what] = found.state !== "red" ? found.state : found.requeue ? `red, put back ${found.requeue}` : found.checks;
+  }
+  assert.deepEqual(read, {
+    "PR 2109: the newer run passed": "pending",
+    "the newer run is still going": "pending",
+    "the newer run is listed first": "pending",
+    "the replaced run finished after the newer one": "pending",
+    "the run number gains a digit": "pending",
+    "two replaced runs, one timed out": "pending",
+    "the newer run skipped only some jobs": "pending",
+    "a security check only a replaced run holds": "pending",
+    "the queue's put-back reads the newer run's verify": "red, put back PR_41",
+    "the newer run's own failure": ["lint"],
+    "the newer run's own failed security check": ["Analyze (javascript)"],
+    "the only newer run is of another workflow": ["capability list"],
+    "the only newer run is for another event": ["capability list"],
+    "the newer run skipped every job": ["capability list"],
+    "a failed commit status": ["deploy/preview"],
+    "a failed check of no workflow run": ["pages deploy"],
+    "GitHub says the list is longer than it gave": ["capability list"],
+  });
+  const rest = await look(cases["the newer run's own failure"][0]);
+  assert.deepEqual([rest.why, rest.logs, rest.runs], ["lint failed", [urlOf("lint", LIST, 4910)], [80_161_700_000 + 4910]], "the red reads by the newer run alone");
 });
 
 test("4.61 · the watcher reads a red pull request's state just before it starts a fix or review session, and starts none once it merged or closed or its state is unread", async (t) => {

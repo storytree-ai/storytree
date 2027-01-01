@@ -74,7 +74,7 @@ export function planReturn(brief: Brief, tripped: Record<string, PlanHit[]> = {}
   };
 }
 
-export function sliceReturn(brief: Brief, tripped: Record<string, { file: string; line: number; found: string; to?: string }[]> = {}): ReviewReturn {
+export function sliceReturn(brief: Brief, tripped: Record<string, { file: string; line: number; found: string; to?: string; fails?: unknown }[]> = {}): ReviewReturn {
   return {
     review: brief.iteration,
     checks: brief.checks.map(({ id }) => ({ check: id, tripped: (tripped[id] ?? []).length > 0, hits: (tripped[id] ?? []) as never })),

@@ -9,8 +9,7 @@ export type { SurfaceChoice, SurfaceDeclaration, SurfaceReading, SurfaceSettingD
 export type { Drawn } from "../surfaces/smoke.js";
 export { background, thisBuild, TRAY_MENU } from "../lifecycle/background.js";
 export type { Background, Launch, TrayItem } from "../lifecycle/background.js";
-export { BACKUP_EVERY_MS, BACKUPS_KEPT, backUp, keepBackups } from "../lifecycle/backups.js";
-export type { BackUpOptions } from "../lifecycle/backups.js";
+export { BACKUP_EVERY_MS, keepBackups } from "../lifecycle/backups.js";
 export { noUpdates } from "../updates/update-state.js";
 export type { UpdateAction, UpdateState } from "../updates/update-state.js";
 export { seedWriting } from "../updates/seed-writing.js";

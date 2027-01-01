@@ -1,5 +1,6 @@
 {
   "exceptions": {
+    "asked-gh.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "fake-github-fetch.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "helper-socket.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "leaving-box.mjs": "3 · The pool's dispatcher runs its lanes under the machine's cap",

@@ -11,6 +11,8 @@ export { RestoreRefusedError } from "./open/snapshot.js";
 export { CONNECT_TIMEOUT_MS, explainConnectTimeout } from "./shared/server.js";
 export type { ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotFunctionDescription, SnapshotHead, SnapshotMedia, SnapshotPage, SnapshotRecord } from "./open/snapshot.js";
 export { connect } from "./open/storytree.js";
+export { backUp, BACKUPS_KEPT, newestSnapshot, readBackup, repairBackupPermissions } from "./backups/index.js";
+export type { BackUpOptions } from "./backups/index.js";
 export { LIBRARY_SCHEMA, pluginSchema, RECORD_SCHEMAS, SCHEMA_VERSIONS, useStoryKinds } from "./open/record-schemas.js";
 export type { StoryPart } from "./open/record-schemas.js";
 export { UPGRADES } from "./open/record-schemas.js";

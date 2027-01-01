@@ -505,7 +505,7 @@ function drillDoors(library: Parameters<typeof plan>[0], storytree: Parameters<t
 function testSliceReturn(review: number, checks: readonly string[], contracts: readonly string[], tripped: Record<string, { file: string; line: number; found: string }[]> = {}) {
   return {
     review,
-    checks: [...checks, qa.OUT_OF_KIND].map((check) => ({ check, tripped: (tripped[check] ?? []).length > 0, hits: tripped[check] ?? [] })),
+    checks: [...checks, qa.OUT_OF_KIND, "unnamed-defect"].map((check) => ({ check, tripped: (tripped[check] ?? []).length > 0, hits: tripped[check] ?? [] })),
     contracts: contracts.map((contract) => ({ contract, touched: true, test: `${COVERING} › the contract's test` })),
   };
 }
@@ -690,12 +690,14 @@ test("16.11 · every hit records its slice and answering agent: out-of-kind the 
       await verbs.get("take")!.act({ increment, slice: "code", return: JSON.stringify({ review: 1, checks: [
         { check: code, tripped: true, hits: [{ file: source, line: 1, found: "rebuilt on news" }, { file: tested, line: 2, found: "a tautology" }] },
         { check: qa.OUT_OF_KIND, tripped: true, hits: [{ file: source, line: 1, found: "a fake only the tests use", to: "test-writer" }] },
+        { check: "unnamed-defect", tripped: false },
       ], contracts: contracts.map((contract) => ({ contract, met: true })) }) } as never, context, words);
       await tools.quality_brief!({ increment, diff: DIFF, slice: "test" }, call);
       await tools.quality_take!({ increment, slice: "test", return: { review: 1, checks: [
         { check: checks[0]!, tripped: true, hits: [{ file: tested, line: 2, found: "a tautology" }] },
         { check: checks[1]!, tripped: false },
         { check: qa.OUT_OF_KIND, tripped: false },
+        { check: "unnamed-defect", tripped: false },
       ], contracts: contracts.map((contract) => ({ contract, touched: false })) } }, call);
       await reviews.brief(library, increment, DIFF);
       await reviews.take(library.name, increment, clean([...checks, code].sort(), contracts, { [checks[1]!]: [{ file: tested, line: 2, found: "a silent skip" }] }));

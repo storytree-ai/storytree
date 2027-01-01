@@ -8,7 +8,7 @@ import type { ArcSessions } from "./sessions.js";
 export type ArcVerbContext = VerbContext & {
   readonly journey?: () => Promise<{ incrementClosed(outcome: unknown): unknown }>;
   readonly sessions: ArcSessions;
-  readonly placeFiles?: Parameters<typeof refuseOwnedFiles>[2];
+  readonly placeFiles?: (paths: readonly string[], options?: { readonly from: "top" }) => ReturnType<Parameters<typeof refuseOwnedFiles>[2]>;
 };
 
 export function valueOf(text: string): unknown {

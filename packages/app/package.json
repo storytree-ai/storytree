@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/door/index.ts",
+    "./errors": "./src/door/errors.ts",
+    "./errors/verbs": "./src/door/errors-verbs.ts",
     "./lifecycle/bridge": "./src/door/lifecycle-bridge.ts",
     "./lifecycle/open-where-set": "./src/door/lifecycle-open-where-set.ts",
     "./lifecycle/stopping": "./src/door/lifecycle-stopping.ts",
@@ -80,6 +82,10 @@
       {
         "from": "./lag/verbs",
         "export": "LAG_FAMILIES"
+      },
+      {
+        "from": "./errors/verbs",
+        "export": "ERRORS_FAMILIES"
       }
     ],
     "guidance": [

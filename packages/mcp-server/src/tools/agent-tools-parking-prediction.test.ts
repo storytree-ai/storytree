@@ -3,10 +3,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import pg from "pg";
-import { connect } from "@storytree/library";
+import { connect, type Library } from "@storytree/library";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
-import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
-import { approveCheckout, projectDatabase, testServerUrl, withStorytreeProject } from "@storytree/project-and-caller/testing/pg";
+import { git, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
+import { approveCheckout, dropTestProjects, projectDatabase, testServerUrl, uniqueProjectName, withStorytreeProject } from "@storytree/project-and-caller/testing/pg";
 import { workRecords } from "@storytree/work-records";
 import { planned, withProject } from "../testing/tool-world.js";
 
@@ -137,6 +137,81 @@ test("10.87 · queue_increment and park_increment refuse open work in storytree'
       });
     } finally {
       await founding.close();
+    }
+  }));
+});
+
+async function storytreeCheckout(dir: string): Promise<string> {
+  const folder = path.join(dir, "site");
+  const source = path.join(folder, "packages", "sign-up", "src");
+  mkdirSync(source, { recursive: true });
+  git(folder, "init", "-q");
+  writeFileSync(path.join(source, "capability.json"), JSON.stringify({ capability: "1 · Email form" }));
+  writeFileSync(path.join(source, "form.ts"), "export const form = true;\n");
+  writeMarker(folder, `${JSON.stringify({ project: "storytree" })}\n`);
+  await approveCheckout(folder, "storytree");
+  return folder;
+}
+
+async function ownedForm(library: Library): Promise<{ arc: string; form: string }> {
+  const arc = (await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" })).id;
+  const story = await library.addStory({ title: "Sign up" });
+  const form = (await library.addCapability({ story: story.id, title: "1 · Email form" })).id;
+  return { arc, form };
+}
+
+const OWNED = "packages/sign-up/src/form.ts";
+const NAMING_OWNED = { title: "Study", objective: "Study", body: `Change ${OWNED}`, none_needed: "Library research only" };
+
+test("10.88 · queue_increment from a subfolder of storytree's checkout refuses open work with no capabilities whose text names, by its path from the top, a file a capability owns, naming the file and the capability's id, with nothing queued", async () => {
+  await withStorytreeProject(() => withTempDir(async (dir) => {
+    const subfolder = path.join(await storytreeCheckout(dir), "docs", "notes");
+    mkdirSync(subfolder, { recursive: true });
+    const founding = await connect({ url: testServerUrl() });
+    try {
+      const library = await founding.openProject("storytree");
+      const { arc, form } = await ownedForm(library);
+      await withAgent(subfolder, claudeCode("subfolder-caller"), async (agent) => {
+        const before = await library.history();
+        const refused = await agent.call("queue_increment", { arc, ...NAMING_OWNED });
+        assert.equal(refused.isError, true, refused.text);
+        for (const one of [OWNED, form]) assert.ok(refused.text.includes(one), `names ${one}: ${refused.text}`);
+        assert.deepEqual(await library.history(), before, "nothing was queued");
+      });
+    } finally {
+      await founding.close();
+    }
+  }));
+});
+
+test("10.89 · queue_increment onto storytree from another project's checkout, with an approved storytree checkout registered for this computer, refuses open work with no capabilities whose text names, by its path from the top, a file a capability owns, naming the file and the capability's id, with nothing queued", async () => {
+  await withStorytreeProject(() => withTempDir(async (dir) => {
+    await storytreeCheckout(dir);
+    const factory = uniqueProjectName();
+    const elsewhere = path.join(dir, "factory");
+    mkdirSync(elsewhere);
+    git(elsewhere, "init", "-q");
+    writeMarker(elsewhere, `${JSON.stringify({ project: factory })}\n`);
+    await approveCheckout(elsewhere, factory);
+    const founding = await connect({ url: testServerUrl() });
+    try {
+      await (await founding.openProject(factory)).markFactory();
+      const library = await founding.openProject("storytree");
+      await library.recordFactory(factory);
+      const { arc, form } = await ownedForm(library);
+      await withAgent(elsewhere, claudeCode("factory-caller"), async (agent) => {
+        const before = await library.history();
+        const refused = await agent.call("queue_increment", { arc, ...NAMING_OWNED });
+        assert.equal(refused.isError, true, refused.text);
+        for (const one of [OWNED, form]) assert.ok(refused.text.includes(one), `names ${one}: ${refused.text}`);
+        assert.deepEqual(await library.history(), before, "nothing was queued");
+      });
+    } finally {
+      try {
+        await founding.close();
+      } finally {
+        await dropTestProjects([factory]);
+      }
     }
   }));
 });

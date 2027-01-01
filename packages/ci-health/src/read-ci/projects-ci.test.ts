@@ -264,3 +264,30 @@ test("3.32 · The last run read is kept under the project's identity: the same n
   await passAs(after, second.library);
   assert.equal(logsAsked(github.asked).length, 2 * once, "each identity's run is kept as read");
 });
+
+test("3.34 · The line a pass says counts as not checked every planned contract with no passing or failing verdict, one no test matched, on an edge or in a proposed part included", async (t) => {
+  const { project, library, story, capability, contracts } = await shopLibrary(t);
+  await library.addContract({ title: "1.3 · A saved basket is restored", capability });
+  const proved = await library.addContract({ title: "1.4 · A paid order is not charged twice", capability });
+  await contractHealth(library).recordVerified(proved.id, "passing", { by: VERIFIED_BY_PROJECT_CI, source: "ci" });
+  const payment = await library.addCapability({ title: "2 · Payment pages", story, proposed: true });
+  await library.addContract({ title: "2.1 · The card form refuses an expired card", capability: payment.id });
+  const edge = await library.addEdge({ from: capability, to: payment.id });
+  await library.addContract({ title: "The basket total reaches the payment page", edge: edge.id });
+  const { folder, commit } = projectFolder(t);
+  const github = shopGitHub(commit);
+  github.newest.second = "not ok";
+  const { open } = opening({ [project]: library });
+  const lines: string[] = [];
+  const options = { projects: [entry(project, folder)], open, state: stateFile(t), log: (line: string) => void lines.push(line), github };
+
+  await pass(options);
+  assert.deepEqual(await states(library, contracts), ["passing", "failing"], JSON.stringify(lines));
+  assertSaid(lines, project, [/actions\/runs\/7\b/, ...counts(1, 1, 3)]);
+
+  github.newest.id = 8;
+  github.newest.second = "skipped";
+  await pass(options);
+  assert.deepEqual(await states(library, contracts), ["passing", "not-checked"], JSON.stringify(lines));
+  assertSaid(lines, project, [/actions\/runs\/8\b/, ...counts(1, 0, 4)]);
+});

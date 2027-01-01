@@ -100,8 +100,8 @@ test("15.103 · a `quality hear` run whose door replies with neither a result no
   assert.deepEqual(saved.map((text) => (JSON.parse(text) as { factory: string }).factory), [factory]);
 });
 
-test("15.103 · a `quality hear` run in which restoring the roles reports an error other than a role that already exists fails, saying restoring the roles failed with that error alone, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
-  const path = shims({ pg_dumpall: `${answersVersion("pg_dumpall")}\n${PG}/pg_dumpall "$@" || exit\necho 'create role hear_twice;'\necho 'create role hear_twice;'\necho 'grant hear_no_such_role to hear_twice;'` });
+test("15.103 · a `quality hear` run in which restoring the roles reports an error other than a role that already exists, even after more than five roles that already exist, fails, saying restoring the roles failed with that error alone, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
+  const path = shims({ pg_dumpall: `${answersVersion("pg_dumpall")}\n${PG}/pg_dumpall "$@" || exit\nfor n in 1 2 3 4 5 6 7 8; do echo 'create role hear_twice;'; done\necho 'grant hear_no_such_role to hear_twice;'` });
 
   const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), path);
 

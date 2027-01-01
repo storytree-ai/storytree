@@ -3,52 +3,11 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
+
 import { removeTemp, retryStep } from "@storytree/test-waits";
 
-const harness = fileURLToPath(new URL("../../testing/stable-acceptance/harness/", import.meta.url));
-const skip = process.platform === "win32" && "platform:posix: the routine runs under bash on the Mint box, which Windows CI does not provide";
-const NONE = "No build newer than stable's 0.3.1482 is fit to pin yet.";
-const UNAPPROVED = `/home/u/runner names storytree project "storytree", but it is not approved as "storytree"'s checkout on this machine, so storytree opens nothing and records nothing here.`;
-const UPGRADED = "UPGRADE: PASS (0.3.1482 upgraded to 0.3.2164: library, settings and agent connection carried over)\n";
-const CANDIDATE = { text: "Stable candidate: storytree 0.3.2164 (stable is 0.3.1482).\n  Published 30 hours ago.\n\nPin it with: storytree release pin 0.3.2164\n\n# notes" };
-
-interface Routine { root: string; home: string; calls: string[]; runs: string[]; previous: string[] }
-
-function routine(candidates: { text: string; status?: number }[], { runLog = "", runStatus = 1, filing = 0, evidence = {} as Record<string, string> } = {}): Routine {
-  const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-routine-"));
-  const repo = path.join(root, "repo"), home = path.join(root, "home"), stub = path.join(root, "stub"), bin = path.join(root, "bin");
-  for (const dir of [repo, home, stub, bin]) mkdirSync(dir, { recursive: true });
-  spawnSync("git", ["init", "-q", repo]);
-  for (const file of ["fortnight.sh", "cost.mjs"]) copyFileSync(path.join(harness, file), path.join(repo, file));
-  candidates.forEach((one, i) => {
-    writeFileSync(path.join(stub, `candidate-${i + 1}`), one.text + "\n");
-    writeFileSync(path.join(stub, `candidate-${i + 1}.status`), String(one.status ?? 0));
-  });
-  writeFileSync(path.join(stub, "run.log"), runLog);
-  for (const [name, text] of Object.entries(evidence)) {
-    mkdirSync(path.dirname(path.join(stub, "evidence", name)), { recursive: true });
-    writeFileSync(path.join(stub, "evidence", name), text);
-  }
-  const script = (file: string, body: string) => { writeFileSync(file, `#!/bin/bash\n${body}\n`); chmodSync(file, 0o755); };
-  script(path.join(bin, "pnpm"), `echo "$*" >> "${stub}/calls"
-case "$*" in
-  *"release candidate"*) n=$(( $(cat "${stub}/n" 2>/dev/null || echo 0) + 1 )); echo $n > "${stub}/n"
-    f="${stub}/candidate-$n"; [[ -f $f ]] || f="${stub}/candidate-${candidates.length}"; cat "$f"; exit $(cat "$f.status") ;;
-  *"friction new"*)
-    case "$*" in
-      *"--project storytree"*|*"--project=storytree"*) [[ ${filing} -eq 0 ]] || echo "friction refused: the library did not answer" >&2; echo "filed"; exit ${filing} ;;
-      *) echo "A write names where it goes (ADR-1348 D3): give project, or the arc or increment it is on." >&2; exit 2 ;;
-    esac ;;
-esac`);
-  script(path.join(repo, "run.sh"), `echo "$1" >> "${stub}/runs"; echo "$STABLE_ACCEPTANCE_PREVIOUS" >> "${stub}/previous"; mkdir -p "$2"; cp "${stub}/run.log" "$2/run.log"; [[ ! -d "${stub}/evidence" ]] || cp -r "${stub}/evidence/." "$2/"; exit ${runStatus}`);
-  const env = { ...process.env, HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
-  const result = spawnSync("bash", [path.join(repo, "fortnight.sh"), "--now"], { encoding: "utf8", env });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const lines = (file: string) => existsSync(path.join(stub, file)) ? readFileSync(path.join(stub, file), "utf8").trim().split("\n") : [];
-  return { root, home, calls: lines("calls"), runs: lines("runs"), previous: lines("previous") };
-}
+import { harness, skip, NONE, UNAPPROVED, UPGRADED, CANDIDATE, HARNESS_AT, harnessIn, ownEnv, routine, box, type Routine, type Box } from "./testing/stable-routine.js";
 
 const lastRun = (r: Routine) => existsSync(path.join(r.home, "storytree-lanes", "stable-acceptance", "last-run"));
 const filed = (r: Routine) => r.calls.filter((call) => call.includes("friction new"));
@@ -162,29 +121,6 @@ test("1.17 when the friction about a refusal is refused, routine.log holds the r
   } finally { await done(r); }
 });
 
-interface Box { root: string; main: string; lane: string; home: string; runner: string; env: NodeJS.ProcessEnv }
-
-function box(): Box {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-stable-install-")));
-  const origin = path.join(root, "origin.git"), main = path.join(root, "main"), lane = path.join(root, "lane"), home = path.join(root, "home"), bin = path.join(root, "bin");
-  for (const dir of [home, bin, path.join(home, "storytree-lanes", "stable-acceptance")]) mkdirSync(dir, { recursive: true });
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USER: "mint", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
-  const git = (cwd: string, ...args: string[]) => { const x = spawnSync("git", args, { cwd, encoding: "utf8", env }); assert.equal(x.status, 0, x.stderr); };
-  git(root, "init", "-q", "--bare", "-b", "main", origin);
-  git(root, "clone", "-q", "--", origin, main);
-  mkdirSync(path.join(main, "harness"));
-  copyFileSync(path.join(harness, "install-timer.sh"), path.join(main, "harness", "install-timer.sh"));
-  git(main, "add", ".");
-  git(main, "commit", "-q", "-m", "harness");
-  git(main, "push", "-q", "origin", "HEAD:main");
-  git(main, "worktree", "add", "-q", "-b", "lane", lane);
-  const script = (name: string, body: string) => { writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
-  script("loginctl", "echo Linger=yes");
-  script("systemctl", "exit 0");
-  script("pnpm", "exit 0");
-  return { root, main, lane, home, runner: path.join(home, "storytree-lanes", "stable-acceptance", "runner"), env };
-}
-
 function lockedWorktreeOf(b: Box): { common: string; locked: boolean; detached: boolean } {
   const common = spawnSync("git", ["-C", b.runner, "rev-parse", "--git-common-dir"], { encoding: "utf8", env: b.env });
   assert.equal(common.status, 0, `the runner is not a git checkout: ${common.stderr}`);
@@ -198,7 +134,7 @@ test("1.17 install-timer.sh run from a lane worktree makes the runner a locked, 
   try {
     const cloned = spawnSync("git", ["clone", "-q", "--", path.join(b.root, "origin.git"), b.runner], { encoding: "utf8", env: b.env });
     assert.equal(cloned.status, 0, cloned.stderr);
-    const ran = spawnSync("bash", [path.join(b.lane, "harness", "install-timer.sh")], { encoding: "utf8", env: b.env });
+    const ran = spawnSync("bash", [path.join(b.lane, HARNESS_AT, "install-timer.sh")], { encoding: "utf8", env: b.env });
     assert.equal(ran.status, 0, ran.stdout + ran.stderr);
     assert.deepEqual(lockedWorktreeOf(b), { common: path.join(b.main, ".git"), locked: true, detached: true });
   } finally { await removeTemp(b.root); }
@@ -207,7 +143,7 @@ test("1.17 install-timer.sh run from a lane worktree makes the runner a locked, 
 test("1.17 the stable service's pre-start steps make the runner again, as a locked worktree of the main checkout, when it is missing", { skip }, async () => {
   const b = box();
   try {
-    const unit = spawnSync("bash", [path.join(b.lane, "harness", "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: b.env });
+    const unit = spawnSync("bash", [path.join(b.lane, HARNESS_AT, "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: b.env });
     assert.equal(unit.status, 0, unit.stdout + unit.stderr);
     const steps = unit.stdout.split("\n").filter((line) => line.startsWith("ExecStartPre=")).map((line) => line.replace(/^ExecStartPre=-?/, ""));
     assert.ok(steps.length > 0, unit.stdout);
@@ -220,7 +156,7 @@ test("1.17 the stable service's pre-start steps make the runner again, as a lock
 });
 
 function dryRunPath(b: Box, searchPath: string): string {
-  const unit = spawnSync("/bin/bash", [path.join(b.lane, "harness", "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: { ...b.env, PATH: searchPath } });
+  const unit = spawnSync("/bin/bash", [path.join(b.lane, HARNESS_AT, "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: { ...b.env, PATH: searchPath } });
   assert.equal(unit.status, 0, unit.stdout + unit.stderr);
   const line = unit.stdout.split("\n").find((one) => one.startsWith("Environment=PATH="));
   assert.ok(line, unit.stdout);
@@ -346,16 +282,15 @@ test("1.24 a passed run whose evidence holds no setup line says in its routine.l
 test("1.17 the judge signs in with the routine's long-lived token, its whitespace stripped, needing no sign-in on the box", { skip }, async () => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-judge-"));
   try {
-    const bin = path.join(root, "bin"), out = path.join(root, "out"), here = path.join(root, "harness");
-    for (const dir of [bin, out, here]) mkdirSync(dir);
+    const bin = path.join(root, "bin"), out = path.join(root, "out"), here = harnessIn(root);
+    for (const dir of [bin, out]) mkdirSync(dir);
     copyFileSync(path.join(harness, "judge.sh"), path.join(here, "judge.sh"));
     writeFileSync(path.join(here, "criteria.md"), "judge it\n");
     const token = path.join(root, "token");
     writeFileSync(token, "sk-ant-oat01-abc\n  def\n");
     writeFileSync(path.join(bin, "claude"), `#!/bin/bash\nprintf '{"result":"VERDICT: PASS","token":"%s"}' "$CLAUDE_CODE_OAUTH_TOKEN"\n`);
     chmodSync(path.join(bin, "claude"), 0o755);
-    const { CLAUDE_CODE_OAUTH_TOKEN: _, ...rest } = process.env;
-    const result = spawnSync("bash", [path.join(here, "judge.sh"), out], { encoding: "utf8", env: { ...rest, STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` } });
+    const result = spawnSync("bash", [path.join(here, "judge.sh"), out], { encoding: "utf8", env: ownEnv({ HOME: path.join(root, "home"), STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` }) });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(JSON.parse(readFileSync(path.join(out, "judge.json"), "utf8")).token, "sk-ant-oat01-abcdef");
   } finally { await removeTemp(root); }
@@ -364,13 +299,13 @@ test("1.17 the judge signs in with the routine's long-lived token, its whitespac
 test("1.17 the judge runs on claude-sonnet-5-6 when STABLE_ACCEPTANCE_JUDGE_MODEL is unset, and on the model it names when set", { skip }, async () => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-judge-model-"));
   try {
-    const bin = path.join(root, "bin"), here = path.join(root, "harness");
-    for (const dir of [bin, here]) mkdirSync(dir);
+    const bin = path.join(root, "bin"), here = harnessIn(root);
+    mkdirSync(bin);
     copyFileSync(path.join(harness, "judge.sh"), path.join(here, "judge.sh"));
     writeFileSync(path.join(here, "criteria.md"), "judge it\n");
     writeFileSync(path.join(bin, "claude"), `#!/bin/bash\nwhile [[ $# -gt 0 ]]; do [[ $1 == --model ]] && m=$2; shift; done\nprintf '{"result":"VERDICT: PASS","model":"%s"}' "$m"\n`);
     chmodSync(path.join(bin, "claude"), 0o755);
-    const { STABLE_ACCEPTANCE_JUDGE_MODEL: _, ...rest } = process.env;
+    const { STABLE_ACCEPTANCE_JUDGE_MODEL: _, ...rest } = ownEnv({ HOME: path.join(root, "home") });
     const modelOf = (name: string, extra: Record<string, string>) => {
       const out = path.join(root, name);
       mkdirSync(out);
@@ -396,8 +331,8 @@ test("1.17 a run whose acceptance user's Claude Code is not signed in files a fr
 
 function acceptance(signin: string, phases: string[], seed: Record<string, string> = {}, answers: Record<string, string> = {}, extraEnv: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-run-"));
-  const here = path.join(root, "harness"), bin = path.join(root, "bin"), out = path.join(root, "out");
-  for (const dir of [here, path.join(here, "steps"), bin]) mkdirSync(dir, { recursive: true });
+  const here = harnessIn(root), bin = path.join(root, "bin"), out = path.join(root, "out");
+  for (const dir of [path.join(here, "steps"), bin]) mkdirSync(dir, { recursive: true });
   spawnSync("git", ["init", "-q", here]);
   for (const file of ["run.sh", "user.ps1", "state.ps1", ...readdirSync(path.join(harness, "steps")).map((name) => `steps/${name}`)]) copyFileSync(path.join(harness, file), path.join(here, file));
   mkdirSync(path.join(root, "answers"));
@@ -412,7 +347,7 @@ function acceptance(signin: string, phases: string[], seed: Record<string, strin
   script("scp", `echo "scp $*" >> "${root}/calls"; case "$2" in *cdp-steps.txt) sed 's/^/  cdp /' "$2" >> "${root}/calls" ;; esac; exit 0`);
   script("curl", "echo STORYTREE_ACCEPTANCE_VERSION");
   script("pnpm", `echo "pnpm $*" >> "${root}/calls"; exit 0`);
-  const env = { ...process.env, STABLE_ACCEPTANCE_HOST: "laptop", STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, ...extraEnv };
+  const env = ownEnv({ HOME: path.join(root, "home"), STABLE_ACCEPTANCE_HOST: "laptop", STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, ...extraEnv });
   const result = spawnSync("bash", [path.join(here, "run.sh"), "0.3.2167", out, ...phases], { encoding: "utf8", env });
   const calls = readFileSync(path.join(root, "calls"), "utf8").trim().split("\n");
   return { root, out, status: result.status, calls, log: readFileSync(path.join(out, "run.log"), "utf8") };

@@ -23,7 +23,7 @@ ARC=arc_e75e343c4afe
 # never an arc.
 NOTE=process_79d46c9c757d
 INTERVAL_DAYS=${STABLE_ACCEPTANCE_INTERVAL_DAYS:-14}
-HOME_DIR=$HOME/storytree-lanes/stable-acceptance
+HOME_DIR=$(node "$REPO/factory/plugins/micks-agent-runner/src/lanes-folder.mjs")/stable-acceptance || exit
 mkdir -p "$HOME_DIR"
 LOG=$HOME_DIR/routine.log
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$LOG"; }

@@ -1,17 +1,12 @@
 # The Mint box's factory health (factory-health.sh, contract 7.9): after the factory or its linked storytree moves, a checkout of storytree's
 # main kept for this alone records the tests of factory plugins it lacks as their stories' verified health.
 # Install as the owner:
-#   mkdir -p ~/storytree-lanes/factory-health && cp packages/repo-checks/box/factory-health.{service,timer} ~/.config/systemd/user/
+#   mkdir -p "$(node factory/plugins/micks-agent-runner/src/lanes-folder.mjs)/factory-health" && cp packages/repo-checks/box/factory-health.{service,timer} ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now factory-health.timer
 [Unit]
 Description=storytree: record the factory plugins' health at a new factory or storytree commit
 
 [Service]
 Type=oneshot
-Environment=RUNNER=%h/storytree-lanes/factory-health/runner
-ExecStartPre=/bin/sh -c 'test -d "$RUNNER/.git" || git clone -q https://github.com/storytree-ai/storytree.git "$RUNNER"'
-ExecStartPre=/bin/sh -c 'git -C "$RUNNER" fetch -q origin main && git -C "$RUNNER" checkout -q --detach FETCH_HEAD'
-ExecStart=/bin/bash -c 'exec bash "$RUNNER/packages/repo-checks/box/factory-health.sh"'
+ExecStart=/bin/bash -c 'command -v node >/dev/null || PATH="$$(ls -d "$$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$$PATH"; lanes=$$(node "%h/code/storytree03/factory/plugins/micks-agent-runner/src/lanes-folder.mjs") || exit; exec >>"$$lanes/factory-health/timer.log" 2>&1 || exit; runner="$$lanes/factory-health/runner"; { test -d "$$runner/.git" || git clone -q https://github.com/storytree-ai/storytree.git "$$runner"; } && git -C "$$runner" fetch -q origin main && git -C "$$runner" checkout -q --detach FETCH_HEAD && exec bash "$$runner/packages/repo-checks/box/factory-health.sh"'
 TimeoutStartSec=3h
-StandardOutput=append:%h/storytree-lanes/factory-health/timer.log
-StandardError=append:%h/storytree-lanes/factory-health/timer.log

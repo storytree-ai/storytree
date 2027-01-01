@@ -9,7 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 import { cloudRoute } from "./question-prep-cloud.js";
 
 interface HomeRecord {
-  readonly pool?: unknown;
+  readonly pool?: object;
   readonly secrets?: unknown;
   readonly lanes?: readonly { readonly state: string }[];
 }
@@ -19,18 +19,21 @@ const SECRETS = { CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-x", CLOUD_TRIGGER_ID: "trig
 
 async function withHome(record: HomeRecord, body: (home: string) => Promise<void>): Promise<void> {
   const home = await mkdtemp(path.join(tmpdir(), "cloud-route-"));
-  const saved = process.env.AGENT_POOL_CONFIG;
+  const saved = { AGENT_POOL_CONFIG: process.env.AGENT_POOL_CONFIG, LANES_DIR: process.env.LANES_DIR };
   delete process.env.AGENT_POOL_CONFIG;
+  delete process.env.LANES_DIR;
   try {
     await mkdir(path.join(home, ".storytree"), { recursive: true });
     await mkdir(path.join(home, "storytree-lanes"), { recursive: true });
-    if (record.pool !== undefined) await writeFile(path.join(home, ".storytree", "agent-pool.json"), JSON.stringify(record.pool));
+    if (record.pool !== undefined) await writeFile(path.join(home, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/storytree-lanes", ...record.pool }));
     if (record.secrets !== undefined) await writeFile(path.join(home, ".storytree", "secrets.json"), JSON.stringify(record.secrets));
     if (record.lanes !== undefined) await writeFile(path.join(home, "storytree-lanes", "pool-cloud.json"), JSON.stringify({ lanes: record.lanes }));
     await body(home);
   } finally {
-    if (saved === undefined) delete process.env.AGENT_POOL_CONFIG;
-    else process.env.AGENT_POOL_CONFIG = saved;
+    if (saved.AGENT_POOL_CONFIG === undefined) delete process.env.AGENT_POOL_CONFIG;
+    else process.env.AGENT_POOL_CONFIG = saved.AGENT_POOL_CONFIG;
+    if (saved.LANES_DIR === undefined) delete process.env.LANES_DIR;
+    else process.env.LANES_DIR = saved.LANES_DIR;
     await removeTemp(home);
   }
 }

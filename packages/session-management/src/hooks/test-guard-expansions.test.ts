@@ -299,6 +299,12 @@ function unsetNamed(away: string): [string, string[], string][] {
     ["touch $L/a.log", ["$L", "a.log"], "L"],
     ["sh -c 'echo x > $L/a.log'", ["$L", "a.log"], "L"],
     ["for f in a b; do echo x > $L/${f##*/}.log; done", ["$L", "${f##*/}.log"], "L"],
+    ["echo x > $p.log", ["$p.log"], "p"],
+    ["echo x > $a/$b/run.log", ["$a", "$b", "run.log"], "a b"],
+    ["cp src/cart.ts $L/", ["$L", "cart.ts"], "L"],
+    ["echo x > $L/a.log; source ./env.sh", ["$L", "a.log"], "L"],
+    ["(. ./env.sh); echo x > $L/a.log", ["$L", "a.log"], "L"],
+    ["sh -c '. ./env.sh'; echo x > $L/a.log", ["$L", "a.log"], "L"],
   ];
 }
 
@@ -337,14 +343,15 @@ test("3.93 · The test guard's refusal of a test writer's shell write, when the 
 
     const wrong: string[] = [];
     for (const harness of ["claude-code", "codex"] as const) {
-      for (const [command, written, name] of unsetNamed(away)) {
+      for (const [command, written, names] of unsetNamed(away)) {
         const answer = await shell(harness, "test-writer", command, main);
         const reason = answer === undefined ? "it went through" : refused(answer);
         const full = path.join(main, ...written);
         const added = reason.replace(full, "");
-        const says = [new RegExp(`\\$\\{?${name}(?!\\w)`), /this command has not set/i, /earlier step of the same command/i, /write the path out/i];
-        if (!reason.includes(`${full} is code.`) || says.some((each) => !each.test(added))) wrong.push(`${harness}: ${command} should be refused saying this command has not set $${name}, but: ${reason}`);
-        if (name === "q" && /\$\{?d(?!\w)/.test(added)) wrong.push(`${harness}: ${command} should not name $d, which the command set, but: ${reason}`);
+        const named = names.split(" ").map((name) => new RegExp(`\\$\\{?${name}(?!\\w)`));
+        const says = [...named, /this command has not set/i, /earlier step of the same command/i, /write the path out/i];
+        if (!reason.includes(`${full} is code.`) || says.some((each) => !each.test(added))) wrong.push(`${harness}: ${command} should be refused saying this command has not set ${names}, but: ${reason}`);
+        if (names === "q" && /\$\{?d(?!\w)/.test(added)) wrong.push(`${harness}: ${command} should not name $d, which the command set, but: ${reason}`);
       }
       for (const [command, written] of nothingUnsetNamed(away)) {
         const answer = await shell(harness, "test-writer", command, main);

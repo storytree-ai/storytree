@@ -25,6 +25,7 @@ import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDUL
 import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
+import { unreplaced } from "./replaced-runs.mjs";
 import { WATCH_CODE } from "./watch-code.mjs";
 
 export { workflowCount };
@@ -50,7 +51,7 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   if (!ownPull(pull, home)) return { state: "foreign", head };
   if (pull.state === "MERGED") return { state: "merged", head, ...(pull.title ? { title: pull.title } : {}) };
   if (pull.state === "CLOSED") return { state: "closed", head };
-  const checks = pull.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
+  const checks = unreplaced(pull.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts);
   const runOf = (check) => /\/actions\/runs\/(\d+)\//.exec(check.detailsUrl ?? "")?.[1];
   const superseded = new Set(checks.filter((check) => check.annotations?.nodes?.some((one) => SUPERSEDED.test(one?.message ?? ""))).map(runOf).filter(Boolean));
   const broke = new Set(checks.filter((check) => RED.has(check.conclusion) && check.conclusion !== "CANCELLED" && !FOLLOWERS.has(check.name)).map(runOf));
@@ -120,8 +121,8 @@ const VIEW = ["--json", "headRefName,isCrossRepository,headRepository,headReposi
 
 const QUERY = `query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
   id title state isDraft headRefOid headRefName isCrossRepository headRepository { nameWithOwner } mergeable mergeQueueEntry { state } labels(first: 100) { nodes { name } }
-  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-    __typename ... on CheckRun { name status conclusion completedAt detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {
+    __typename ... on CheckRun { name status conclusion completedAt detailsUrl checkSuite { workflowRun { event runNumber workflow { id } } } annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
   timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 20) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason
     beforeCommit { oid parents(first: 2) { nodes { oid } } } } } }
 } } }`;

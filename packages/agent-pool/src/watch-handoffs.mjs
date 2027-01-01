@@ -117,7 +117,7 @@ const requestNote = ({ pr, session, keepOpen }) => `PR #${pr} is open and green 
 const REQUEST = /^\s*- event\s+PR #(\d+) is open and green and handed to the [^,]*?watcher through the library by session ([^\s,]+)(, to keep this open)?, .* — (increment_\w+)\s/;
 
 export async function handThroughLibrary({ pr, increment, session, branch, head, keepOpen = false, storytree, now = Date.now }) {
-  if (!keepOpen && head !== undefined) {
+  if (!keepOpen) {
     try { await storytree(["health", "contracts", increment, "--commit", head]); }
     catch (error) { throw new Error(`not handed over: ${error.message.trim().split("\n").join("; ")}`); }
   }

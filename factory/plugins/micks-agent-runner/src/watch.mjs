@@ -345,7 +345,7 @@ const requestNote = ({ pr, session, keepOpen }) => `PR #${pr} is open and green 
 const REQUEST = /^\s*- event\s+PR #(\d+) is open and green and handed to the [^,]*?watcher through the library by session ([^\s,]+)(, to keep this open)?, .* — (increment_\w+)\s/;
 
 export async function handThroughLibrary({ pr, increment, session, branch, head, keepOpen = false, storytree, now = Date.now }) {
-  if (!keepOpen && head !== undefined) {
+  if (!keepOpen) {
     try { await storytree(["health", "contracts", increment, "--commit", head]); }
     catch (error) { throw new Error(`not handed over: ${error.message.trim().split("\n").join("; ")}`); }
   }
@@ -979,122 +979,102 @@ export function boxDefaults({ home = homedir(), env = process.env, platform = pr
   };
 }
 
-function actAsAppOnBox(home) {
-  const config = poolConfig({ home, env: process.env });
-  if (existsSync(join(config.lanesDir, "run-lane.sh"))) Object.assign(process.env, servicePath(process.env, { config }));
+async function handoverCommand(args, b, box, { out, keepOpen, named }) {
+  const owner = await Promise.resolve().then(() => b.ownerOf(args[2])).catch(() => undefined);
+  const wrong = named && wrongRepo({ pr: args[1], increment: args[2], named, owner, ours: !owner && await Promise.resolve().then(() => b.holds(args[2])).catch(() => false) });
+  if (wrong) { out(wrong); return 1; }
+  const on = named ?? owner?.repo;
+  const view = await b.ownViewOf(Number(args[1]), on).catch(() => undefined);
+  let branch;
+  if (view !== undefined) {
+    try { branch = ownBranch(args[1], view, on); } catch (error) { out(error.message); return 1; }
+  }
+  const { code, lines } = await handOver({ pr: Number(args[1]), increment: args[2], session: b.session, keepOpen, repo: named, onBox: b.onBox,
+    local: (hand) => main(hand, box), remote: b.remote,
+    library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), head: view?.headRefOid, storytree: b.here, now: b.now }) });
+  for (const line of lines) out(line);
+  return code;
 }
 
-export async function main(args, box = {}) {
-  if (!box.env) actAsAppOnBox(box.home);
-  const defaults = boxDefaults({ home: box.home, env: box.env, platform: box.platform, exec: box.exec });
-  const b = { ...defaults, ...box };
-  b.codeVersion ??= () => codeVersion({ repo: b.codeRepo, paths: WATCH_CODE, config: b.configFile });
-  if (!box.readReleases && b.dir !== defaults.dir) b.readReleases = undefined;
-  if (!box.readExemptions && b.dir !== defaults.dir) b.readExemptions = undefined;
-  if (!box.node && b.dir !== defaults.dir) b.node = undefined;
-  if (!box.ownerOf && b.dir !== defaults.dir) b.ownerOf = async () => undefined;
-  if (!box.holds && b.dir !== defaults.dir) b.holds = async () => false;
-  if (!box.survey && b.dir !== defaults.dir) b.survey = undefined;
-  if (!box.holdStarts && b.dir !== defaults.dir) b.holdStarts = undefined;
-  const out = b.out ?? console.log;
-  const keepOpen = args.includes("--keep-open"), refused = args.includes("--refused");
-  const named = args.includes("--repo") ? args[args.indexOf("--repo") + 1] ?? "" : undefined;
-  if (named !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(named)) { out(`--repo takes a repository as <owner/name>, not "${named}"`); return 2; }
-  if (args[0] === "handover" && /^\d+$/.test(args[1] ?? "") && /^increment_\w+$/.test(args[2] ?? "")) {
-    const owner = await Promise.resolve().then(() => b.ownerOf(args[2])).catch(() => undefined);
-    const wrong = named && wrongRepo({ pr: args[1], increment: args[2], named, owner, ours: !owner && await Promise.resolve().then(() => b.holds(args[2])).catch(() => false) });
-    if (wrong) { out(wrong); return 1; }
-    const on = named ?? owner?.repo;
-    const view = await b.ownViewOf(Number(args[1]), on).catch(() => undefined);
-    let branch;
-    if (view !== undefined) {
-      try { branch = ownBranch(args[1], view, on); } catch (error) { out(error.message); return 1; }
-    }
-    const { code, lines } = await handOver({ pr: Number(args[1]), increment: args[2], session: b.session, keepOpen, repo: named, onBox: b.onBox,
-      local: (hand) => main(hand, box), remote: b.remote,
-      library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), head: view?.headRefOid, storytree: b.here, now: b.now }) });
-    for (const line of lines) out(line);
-    return code;
+async function handCommand(args, b, { out, keepOpen, refused, named }) {
+  const at = args.indexOf("--session");
+  const session = at > 0 ? args[at + 1] ?? "" : b.session;
+  const holder = args.includes("--holder") ? args[args.indexOf("--holder") + 1] : undefined;
+  const capability = args.includes("--capability") ? args[args.indexOf("--capability") + 1] : undefined;
+  let view, branch;
+  const project = await b.ownerOf(args[2]) ?? await b.project();
+  const wrong = wrongRepo({ pr: args[1], increment: args[2], named, owner: project?.repo ? project : undefined, ours: true });
+  if (wrong) { out(wrong); return 1; }
+  try { view = await b.viewOf(Number(args[1]), project?.repo ?? HOME); } catch (error) {
+    out(`not handed over: GitHub could not be asked about PR #${args[1]}: ${(error.stderr?.trim() || error.message).split("\n").join("; ")}`);
+    return 1;
   }
-  await mkdir(b.dir, { recursive: true });
-  if (args[0] === "hand" && /^\d+$/.test(args[1] ?? "") && /^increment_\w+$/.test(args[2] ?? "")) {
-    const at = args.indexOf("--session");
-    const session = at > 0 ? args[at + 1] ?? "" : b.session;
-    const holder = args.includes("--holder") ? args[args.indexOf("--holder") + 1] : undefined;
-    const capability = args.includes("--capability") ? args[args.indexOf("--capability") + 1] : undefined;
-    let view, branch;
-    const project = await b.ownerOf(args[2]) ?? await b.project();
-    const wrong = wrongRepo({ pr: args[1], increment: args[2], named, owner: project?.repo ? project : undefined, ours: true });
-    if (wrong) { out(wrong); return 1; }
-    try { view = await b.viewOf(Number(args[1]), project?.repo ?? HOME); } catch (error) {
-      out(`not handed over: GitHub could not be asked about PR #${args[1]}: ${(error.stderr?.trim() || error.message).split("\n").join("; ")}`);
-      return 1;
-    }
-    try { branch = ownBranch(args[1], view, project?.repo); } catch (error) { out(error.message); return 1; }
-    if (!keepOpen && view.headRefOid !== undefined) {
-      try { await b.storytree(["health", "contracts", args[2], "--commit", view.headRefOid], libraryOf({ project })); }
-      catch (error) { out(`not handed over: ${error.message.trim().split("\n").join("; ")}`); return 1; }
-    }
-    const { closed, held, withdrawn } = await hand({ dir: b.dir, pr: Number(args[1]), increment: args[2], session, branch, keepOpen, refused, capability, holder, project, storytree: b.storytree, now: b.now,
-      disposition: b.disposition, withhold: b.withhold,
-      startWatcher: () => ensureWatcher({ pidFile: b.pidFile, argsOf: b.argsOf, spawn: () => b.startWatcher(b.log) }) });
-    if (withdrawn) {
-      out(`PR #${args[1]} is not watched: ${args[2]} closed withdrawn, so the watcher neither fixes nor lands it; it carries the hold label and is left to the owner.`);
-      return 0;
-    }
-    out(`PR #${args[1]} handed to the watcher (${join(b.dir, `${args[1]}.json`)}); `
-      + (closed ? `${args[2]} had already closed, so the watcher watches and fixes it to its merge and closes nothing.`
-        : `${args[2]} waits on it until it merges${keepOpen ? ", then stays open for its next pull request." : "."}`));
-    if (held) out(held);
-    out(`Close out with: pnpm storytree session close-out --safe yes --why "PR #${args[1]} open and green, handed to the watcher"`);
+  try { branch = ownBranch(args[1], view, project?.repo); } catch (error) { out(error.message); return 1; }
+  if (!keepOpen) {
+    try { await b.storytree(["health", "contracts", args[2], "--commit", view.headRefOid], libraryOf({ project })); }
+    catch (error) { out(`not handed over: ${error.message.trim().split("\n").join("; ")}`); return 1; }
+  }
+  const { closed, held, withdrawn } = await hand({ dir: b.dir, pr: Number(args[1]), increment: args[2], session, branch, keepOpen, refused, capability, holder, project, storytree: b.storytree, now: b.now,
+    disposition: b.disposition, withhold: b.withhold,
+    startWatcher: () => ensureWatcher({ pidFile: b.pidFile, argsOf: b.argsOf, spawn: () => b.startWatcher(b.log) }) });
+  if (withdrawn) {
+    out(`PR #${args[1]} is not watched: ${args[2]} closed withdrawn, so the watcher neither fixes nor lands it; it carries the hold label and is left to the owner.`);
     return 0;
   }
-  if (args[0] === "verdict" && /^\d+$/.test(args[1] ?? "")) {
-    const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-    if (!VERDICTS.includes(args[2])) { out(`usage: watch.mjs verdict <pr> ${VERDICTS.join("|")} --summary <text> [--queued <increment>] [--question <id>]`); return 2; }
-    try { await recordVerdict({ dir: b.dir, pr: Number(args[1]), kind: args[2], summary: flag("--summary"), queued: flag("--queued") ?? flag("--parked"), question: flag("--question") }); }
-    catch (error) { out(error.message); return 1; }
-    out(`PR #${args[1]}: verdict "${args[2]}" recorded; the watcher acts on it at its next look.`);
-    return 0;
+  out(`PR #${args[1]} handed to the watcher (${join(b.dir, `${args[1]}.json`)}); `
+    + (closed ? `${args[2]} had already closed, so the watcher watches and fixes it to its merge and closes nothing.`
+      : `${args[2]} waits on it until it merges${keepOpen ? ", then stays open for its next pull request." : "."}`));
+  if (held) out(held);
+  out(`Close out with: pnpm storytree session close-out --safe yes --why "PR #${args[1]} open and green, handed to the watcher"`);
+  return 0;
+}
+
+async function verdictCommand(args, b, out) {
+  const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+  if (!VERDICTS.includes(args[2])) { out(`usage: watch.mjs verdict <pr> ${VERDICTS.join("|")} --summary <text> [--queued <increment>] [--question <id>]`); return 2; }
+  try { await recordVerdict({ dir: b.dir, pr: Number(args[1]), kind: args[2], summary: flag("--summary"), queued: flag("--queued") ?? flag("--parked"), question: flag("--question") }); }
+  catch (error) { out(error.message); return 1; }
+  out(`PR #${args[1]}: verdict "${args[2]}" recorded; the watcher acts on it at its next look.`);
+  return 0;
+}
+
+async function forgetCommand(b, out) {
+  const { prs, to } = await forget({ dir: b.dir, now: b.now });
+  out(prs.length ? `set aside ${prs.length} hand-off${prs.length === 1 ? "" : "s"} (${prs.map((pr) => `#${pr}`).join(", ")}) into ${to}` : "no hand-offs to set aside");
+  return 0;
+}
+
+async function statusCommand(b, out) {
+  const found = await records(b.dir);
+  const pid = (await readFile(b.pidFile, "utf8").catch(() => "")).trim();
+  const live = pid && MARKS[0].test(await b.argsOf(pid));
+  out(`watcher: ${live ? `running (pid ${pid})` : "not running"}`);
+  out(`log: ${b.log}`);
+  const loopPid = (await readFile(b.loopPidFile, "utf8").catch(() => "")).trim();
+  if (loopPid && LOOP_MARKS[0].test(await b.argsOf(loopPid))) {
+    const [by, began] = (await readFile(versionPath(b.dir), "utf8").catch(() => "")).trim().split(" ");
+    const current = await Promise.resolve().then(b.codeVersion).catch(() => undefined);
+    out(`look loop: running (pid ${loopPid}) ${by !== loopPid || !began ? "on code of unknown version (it records none): restart the watcher"
+      : began === current ? `on the checkout's code (${began})` : `on stale code: ${began}, while the checkout has ${current ?? "an unreadable version"}`}`);
+  } else out("look loop: not running");
+  for (const record of found) out(`PR #${record.pr}${record.project?.repo ? ` on ${record.project.repo}` : ""} ${record.increment}: handed ${record.handedAt}, ${record.fixes.length} fix sessions${record.fixing ? `, one running (pid ${record.fixing.pid})` : ""}`);
+  if (!found.length) out("no hand-offs");
+  return 0;
+}
+
+async function runCommand(b, say, dated) {
+  const runner = await holdRunner({ pidFile: b.pidFile, pid: b.pid ?? process.pid, marks: MARKS, argsOf: b.argsOf });
+  if (!runner.held) { say(`watcher ${runner.by} is running: not starting`); return 1; }
+  for (;;) {
+    const code = await b.loop();
+    if (code === 1) { dated("watcher look loop would not start (another holds it): stopping"); return 1; }
+    if (code === RESTART) continue;
+    dated(`watcher look loop ended ${code}: starting it again in ${Math.round(b.intervalMs / 1000)} s`);
+    await b.sleep(b.intervalMs);
   }
-  const fixed = args[0] === "release-fix" ? await releaseFixCommand(args, b, out) : undefined;
-  if (fixed !== undefined) return fixed;
-  if (args[0] === "forget") {
-    const { prs, to } = await forget({ dir: b.dir, now: b.now });
-    out(prs.length ? `set aside ${prs.length} hand-off${prs.length === 1 ? "" : "s"} (${prs.map((pr) => `#${pr}`).join(", ")}) into ${to}` : "no hand-offs to set aside");
-    return 0;
-  }
-  if (args[0] === "status") {
-    const found = await records(b.dir);
-    const pid = (await readFile(b.pidFile, "utf8").catch(() => "")).trim();
-    const live = pid && MARKS[0].test(await b.argsOf(pid));
-    out(`watcher: ${live ? `running (pid ${pid})` : "not running"}`);
-    out(`log: ${b.log}`);
-    const loopPid = (await readFile(b.loopPidFile, "utf8").catch(() => "")).trim();
-    if (loopPid && LOOP_MARKS[0].test(await b.argsOf(loopPid))) {
-      const [by, began] = (await readFile(versionPath(b.dir), "utf8").catch(() => "")).trim().split(" ");
-      const current = await Promise.resolve().then(b.codeVersion).catch(() => undefined);
-      out(`look loop: running (pid ${loopPid}) ${by !== loopPid || !began ? "on code of unknown version (it records none): restart the watcher"
-        : began === current ? `on the checkout's code (${began})` : `on stale code: ${began}, while the checkout has ${current ?? "an unreadable version"}`}`);
-    } else out("look loop: not running");
-    for (const record of found) out(`PR #${record.pr}${record.project?.repo ? ` on ${record.project.repo}` : ""} ${record.increment}: handed ${record.handedAt}, ${record.fixes.length} fix sessions${record.fixing ? `, one running (pid ${record.fixing.pid})` : ""}`);
-    if (!found.length) out("no hand-offs");
-    return 0;
-  }
-  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly [${NIGHTLIES.map((one) => one.key).join("|")}]] | forget | run | status`); return 2; }
-  const say = b.say ?? ((line) => out(line));
-  const dated = (message) => say(`${new Date(b.now()).toISOString()} ${message}`);
-  if (args[0] === "run") {
-    const runner = await holdRunner({ pidFile: b.pidFile, pid: b.pid ?? process.pid, marks: MARKS, argsOf: b.argsOf });
-    if (!runner.held) { say(`watcher ${runner.by} is running: not starting`); return 1; }
-    for (;;) {
-      const code = await b.loop();
-      if (code === 1) { dated("watcher look loop would not start (another holds it): stopping"); return 1; }
-      if (code === RESTART) continue;
-      dated(`watcher look loop ended ${code}: starting it again in ${Math.round(b.intervalMs / 1000)} s`);
-      await b.sleep(b.intervalMs);
-    }
-  }
+}
+
+async function watchCommand(b, say, dated) {
   const loop = await holdRunner({ pidFile: b.loopPidFile, pid: b.pid ?? process.pid, marks: LOOP_MARKS, argsOf: b.argsOf });
   if (!loop.held) { say(`watcher look loop ${loop.by} is running: not starting`); return 1; }
   const version = () => Promise.resolve().then(b.codeVersion).catch(() => undefined);
@@ -1126,6 +1106,41 @@ export async function main(args, box = {}) {
     }
     await b.sleep(b.intervalMs);
   }
+}
+
+function actAsAppOnBox(home) {
+  const config = poolConfig({ home, env: process.env });
+  if (existsSync(join(config.lanesDir, "run-lane.sh"))) Object.assign(process.env, servicePath(process.env, { config }));
+}
+
+export async function main(args, box = {}) {
+  if (!box.env) actAsAppOnBox(box.home);
+  const defaults = boxDefaults({ home: box.home, env: box.env, platform: box.platform, exec: box.exec });
+  const b = { ...defaults, ...box };
+  b.codeVersion ??= () => codeVersion({ repo: b.codeRepo, paths: WATCH_CODE, config: b.configFile });
+  if (!box.readReleases && b.dir !== defaults.dir) b.readReleases = undefined;
+  if (!box.readExemptions && b.dir !== defaults.dir) b.readExemptions = undefined;
+  if (!box.node && b.dir !== defaults.dir) b.node = undefined;
+  if (!box.ownerOf && b.dir !== defaults.dir) b.ownerOf = async () => undefined;
+  if (!box.holds && b.dir !== defaults.dir) b.holds = async () => false;
+  if (!box.survey && b.dir !== defaults.dir) b.survey = undefined;
+  if (!box.holdStarts && b.dir !== defaults.dir) b.holdStarts = undefined;
+  const out = b.out ?? console.log;
+  const keepOpen = args.includes("--keep-open"), refused = args.includes("--refused");
+  const named = args.includes("--repo") ? args[args.indexOf("--repo") + 1] ?? "" : undefined;
+  if (named !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(named)) { out(`--repo takes a repository as <owner/name>, not "${named}"`); return 2; }
+  if (args[0] === "handover" && /^\d+$/.test(args[1] ?? "") && /^increment_\w+$/.test(args[2] ?? "")) return handoverCommand(args, b, box, { out, keepOpen, named });
+  await mkdir(b.dir, { recursive: true });
+  if (args[0] === "hand" && /^\d+$/.test(args[1] ?? "") && /^increment_\w+$/.test(args[2] ?? "")) return handCommand(args, b, { out, keepOpen, refused, named });
+  if (args[0] === "verdict" && /^\d+$/.test(args[1] ?? "")) return verdictCommand(args, b, out);
+  const fixed = args[0] === "release-fix" ? await releaseFixCommand(args, b, out) : undefined;
+  if (fixed !== undefined) return fixed;
+  if (args[0] === "forget") return forgetCommand(b, out);
+  if (args[0] === "status") return statusCommand(b, out);
+  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly [${NIGHTLIES.map((one) => one.key).join("|")}]] | forget | run | status`); return 2; }
+  const say = b.say ?? ((line) => out(line));
+  const dated = (message) => say(`${new Date(b.now()).toISOString()} ${message}`);
+  return args[0] === "run" ? runCommand(b, say, dated) : watchCommand(b, say, dated);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

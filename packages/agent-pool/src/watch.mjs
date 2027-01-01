@@ -289,7 +289,7 @@ async function handCommand(args, b, { out, keepOpen, refused, named }) {
     return 1;
   }
   try { branch = ownBranch(args[1], view, project?.repo); } catch (error) { out(error.message); return 1; }
-  if (!keepOpen && view.headRefOid !== undefined) {
+  if (!keepOpen) {
     try { await b.storytree(["health", "contracts", args[2], "--commit", view.headRefOid], libraryOf({ project })); }
     catch (error) { out(`not handed over: ${error.message.trim().split("\n").join("; ")}`); return 1; }
   }

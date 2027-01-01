@@ -22,6 +22,9 @@ const LOOSENED = "packages/demo/src/loosened.test.mjs";
 const EFFECTS = "packages/demo/src/effects.test.mjs";
 const KEPT = "packages/demo/src/kept.test.mjs";
 const KEPT_IN = "packages/demo/src/kept-in.test.mjs";
+const MOVED_FROM = "packages/demo/src/moved-from.test.mjs";
+const MOVED_TO = "packages/demo/src/moved-to.test.mjs";
+const PARENS = "packages/demo/src/parens.test.mjs";
 
 const ISLE_BEFORE = "export const isle = (name) => ({ name, size: 3, zero: 0, ghost: null, mist: null, area: 12, tags: [\"green\"], shore: { length: 4 } });\n";
 const ISLE_AFTER = "export const isle = (name) => ({ name, size: 3, zero: 0, ghost: null });\n";
@@ -139,6 +142,29 @@ const CHANGED: Readonly<Record<string, readonly [string, string]>> = {
     suite(named("areas held elsewhere", ELSEWHERE)),
     suite(named("areas held elsewhere")),
   ],
+  [MOVED_FROM]: [
+    suite(
+      named("moved areas", "assert.equal(isle(\"ba\").area, isle(\"bb\").area);"),
+      named("moved sizes", "assert.equal(isle(\"ba\").size, isle(\"bb\").size);"),
+      named("stays in the first file"),
+    ),
+    suite(named("stays in the first file")),
+  ],
+  [MOVED_TO]: [
+    suite(named("stays in the second file")),
+    suite(
+      named("stays in the second file", "assert.ok(isle(\"bc\").size);"),
+      named("moved areas"),
+      named("moved sizes"),
+    ),
+  ],
+  [PARENS]: [
+    suite(
+      named("parenthesized assert", "(assert).equal(isle(\"bd\").area, isle(\"be\").area);"),
+      context("parenthesized context assert", "(t.assert).equal(isle(\"bf\").area, isle(\"bg\").area);"),
+    ),
+    suite(named("parenthesized assert"), context("parenthesized context assert")),
+  ],
 };
 const ADDED: Readonly<Record<string, string>> = { [KEPT_IN]: suite(`test("holds the areas now", () => { ${ELSEWHERE} });`) };
 
@@ -243,4 +269,14 @@ test("25.33 · lost comparisons with awaited and side-effecting arguments evalua
 test("25.33 · a lost comparison that met undefined on both sides and is also made word for word elsewhere is still confirmed kept", async () => {
   const { verdicts } = await verdictsIn(KEPT);
   assert.deepEqual(verdicts, [removed("areas held elsewhere", "kept")]);
+});
+
+test("25.33 · a test moved between two edited test files that lost a comparison which met undefined on both sides is not confirmed at the file it moved to, and one whose lost comparison met real values is confirmed replayed", async () => {
+  const { verdicts } = await verdictsIn(MOVED_TO);
+  assert.deepEqual(verdicts, [removed("moved areas"), removed("moved sizes", "replayed")]);
+});
+
+test("25.33 · a lost comparison whose assert or test context's assert is written in parentheses and met undefined on both sides is not confirmed", async () => {
+  const { verdicts } = await verdictsIn(PARENS);
+  assert.deepEqual(verdicts, [removed("parenthesized assert"), removed("parenthesized context assert")]);
 });

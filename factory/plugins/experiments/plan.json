@@ -22,7 +22,7 @@
         },
         {
           "title": "2.2 · Dropping an arm drops its database, role and home, and leaves the real library's records and every other arm as they were",
-          "description": "`experiment arm drop` drops only what the arm's own names spell (its database, ending connections still on it, its role, its home); the real library's experiment record and points, and the other arm, are untouched. What is already gone is skipped.",
+          "description": "`experiment arm drop` drops only what the arm's own names spell (its database, ending connections still on it, its role, its home); the real library's experiment record and points, and the other arm, are untouched. What is already gone is skipped. It drops the arms the library's own role made, as every arm is (2.6); one made by another role is refused by Postgres with nothing dropped.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can drop an arm and check its database, role and home are gone and the rest unchanged."

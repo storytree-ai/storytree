@@ -76,7 +76,12 @@ The apply installs a complete fixed Node/pnpm runtime and fixed Claude under `/o
 - `~storytree-agents/.ssh/storytree-bench-slopcode_deploy.pub` for `storytree-ai/storytree-bench-slopcode`
 - `~storytree-agents/.ssh/storytree-bench-lhtb_deploy.pub` for `storytree-ai/storytree-bench-lhtb`
 
-Upload those public keys to the named repositories, then repeat the same dry run and apply. Existing users, keys, configuration and credentials survive a rerun; a clone whose key was not registered is left for the rerun. Each checkout gets its own unnamed `storytree doctor --join <project>` approval, never mint's existing identity or trunk approvals.
+`--upload-deploy-keys` adds a dry-run/apply registration pass for the six private clones, using root's GitHub CLI configuration at `/root/.config/gh`:
+
+    sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --upload-deploy-keys
+    sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --upload-deploy-keys --apply
+
+The pass checks each missing clone's repository for the generated key's exact type and base64 body, ignoring the `.pub` comment. An already registered exact key is accepted, a missing key is added through `gh repo deploy-key add`, and a failed or mismatched registration leaves that clone for a later sitting without printing the key's contents. Alternatively, upload those public keys to the named repositories manually, then repeat the ordinary dry run and apply. Existing users, keys, configuration and credentials survive a rerun; a clone whose key was not registered is left for the rerun. Each checkout gets its own unnamed `storytree doctor --join <project>` approval, never mint's existing identity or trunk approvals.
 
 After `claude setup-token`, put the new token through hidden standard input rather than an argument or a log:
 
@@ -84,11 +89,11 @@ After `claude setup-token`, put the new token through hidden standard input rath
     printf '%s\n' "$CLAUDE_TOKEN" | sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --apply
     unset CLAUDE_TOKEN
 
-The installer creates the `storytree_agents` library login and its read-only study login. The password is newly generated, reaches only the pool user's restrictive sign-in files, and is not copied from the owner. Creating the study role changes its password wherever that role already had a sign-in, including the old user's copy. No engine, cloud, evidence, backup or GitHub App credential is copied; replacement engine/cloud/evidence credentials belong to the rehearsal and drained cutover.
+The installer creates the `storytree_agents` library login and the pool-specific read-only `storytree_agents_study` login. The pool password is newly generated, reaches only the pool user's restrictive sign-in files, and is not copied from the owner. The study sign-in is saved as `storytree-study` in the pool user's `.pg_service.conf`, not in the owner's service file. No engine, cloud, evidence, backup or GitHub App credential is copied; replacement engine/cloud/evidence credentials belong to the rehearsal and drained cutover.
 
-The receipt exporter runs as the selected owner from the selected backup folder and mirrors only `manifest.json` and `uploaded.json` into `/var/lib/storytree-library-backup-receipts`. The new user's disabled `factory-health` service receives that folder through `STORYTREE_LIBRARY_BACKUPS`; the backup database files and Google credential stay with the owner. The owner's home is closed only after the first export succeeds. `sudo storytree-agent` starts an interactive Claude Code session as `storytree-agents` using only the fixed root-owned Claude, from `~storytree-agents/code/storytree03`; it starts no pool machinery.
+The receipt exporter runs as the selected owner from the selected backup folder and mirrors only `manifest.json` and `uploaded.json` into `/var/lib/storytree-library-backup-receipts`. The new user's disabled `factory-health` service receives that folder through `STORYTREE_LIBRARY_BACKUPS`; the backup database files and Google credential stay with the owner. The owner's home is closed only after the first export succeeds. `sudo storytree-agent` starts an interactive Claude Code session as the selected `--pool-user` using only the fixed root-owned Claude, from that user's `code/storytree03`; it starts no pool machinery.
 
-Bounded undo has the same two-step form and preserves both users, subordinate ids, database roles, clones, keys, App files and credentials. It removes only this sitting's launcher, disabled user units, receipt units and exported receipts, then calls the fixed token-helper installer's own undo. It never reopens the owner's home or starts the old pool:
+Bounded undo has the same two-step form and preserves both users, subordinate ids, database roles, clones, keys, App files and credentials. It removes only this sitting's launcher, disabled user units, receipt units and timestamp-id receipt entries, preserving foreign receipt files and folders, then calls the fixed token-helper installer's own undo. It never reopens the owner's home or starts the old pool:
 
     sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --undo
     sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --undo --apply

@@ -13,6 +13,10 @@ claude=""
 app_files=""
 apply_seen=0
 undo_seen=0
+upload_seen=0
+upload_keys=""
+upload_filter=""
+authorized_repos=""
 
 refuse() {
   printf 'install.sh: %s\n' "$1" >&2
@@ -33,6 +37,12 @@ while [ $# -gt 0 ]; do
       undo=1
       shift
       ;;
+    --upload-deploy-keys)
+      [ "$upload_seen" -eq 0 ] || refuse "--upload-deploy-keys may be given only once"
+      upload_seen=1
+      upload_keys=1
+      shift
+      ;;
     --owner|--pool-user|--node-dir|--claude|--app-files)
       [ $# -ge 2 ] || refuse "$1 needs a value"
       case "$2" in --*) refuse "$1 needs a value" ;; esac
@@ -49,6 +59,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+[ -z "$upload_keys" ] || [ -z "$undo" ] || refuse "--upload-deploy-keys cannot be combined with --undo"
 [ "$(id -u)" = 0 ] || refuse "run as root"
 [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || refuse "a non-root SUDO_USER is required"
 [ -n "$owner" ] && [ "$owner" != root ] || refuse "a non-root owner is required"
@@ -80,7 +91,10 @@ fi
 for command in sh cat cut dirname getent id openssl sha256sum useradd usermod loginctl systemctl runuser install mkdir chmod chown chgrp ln cp mv rm ssh-keygen git pnpm psql; do
   command -v "$command" >/dev/null 2>&1 || refuse "missing system command $command"
 done
-for path in "$plugin/box/token-helper/install.sh" "$plugin/box/agent-pool.json" "$plugin/box/run-lane.sh" "$checkout/packages/repo-checks/box/factory-health.service" "$checkout/packages/repo-checks/box/factory-health.timer" "$checkout/factory/plugins/session-manager/box/session-manager.service" "$checkout/factory/plugins/session-manager/box/session-manager.timer" "$checkout/factory/plugins/experiments/box/bench-sweep.service" "$checkout/factory/plugins/experiments/box/bench-sweep.timer" "$here/library-backup-status.mjs" "$here/study-role.mjs" "$checkout/packages/file-replacement/package.json" "$checkout/packages/file-replacement/src/index.ts" "$checkout/packages/file-replacement/src/rename-into-place.ts" "$here/storytree-library-backup-status.service" "$here/storytree-library-backup-status.timer" "$here/storytree-agent"; do
+if [ -n "$upload_keys" ]; then
+  command -v gh >/dev/null 2>&1 || refuse "missing system command gh"
+fi
+for path in "$plugin/box/token-helper/install.sh" "$plugin/box/agent-pool.json" "$plugin/box/run-lane.sh" "$plugin/box/ssh-retry.sh" "$checkout/packages/repo-checks/box/factory-health.service" "$checkout/packages/repo-checks/box/factory-health.timer" "$checkout/factory/plugins/session-manager/box/session-manager.service" "$checkout/factory/plugins/session-manager/box/session-manager.timer" "$checkout/factory/plugins/experiments/box/bench-sweep.service" "$checkout/factory/plugins/experiments/box/bench-sweep.timer" "$here/library-backup-status.mjs" "$here/study-role.mjs" "$checkout/packages/file-replacement/package.json" "$checkout/packages/file-replacement/src/index.ts" "$checkout/packages/file-replacement/src/rename-into-place.ts" "$here/storytree-library-backup-status.service" "$here/storytree-library-backup-status.timer" "$here/storytree-agent"; do
   [ -f "$path" ] || refuse "missing repository file $path"
 done
 
@@ -155,8 +169,42 @@ generate_deploy_keys() {
   run_as 'set -eu; retry=$1; shift; umask 077; mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; for spec; do key=${spec%%|*}; rest=${spec#*|}; host=${rest%%|*}; repo=${rest#*|}; path="$HOME/.ssh/$key"; if [ ! -f "$path" ]; then ssh-keygen -q -t ed25519 -N "" -f "$path"; fi; chmod 600 "$path"; printf "Deploy key %s for %s\n" "$path.pub" "$repo"; done; if [ ! -f "$HOME/.ssh/config" ]; then for spec; do key=${spec%%|*}; rest=${spec#*|}; host=${rest%%|*}; printf "Host %s\n  HostName github.com\n  User git\n  IdentityFile %s/.ssh/%s\n  IdentitiesOnly yes\n" "$host" "$HOME" "$key" >> "$HOME/.ssh/config"; done; fi; chmod 600 "$HOME/.ssh/config"; cp "$retry" "$HOME/.ssh/ssh-retry.sh"; chmod 700 "$HOME/.ssh/ssh-retry.sh"; git config --global --replace-all core.sshCommand "$HOME/.ssh/ssh-retry.sh"' "$plugin/box/ssh-retry.sh" storytree_deploy\|github.com-storytree\|storytree-ai/storytree factory_deploy\|github.com-factory\|HuaMick/storytree-factory website_deploy\|github.com-website\|storytree-ai/storytree-website docflow_deploy\|github.com-docflow\|storytree-ai/docflow little_forest_deploy\|github.com-little-forest\|storytree-ai/little-forest storytree-bench-slopcode_deploy\|github.com-storytree-bench-slopcode\|storytree-ai/storytree-bench-slopcode storytree-bench-lhtb_deploy\|github.com-storytree-bench-lhtb\|storytree-ai/storytree-bench-lhtb
 }
 
+upload_deploy_keys() {
+  [ -n "$upload_keys" ] || return 0
+  upload_filter=1
+  authorized_repos="|"
+  if [ -z "$apply" ]; then
+    local spec repo key
+    for spec in storytree-ai/storytree\|storytree_deploy storytree-ai/storytree-website\|website_deploy storytree-ai/docflow\|docflow_deploy storytree-ai/little-forest\|little_forest_deploy storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy HuaMick/storytree-factory\|factory_deploy; do
+      repo=${spec%%|*}
+      key=${spec#*|}
+      run env GH_CONFIG_DIR=/root/.config/gh gh repo deploy-key add "$key.pub" --repo "$repo"
+    done
+    return 0
+  fi
+  local actual_pool_home spec repo key destination listed pub
+  actual_pool_home="$(getent passwd "$pool_user" | cut -d: -f6)"
+  for spec in storytree-ai/storytree\|storytree_deploy\|code/storytree03 storytree-ai/storytree-website\|website_deploy\|code/storytree-website storytree-ai/docflow\|docflow_deploy\|code/docflow storytree-ai/little-forest\|little_forest_deploy\|code/little-forest storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy\|code/storytree-bench-slopcode HuaMick/storytree-factory\|factory_deploy\|.storytree/your-factory; do
+    repo=${spec%%|*}
+    destination=${spec##*|}
+    [ -d "$actual_pool_home/$destination/.git" ] && continue
+    spec=${spec#*|}
+    key=${spec%%|*}
+    pub="$actual_pool_home/.ssh/$key.pub"
+    if listed="$(GH_CONFIG_DIR=/root/.config/gh gh repo deploy-key list --repo "$repo" --json key)"; then
+      if printf '%s' "$listed" | "$node_dir/node" -e 'const fs=require("node:fs"); let text=""; process.stdin.on("data",(chunk)=>text+=chunk); process.stdin.on("end",()=>{ const identity=fs.readFileSync(process.argv[1],"utf8").trim().split(/\s+/).slice(0,2).join(" "); const matches=JSON.parse(text).some(({key})=>typeof key==="string" && key.trim().split(/\s+/).slice(0,2).join(" ")===identity); process.exitCode=matches?0:1; });' "$pub"; then
+        authorized_repos="${authorized_repos}${repo}|"
+        continue
+      fi
+    fi
+    if run env GH_CONFIG_DIR=/root/.config/gh gh repo deploy-key add "$pub" --repo "$repo"; then
+      authorized_repos="${authorized_repos}${repo}|"
+    fi
+  done
+}
+
 clone_projects() {
-  run_as 'set -eu; for spec; do name=${spec%%|*}; rest=${spec#*|}; project=${rest%%|*}; rest=${rest#*|}; host=${rest%%|*}; rest=${rest#*|}; repo=${rest%%|*}; key=${rest#*|}; if [ "$name" = factory ]; then destination="$HOME/.storytree/your-factory"; else destination="$HOME/code/$name"; fi; if [ ! -d "$destination/.git" ]; then if [ -n "$host" ]; then url="git@$host:$repo.git"; else url="https://github.com/$repo.git"; fi; if ! git clone "$url" "$destination"; then if [ -n "$key" ]; then printf "Deploy key %s for %s\n" "$HOME/.ssh/$key.pub" "$repo"; fi; continue; fi; fi; mkdir -p "$destination/.storytree"; if [ ! -f "$destination/.storytree/project.json" ]; then printf "{\"project\":\"%s\"}\n" "$project" > "$destination/.storytree/project.json"; fi; if [ -f "$destination/pnpm-lock.yaml" ]; then fingerprint=$(sha256sum "$destination/pnpm-lock.yaml"); fingerprint=${fingerprint%% *}; marker="$destination/.storytree/pool-user-pnpm-install.sha256"; if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$fingerprint" ]; then (cd "$destination" && pnpm install --frozen-lockfile); printf "%s\n" "$fingerprint" > "$marker"; fi; fi; done; if [ -d "$HOME/.storytree/your-factory" ]; then ln -s -f -n "$HOME/code/storytree03" "$HOME/.storytree/your-factory/storytree"; fi' storytree03\|storytree\|github.com-storytree\|storytree-ai/storytree\|storytree_deploy storytree-website\|storytree-website\|github.com-website\|storytree-ai/storytree-website\|website_deploy reward-access-website\|reward-access-website\|\|HuaMick/reward-access-website\| docflow\|docflow\|github.com-docflow\|storytree-ai/docflow\|docflow_deploy little-forest\|little-forest\|github.com-little-forest\|storytree-ai/little-forest\|little_forest_deploy storytree-bench-slopcode\|storytree-bench-slopcode\|github.com-storytree-bench-slopcode\|storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy factory\|voice\|github.com-factory\|HuaMick/storytree-factory\|factory_deploy
+  run_as 'set -eu; filter=$1; authorized=$2; shift 2; for spec; do name=${spec%%|*}; rest=${spec#*|}; project=${rest%%|*}; rest=${rest#*|}; host=${rest%%|*}; rest=${rest#*|}; repo=${rest%%|*}; key=${rest#*|}; if [ "$filter" = 1 ] && [ -n "$host" ]; then case "$authorized" in *"|$repo|"*) ;; *) continue ;; esac; fi; if [ "$name" = factory ]; then destination="$HOME/.storytree/your-factory"; else destination="$HOME/code/$name"; fi; if [ ! -d "$destination/.git" ]; then if [ -n "$host" ]; then url="git@$host:$repo.git"; else url="https://github.com/$repo.git"; fi; if ! git clone "$url" "$destination"; then if [ -n "$key" ]; then printf "Deploy key %s for %s\n" "$HOME/.ssh/$key.pub" "$repo"; fi; continue; fi; fi; mkdir -p "$destination/.storytree"; if [ ! -f "$destination/.storytree/project.json" ]; then printf "{\"project\":\"%s\"}\n" "$project" > "$destination/.storytree/project.json"; fi; if [ -f "$destination/pnpm-lock.yaml" ]; then fingerprint=$(sha256sum "$destination/pnpm-lock.yaml"); fingerprint=${fingerprint%% *}; marker="$destination/.storytree/pool-user-pnpm-install.sha256"; if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$fingerprint" ]; then (cd "$destination" && pnpm install --frozen-lockfile); printf "%s\n" "$fingerprint" > "$marker"; fi; fi; done; if [ -d "$HOME/.storytree/your-factory" ]; then ln -s -f -n "$HOME/code/storytree03" "$HOME/.storytree/your-factory/storytree"; fi' "$upload_filter" "$authorized_repos" storytree03\|storytree\|github.com-storytree\|storytree-ai/storytree\|storytree_deploy storytree-website\|storytree-website\|github.com-website\|storytree-ai/storytree-website\|website_deploy reward-access-website\|reward-access-website\|\|HuaMick/reward-access-website\| docflow\|docflow\|github.com-docflow\|storytree-ai/docflow\|docflow_deploy little-forest\|little-forest\|github.com-little-forest\|storytree-ai/little-forest\|little_forest_deploy storytree-bench-slopcode\|storytree-bench-slopcode\|github.com-storytree-bench-slopcode\|storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy factory\|voice\|github.com-factory\|HuaMick/storytree-factory\|factory_deploy
 }
 
 write_settings() {
@@ -169,7 +217,7 @@ install_user_units() {
 
 new_library_role() {
   local generate_script='set -eu; umask 077; mkdir -p "$HOME/.storytree/library-host"; if [ ! -f "$HOME/.storytree/library-host/postgres-password" ] && [ ! -f "$HOME/.storytree/library-host/postgres-password.new" ]; then openssl rand -hex 32 > "$HOME/.storytree/library-host/postgres-password.new"; fi'
-  local study_script='set -eu; if [ -f "$HOME/.storytree/library-host/postgres-password.new" ]; then mv "$HOME/.storytree/library-host/postgres-password.new" "$HOME/.storytree/library-host/postgres-password"; fi; printf "127.0.0.1:5432:*:storytree_agents:%s\n" "$(cat "$HOME/.storytree/library-host/postgres-password")" > "$HOME/.pgpass"; cp "$HOME/.pgpass" "$HOME/.storytree/library-host/pgpass"; chmod 600 "$HOME/.storytree/library-host/postgres-password" "$HOME/.storytree/library-host/pgpass" "$HOME/.pgpass"; if [ -d "$HOME/code/storytree03/.git" ]; then cd "$HOME/code/storytree03"; PATH="'"$runtime"':$PATH" node --import tsx "$HOME/code/storytree03/factory/plugins/micks-agent-runner/box/pool-user/study-role.mjs"; fi'
+  local study_script='set -eu; if [ -f "$HOME/.storytree/library-host/postgres-password.new" ]; then mv "$HOME/.storytree/library-host/postgres-password.new" "$HOME/.storytree/library-host/postgres-password"; fi; sign_in=$(cat "$HOME/.storytree/library-host/postgres-password"); update_pgpass() { temporary="$1.new"; pool_written=0; : > "$temporary"; if [ -f "$1" ]; then while IFS= read -r line || [ -n "$line" ]; do case "$line" in 127.0.0.1:5432:\*:storytree_agents:*) if [ "$pool_written" -eq 0 ]; then printf "127.0.0.1:5432:*:storytree_agents:%s\n" "$2"; pool_written=1; fi ;; *) printf "%s\n" "$line" ;; esac; done < "$1" > "$temporary"; fi; if [ "$pool_written" -eq 0 ]; then printf "127.0.0.1:5432:*:storytree_agents:%s\n" "$2" >> "$temporary"; fi; chmod 600 "$temporary"; mv "$temporary" "$1"; }; update_pgpass "$HOME/.pgpass" "$sign_in"; update_pgpass "$HOME/.storytree/library-host/pgpass" "$sign_in"; chmod 600 "$HOME/.storytree/library-host/postgres-password" "$HOME/.storytree/library-host/pgpass" "$HOME/.pgpass"; unset sign_in; if [ -d "$HOME/code/storytree03/.git" ]; then cd "$HOME/code/storytree03"; PATH="'"$runtime"':$PATH" node --import tsx "$HOME/code/storytree03/factory/plugins/micks-agent-runner/box/pool-user/study-role.mjs"; fi'
   run_as "$generate_script"
   if [ -n "$apply" ]; then
     local actual_pool_home password_file password
@@ -215,6 +263,12 @@ render_backup_unit() {
   run "$node_dir/node" -e 'const fs=require("node:fs"); const [template,destination,owner,source,receipts]=process.argv.slice(1); const quote=(value)=>JSON.stringify(value); const text=fs.readFileSync(template,"utf8").replace("@OWNER@",owner).replace("@BACKUP_SOURCE@",quote(source)).replace("@RECEIPTS@",quote(receipts)); fs.writeFileSync(destination,text,{mode:0o644});' "$here/storytree-library-backup-status.service" "$systemd_dir/storytree-library-backup-status.service" "$owner" "$backup_source" "$receipts"
 }
 
+render_launcher() {
+  local rendered="$owner_home/.storytree/storytree-agent"
+  run runuser -u "$owner" -- sh -c 'set -eu; while IFS= read -r line || [ -n "$line" ]; do case "$line" in pool_user=storytree-agents) printf "pool_user=%s\n" "$3" ;; *) printf "%s\n" "$line" ;; esac; done < "$1" > "$2"; chmod 700 "$2"' sh "$here/storytree-agent" "$rendered" "$pool_user"
+  run install -o root -g root -m 0755 "$rendered" /usr/local/bin/storytree-agent
+}
+
 setup() {
   if [ -z "$pool_home" ]; then
     run useradd --system --user-group --create-home --shell /usr/sbin/nologin "$pool_user"
@@ -222,6 +276,7 @@ setup() {
   run usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$pool_user"
   install_runtime
   generate_deploy_keys
+  upload_deploy_keys
   clone_projects
   write_settings
   install_user_units
@@ -245,12 +300,12 @@ setup() {
   run runuser -u "$owner" -- "$node_dir/node" "$here/library-backup-status.mjs" "$backup_source" "$receipts"
   run systemctl daemon-reload
   run systemctl enable --now storytree-library-backup-status.timer
-  run install -o root -g root -m 0755 "$here/storytree-agent" /usr/local/bin/storytree-agent
+  render_launcher
   run chmod 700 "$owner_home"
 }
 
 remove_setup() {
-  run rm -f /usr/local/bin/storytree-agent
+  run rm -f /usr/local/bin/storytree-agent "$owner_home/.storytree/storytree-agent"
   if [ -n "$pool_home" ]; then
     run_as 'set -eu; rm -f "$HOME/.config/systemd/user/factory-health.service" "$HOME/.config/systemd/user/factory-health.timer" "$HOME/.config/systemd/user/session-manager.service" "$HOME/.config/systemd/user/session-manager.timer" "$HOME/.config/systemd/user/bench-sweep.service" "$HOME/.config/systemd/user/bench-sweep.timer" "$HOME/.config/systemd/user/factory-health.service.d/library-backup-receipts.conf" "$HOME/storytree-lanes/run-lane.sh"'
   fi
@@ -259,7 +314,7 @@ remove_setup() {
   fi
   run rm -f "$systemd_dir/storytree-library-backup-status.service" "$systemd_dir/storytree-library-backup-status.timer"
   run systemctl daemon-reload
-  run rm -rf "$receipts"
+  run "$node_dir/node" -e 'const fs=require("node:fs"); const path=require("node:path"); const root=process.argv[1]; if (fs.existsSync(root)) for (const entry of fs.readdirSync(root)) if (/^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{8}$/.test(entry)) fs.rmSync(path.join(root,entry),{recursive:true,force:true});' "$receipts"
   if [ -f "$systemd_dir/storytree-github-token.service" ] || [ -d "$helper_copy" ]; then
     if [ -n "$apply" ]; then
       run "$helper" --undo --agents "$pool_user" --apply

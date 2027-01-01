@@ -189,6 +189,52 @@ test("7.32 · In a factory run, a plugin's *.browser.test.ts files run on Browse
   });
 });
 
+test("7.8, 7.32 · a factory run whose own test command dies leaving no report fails with no results, though a browser test file beside it passes", async (t) => {
+  const factory = reportingFactory(t, ['process.kill(process.pid, "SIGKILL");'], {
+    "plugins/cli/src/node.test.mjs": ['import { test } from "node:test";', 'test("1.1 it does a", () => {});'],
+    "plugins/cli/src/page.browser.test.ts": ['import { test } from "@storytree/browser-pictures/runner";', 'test("1.2 it does b", () => {});'],
+  });
+  const { code, results } = await runFactoryTests(factory, "plugins/cli", process.env);
+  assert.equal(results, undefined, `a run missing a report has no results, not a part of them: ${JSON.stringify(results)}`);
+  assert.notEqual(code, 0);
+});
+
+test("7.32 · a factory run in which one browser test file's runner dies leaving no report fails with no results, though the other tests report, and records nothing for the story, so --unrecorded runs the commit again", async (t) => {
+  const runner = 'import { test } from "@storytree/browser-pictures/runner";';
+  const factory = reportingFactory(t, [
+    'import { spawnSync } from "node:child_process";',
+    "process.exitCode = spawnSync(process.execPath, ['--test', ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1;",
+  ], {
+    "plugins/cli/src/node.test.mjs": ['import { test } from "node:test";', 'test("1.1 it does a", () => {});'],
+    "plugins/cli/src/early.browser.test.ts": [runner, 'test("1.2 it does b", () => {});'],
+    "plugins/cli/src/gone.browser.test.ts": [runner, 'test("1.3 it does c", () => { process.kill(process.ppid, "SIGKILL"); });'],
+    "plugins/cli/src/late.browser.test.ts": [runner, 'test("1.4 it does d", () => {});'],
+  });
+
+  await withLibrary(async (lib) => {
+    const numbers = ["1.1", "1.2", "1.3", "1.4"];
+    await lib.importPluginPlan("cli", { story: { title: "The cli" }, capabilities: [{ title: "1 · Working", contracts: numbers.map((number) => ({ title: `${number} · It works` })) }] });
+    const { stories } = await lib.projectTree();
+    const { contractIds } = contractsOf(stories[0]);
+    const lines = [];
+    const runs = [];
+    const record = () => recordFactory(lib, stories, factory, {
+      unrecorded: true,
+      log: (line) => lines.push(line),
+      error: (line) => lines.push(line),
+      runTests: async (folder) => (runs.push(await runFactoryTests(factory, folder, process.env)), runs.at(-1)),
+    });
+
+    const recorded = await record();
+    assert.equal(runs[0].results, undefined, `a run missing a report has no results, not a part of them: ${JSON.stringify(runs[0].results)}`);
+    assert.notEqual(runs[0].code, 0);
+    assert.equal(recorded, 1, lines.join("\n"));
+    for (const number of numbers) assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get(number)), [], `nothing is recorded for ${number}`);
+    assert.equal(await record(), 1, lines.join("\n"));
+    assert.equal(runs.length, 2, "the commit is not taken as recorded, so its tests are run again");
+  });
+});
+
 test("7.8 · a factory run that dies of a signal fails with no results, and `--factory` names the folder after it or else this computer's factory", async (t) => {
   const factory = mkdtempSync(path.join(tmpdir(), "factory-killed-"));
   t.after(() => removeTemp(factory));
@@ -436,6 +482,22 @@ function browserFactory(t) {
   t.after(() => removeTemp(linked));
 
   return { factory, linked };
+}
+
+function reportingFactory(t, command, files) {
+  const factory = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-no-report-")));
+  t.after(() => removeTemp(factory));
+  mkdirSync(path.join(factory, "node_modules", "@storytree"), { recursive: true });
+  symlinkSync(tsx, path.join(factory, "node_modules", "tsx"), "junction");
+  symlinkSync(browserPictures, path.join(factory, "node_modules", "@storytree", "browser-pictures"), "junction");
+  const written = { "scripts/test.mjs": command, "plugins/cli/package.json": ['{ "name": "cli", "type": "module" }'], ...files };
+  for (const [file, lines] of Object.entries(written)) {
+    mkdirSync(path.dirname(path.join(factory, file)), { recursive: true });
+    writeFileSync(path.join(factory, file), lines.join("\n"));
+  }
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "factory"], { cwd: factory });
+  return factory;
 }
 
 async function withLibrary(body) {

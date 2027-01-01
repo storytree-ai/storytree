@@ -450,8 +450,8 @@ test("15.103 · a `quality hear` run whose door exits before it listens fails, s
   assert.ok(said.includes("HEAR-DOOR-PRINTED") && said.includes("HEAR-DOOR-COMPLAINED"), `what it printed is said: ${said}`);
 });
 
-function checkoutWithDoor(): string {
-  const checkout = scratch("hear-checkout-", BESIDE_THE_SANDBOX);
+function checkoutWithDoor(base = BESIDE_THE_SANDBOX): string {
+  const checkout = scratch("hear-checkout-", base);
   voiceDoorIn(join(checkout, "factory"));
   writeFileSync(join(checkout, "package.json"), JSON.stringify({ type: "module" }));
   mkdirSync(join(checkout, ".storytree"));
@@ -474,6 +474,22 @@ test("15.102 · `quality hear` starts the door of `--factory`, over the checkout
 
   assert.equal(await heardBy(), join(checkout, "factory"));
   assert.equal(await heardBy(named), named);
+});
+
+test("15.102 · `quality hear` starts the door of a factory folder lying under /tmp, given as `--factory` or as that of a checkout lying there, though the sandbox has a /tmp of its own", ON_THE_BOX, async () => {
+  const factory = standInFactory(scratch("hear-base-", "/tmp"));
+  const checkout = checkoutWithDoor("/tmp");
+  const heardFrom = async (folder: string, given?: string) => {
+    const { env } = await hearing(given ?? join(folder, "factory"));
+    const { increment, pictures } = newIncrement();
+    await withEnv(env, () => hear({ increment, ask: JSON.stringify([{ tool: "who" }]), ...(given === undefined ? {} : { factory: given }) }, folder));
+    const [name] = readdirSync(pictures);
+    const { factory: answered, repo } = JSON.parse(readFileSync(join(pictures, name!), "utf8")) as { factory: string; repo: string };
+    return { factory: answered, repo };
+  };
+
+  assert.deepEqual(await heardFrom(ROOT, factory), { factory, repo: ROOT });
+  assert.deepEqual(await heardFrom(checkout), { factory: join(checkout, "factory"), repo: checkout });
 });
 
 test("15.103 · a `quality hear` run whose door dies part way fails, saying the door ended before answering that step, with the step before answered and saved, and leaves no process and no temp file", ON_THE_BOX, async () => {

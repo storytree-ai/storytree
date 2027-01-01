@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -623,5 +623,27 @@ test("15.106 · the drives brief of a line of his words gives the `quality hear`
     assert.equal(factoryIn(await briefedOn(change("b"), [other])), undefined, "another half with no voice door is no factory");
     assert.equal(factoryIn(await briefedOn(change("c"), [other, factory])), realpathSync.native(factory), "the factory half");
     assert.equal(factoryIn(await briefedOn(worktreeChange(factory))), realpathSync.native(factory), "the factory worktree read as the change itself");
+  });
+});
+
+test("15.106 · the drives brief's `quality hear` command puts a factory folder whose path holds a space in quotes, whole, after `--factory`", async (t) => {
+  const parent = mkdtempSync(join(tmpdir(), "qa words spaced "));
+  t.after(() => removeTemp(parent));
+  const factory = join(parent, "the factory");
+  renameSync(factoryCheckout(), factory);
+  await withLibrary(async (library, storytree) => {
+    const { increment, reviews } = await world(library, storytree, [{ line: LINE, places: [LIST] }]);
+    const coded = sliceChange(increment, "code");
+    await reviewPlan(library, reviews, increment);
+    const brief = await reviews.brief(library, coded, worktreeChange(factory));
+    await reviews.take(library.name, coded, sliceReturn(brief));
+
+    const text = drivesText(await drivesPrompt(library, await reviews.drives(library.name, increment)));
+
+    const command = text.split("\n").find((one) => one.includes("quality hear"));
+    assert.ok(command, `the drives brief gives the quality hear command:\n${text}`);
+    const named = /--factory "([^"]+)"/.exec(command)?.[1];
+    assert.ok(named !== undefined, `the folder is given in quotes: ${command}`);
+    assert.equal(realpathSync.native(named), realpathSync.native(factory));
   });
 });

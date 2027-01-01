@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { connectionString } from "@storytree/library";
-import { verb,VerbRefusal, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
+import { verb, VerbRefusal, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
 import { readLibrary, storytreeHome } from "@storytree/project-and-caller";
 
 import type { OnDatabase, SharedOptions } from "./workspaces.js";
@@ -22,7 +22,7 @@ async function cluster<T>(body: (admin: import("pg").Client, server: string, sha
     throw new VerbRefusal("An experiment's arms are made on the Postgres cluster that holds your library, on this machine: run this where the library setting is a postgres address on 127.0.0.1 (the Mint box).");
   }
   const pg = (await import("pg")).default;
-  const signedIn = (database: string) => new pg.Client({ connectionString: connectionString({ address: library.address }, database) });
+  const signedIn = (database: string) => new pg.Client({ connectionString: connectionString({ address: library.address }, database) }).on("error", () => {});
   const admin = signedIn("postgres");
   const onDatabase: OnDatabase = async (database, inside) => {
     const client = signedIn(database);

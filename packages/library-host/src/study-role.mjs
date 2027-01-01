@@ -32,6 +32,7 @@ function splitService(text, service) {
 
 async function within(server, database, body) {
   const client = new pg.Client({ ...server, database });
+  client.on('error', () => {});
   await client.connect();
   try { return await body(client); } finally { await client.end(); }
 }
@@ -81,12 +82,12 @@ export async function studyRole({ url, serviceFile, dryRun = false, role = 'stor
   }
 }
 
-async function main(args) {
+export async function main(args, { home = homedir(), server } = {}) {
   if (args.length > 1 || (args.length === 1 && args[0] !== '--dry-run')) throw new Error('Usage: study-role.mjs [--dry-run]');
-  const password = (await readFile(path.join(homedir(), '.storytree/library-host/postgres-password'), 'utf8')).trim();
-  const { user, host, port } = restorer(password);
+  const password = (await readFile(path.join(home, '.storytree/library-host/postgres-password'), 'utf8')).trim();
+  const { user, host, port } = { ...restorer(password), ...server };
   await studyRole({ url: `postgres://${user}:${encodeURIComponent(password)}@${host}:${port}/postgres`,
-    serviceFile: path.join(homedir(), '.pg_service.conf'), dryRun: args.length === 1 });
+    serviceFile: path.join(home, '.pg_service.conf'), dryRun: args.length === 1 });
 }
 
 if (startedDirectly(import.meta.url)) {

@@ -1025,9 +1025,9 @@ test("waits for its finish mark", async () => {
   assert.equal(JSON.parse(readFileSync(slot, "utf8")).pid, first.child.pid, "a run given a server's url leaves the first's slot");
 
   const second = run(quick);
-  await waitUntil(() => /waiting for another pnpm test/.test(second.output()) || second.child.exitCode !== null, 60_000, "the second run to say it waits");
+  await waitUntil(() => /waiting for another run/.test(second.output()) || second.child.exitCode !== null, 60_000, "the second run to say it waits");
   assert.equal(second.child.exitCode, null, second.output());
-  assert.match(second.output(), new RegExp(`waiting for another pnpm test \\(pid ${first.child.pid}, files: tests/waits\\.test\\.mjs, started [^)]+\\) in this worktree`), second.output());
+  assert.match(second.output(), new RegExp(`waiting for another run \\(pid ${first.child.pid}, files: tests/waits\\.test\\.mjs, started [^)]+\\) in this worktree`), second.output());
   assert.doesNotMatch(second.output(), /test Postgres:/, "the waiting run starts no Postgres while the first holds the worktree");
 
   writeFileSync(finish, "");

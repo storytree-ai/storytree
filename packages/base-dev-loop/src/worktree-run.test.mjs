@@ -105,7 +105,7 @@ test("4.31 · a passing EPERM, EACCES or EBUSY reading a live run's record does 
     assert.equal(readFileSync(file, "utf8"), elsewhere(process.ppid), `${code}: the live run's record is left as it was`);
     assert.deepEqual(result, { stopped: true }, code);
     assert.equal(said.length, 1, `${code}: ${said.join(" | ")}`);
-    assert.match(said[0], new RegExp(`waiting for another pnpm test \\(pid ${process.ppid}, units: packages/forest, started 2026-11-10T05:37:00\\.000Z\\)`), code);
+    assert.match(said[0], new RegExp(`waiting for another run \\(pid ${process.ppid}, units: packages/forest, started 2026-11-10T05:37:00\\.000Z\\)`), code);
   }
 });
 
@@ -218,13 +218,19 @@ test("4.31 · of two runs that meet one dead run's record at once, only one hold
   assert.equal(holding.length, 1, "one run holds the worktree, not both");
 });
 
-test("4.31 · a worktree's test run is held by one live run at a time: a second waits, saying so and naming the first's pid, what it runs and when it started, takes it once the first lets it go, and takes over a run whose process has gone", async (t) => {
+test("4.31 · a worktree's test run is held by one live run at a time: a second waits, saying so and naming the first's pid, what it runs and when it started, takes it once the first lets it go, and takes over a run whose process has gone; a coverage survey holding it is called another run, never a pnpm test", async (t) => {
   const work = path.join(folder(t, "worktree-run-"), ".pgtest");
   const other = path.join(work, "run.json");
   const first = await takeWorktreeRun(work, { what: "files: a.test.mjs" });
   assert.deepEqual((({ pid, what }) => ({ pid, what }))(JSON.parse(readFileSync(other, "utf8"))), { pid: process.pid, what: "files: a.test.mjs" }, "the first run holds it");
 
   first.release();
+  writeFileSync(other, JSON.stringify({ pid: process.ppid, token: "elsewhere", what: "a `pnpm survey:coverage` run", startedAt: "2026-11-10T05:37:00.000Z" }));
+  const surveyed = [];
+  assert.deepEqual(await takeWorktreeRun(work, { what: "files: b.test.mjs", log: (line) => surveyed.push(line), everyMs: 5, stopped: () => true }), { stopped: true });
+  assert.equal(surveyed.length, 1, surveyed.join(" | "));
+  assert.doesNotMatch(surveyed[0], /pnpm test/);
+  assert.match(surveyed[0], new RegExp(`waiting for another run \\(pid ${process.ppid}, a \`pnpm survey:coverage\` run, started 2026-11-10T05:37:00\\.000Z\\) in this worktree`));
   writeFileSync(other, JSON.stringify({ pid: process.ppid, token: "elsewhere", what: "units: packages/forest", startedAt: "2026-11-10T05:37:00.000Z" }));
   const said = [];
   let taken = false;
@@ -234,7 +240,7 @@ test("4.31 · a worktree's test run is held by one live run at a time: a second 
   await waitUntil(() => looks >= 3, 10_000, "the second run to look again while the first holds it");
   assert.equal(taken, false, "the second run waits while the first holds the worktree");
   assert.equal(said.length, 1, "it says so once, not at every look");
-  assert.match(said[0], new RegExp(`waiting for another pnpm test \\(pid ${process.ppid}, units: packages/forest, started 2026-11-10T05:37:00\\.000Z\\) in this worktree`));
+  assert.match(said[0], new RegExp(`waiting for another run \\(pid ${process.ppid}, units: packages/forest, started 2026-11-10T05:37:00\\.000Z\\) in this worktree`));
   rmSync(other);
   const secondRun = await second;
   assert.deepEqual((({ pid, what }) => ({ pid, what }))(JSON.parse(readFileSync(other, "utf8"))), { pid: process.pid, what: "files: b.test.mjs" }, "the second run holds it now");
@@ -300,9 +306,9 @@ test("waits for its finish mark", async () => {
   secondRun.stderr.on("data", (chunk) => { secondOutput += chunk; });
   const secondEnded = new Promise((resolve) => secondRun.on("close", resolve));
   t.after(() => { if (secondRun.exitCode === null) secondRun.kill(); });
-  await waitUntil(() => /waiting for another pnpm test/.test(secondOutput) || secondRun.exitCode !== null, 60_000, "the second run to say it waits");
+  await waitUntil(() => /waiting for another run/.test(secondOutput) || secondRun.exitCode !== null, 60_000, "the second run to say it waits");
   assert.equal(secondRun.exitCode, null, secondOutput);
-  assert.match(secondOutput, new RegExp(`test harness: waiting for another pnpm test \\(pid ${firstRun.pid}, files: tests/waits\\.test\\.mjs, started [^)]+\\) in this worktree`), secondOutput);
+  assert.match(secondOutput, new RegExp(`test harness: waiting for another run \\(pid ${firstRun.pid}, files: tests/waits\\.test\\.mjs, started [^)]+\\) in this worktree`), secondOutput);
   assert.doesNotMatch(secondOutput, /test Postgres:/, "the waiting run starts no Postgres while the first holds it");
 
   if (process.platform !== "win32") {
@@ -312,7 +318,7 @@ test("waits for its finish mark", async () => {
     stoppedRun.stderr.on("data", (chunk) => { stoppedOutput += chunk; });
     const stoppedEnded = new Promise((resolve) => stoppedRun.on("close", resolve));
     t.after(() => { if (stoppedRun.exitCode === null) stoppedRun.kill(); });
-    await waitUntil(() => /waiting for another pnpm test/.test(stoppedOutput) || stoppedRun.exitCode !== null, 60_000, "the third run to say it waits");
+    await waitUntil(() => /waiting for another run/.test(stoppedOutput) || stoppedRun.exitCode !== null, 60_000, "the third run to say it waits");
     stoppedRun.kill("SIGINT");
     assert.equal(await stoppedEnded, 130, stoppedOutput);
     assert.doesNotMatch(stoppedOutput, /test Postgres:/, "the stopped run started no Postgres");

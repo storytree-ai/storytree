@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { judgeAgainst, ownRoles, syncGuidance } from "./build-guidance.mjs";
 import { BUDGETS, driftOf, expectedFiles, judgeDrift, orphanSources, overBudget, ownView, readRoles, REGION_END, REGION_START, rolesChangedSince, sourcesOf } from "./guidance.mjs";
@@ -1405,9 +1406,7 @@ const SIBLINGS_LANDED = "Step one, the sibling's. Step two. Step three.";
 const MINE = "Outcome of Story author, mine";
 const ROLE_FILES = [".claude/agents/story-author.md", ".codex/agents/story-author.toml"];
 
-async function midMerge(t, { ownEdit }) {
-  const url = process.env.STORYTREE_TEST_PG_URL;
-  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+function asSessionMe(t) {
   const env = ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID"];
   const saved = Object.fromEntries([...env, "STORYTREE_SESSION_ID"].map((name) => [name, process.env[name]]));
   t.after(() => {
@@ -1420,10 +1419,17 @@ async function midMerge(t, { ownEdit }) {
   process.env.STORYTREE_SESSION_ID = "me";
   useHome(t, "postgres");
   const experiment = `t-${randomBytes(4).toString("hex")}`;
-  const project = `x-${experiment}-map-off`;
   const settingsFile = path.join(process.env.STORYTREE_HOME, "settings.json");
   const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
   writeFileSync(settingsFile, JSON.stringify({ ...settings, experiment: { name: experiment, arm: "map-off" } }));
+  return experiment;
+}
+
+async function midMerge(t, { ownEdit }) {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+  const experiment = asSessionMe(t);
+  const project = `x-${experiment}-map-off`;
   const { openActivityLog, forgetProjectActivity } = await reach(storytree, "@storytree/session-management");
 
   const owner = await connect({ url });
@@ -1475,6 +1481,7 @@ async function midMerge(t, { ownEdit }) {
   const before = new Map(ROLE_FILES.map((file) => [file, ownEdit ? base.get(file).replace("Outcome of Story author", MINE) : base.get(file)]));
   if (ownEdit) {
     await library.editNote(role.id, { outcome: MINE }, { actor: "session:me" });
+    for (const edited = Math.floor(Date.now() / 1000); Math.floor(Date.now() / 1000) === edited; ) await delay(20);
     for (const [file, text] of before) write(file, text);
   } else write("README.md", "the branch's own work\n");
   commit(ahead(0), "the branch's work");
@@ -1490,7 +1497,11 @@ async function midMerge(t, { ownEdit }) {
       utimesSync(path.join(root, file), later, later);
     }
   };
-  return { root, library, role, merge, putBack };
+  const stageOurs = () => {
+    git(ahead(0), "checkout", "HEAD", "--", ...ROLE_FILES);
+    assert.equal(git(ahead(0), "status", "--porcelain", "--", ...ROLE_FILES), "", "git status is empty for the role files");
+  };
+  return { root, library, role, merge, putBack, stageOurs };
 }
 
 function assertCheckFails(root) {
@@ -1525,6 +1536,14 @@ test("4.14 · with a merge of origin/main uncommitted, the check fails role file
   await library.editNote(role.id, { role: "Role of Story author, the third's" }, { actor: "session:third" });
   merge();
   putBack();
+  assertCheckFails(root);
+});
+
+test("4.14 · with a merge of origin/main uncommitted, the check fails role files resolved to this branch's own committed text and staged, which lacks the edit landed on main, although a third session has since made an unlanded edit to the same role", async (t) => {
+  const { root, library, role, merge, stageOurs } = await midMerge(t, { ownEdit: true });
+  merge();
+  stageOurs();
+  await library.editNote(role.id, { role: "Role of Story author, the third's" }, { actor: "session:third" });
   assertCheckFails(root);
 });
 

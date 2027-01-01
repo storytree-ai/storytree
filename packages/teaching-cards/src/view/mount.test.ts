@@ -110,13 +110,13 @@ test("3.1 · a target off screen puts its card in the corner, and the next card 
   const { host, store } = page();
   const kept = journal(store);
   const teaching = mountTeaching(host, { journal: kept, locate: () => undefined });
-  teaching.take({ tree: { stories: [{ id: "story_a", capabilities: [{ id: "cap_a", proposed: true }] }], arcs: [] }, changes: [], lines: [] });
+  teaching.take({ tree: { stories: [{ id: "story_a", capabilities: [{ id: "cap_a", status: "proposed" }] }], arcs: [] }, changes: [], lines: [] });
   const card = host.querySelector<HTMLElement>(".teaching-card")!;
   assert.equal(card.dataset.kind, "story");
   assert.ok(card.classList.contains("teaching-card-corner"));
   assert.equal(host.querySelectorAll(".teaching-card").length, 1);
   assert.deepEqual(kept.seen().map(one => one.kind), ["story"]);
-  teaching.take({ tree: { stories: [{ id: "story_a", capabilities: [{ id: "cap_a", proposed: true }] }], arcs: [] }, changes: [], lines: [] });
+  teaching.take({ tree: { stories: [{ id: "story_a", capabilities: [{ id: "cap_a", status: "proposed" }] }], arcs: [] }, changes: [], lines: [] });
   card.querySelector<HTMLButtonElement>("[data-dismiss]")!.click();
   assert.equal(host.querySelector<HTMLElement>(".teaching-card")!.dataset.kind, "capability");
   host.querySelector<HTMLButtonElement>(".teaching-card [data-dismiss]")!.click();
@@ -129,7 +129,7 @@ test("3.1 · End tour on any card takes it away with every card still waiting, a
   const { host, store } = page();
   const kept = journal(store);
   const teaching = mountTeaching(host, { journal: kept, locate: () => undefined });
-  const grown = { tree: { stories: [{ id: "story_a", capabilities: [{ id: "cap_a", proposed: true }] }], arcs: [] }, changes: [], lines: [] };
+  const grown = { tree: { stories: [{ id: "story_a", capabilities: [{ id: "cap_a", status: "proposed" as const }] }], arcs: [] }, changes: [], lines: [] };
   teaching.take(grown);
   host.querySelector<HTMLButtonElement>(".teaching-card [data-end]")!.click();
   assert.ok(host.querySelector(".teaching-card") === null, "the capability's card waiting behind it never shows");

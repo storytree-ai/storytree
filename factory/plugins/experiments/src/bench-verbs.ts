@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { verb, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
+import { poolLanes } from "@storytree/session-management/schedules/pool-record";
 
 import type { BenchSweep } from "./benches.js";
 
@@ -31,7 +32,7 @@ const sweepVerb = verb({
       const fields = record.fields as { status?: string; outcome?: { date?: string } };
       return fields.status === "closed" ? fields.outcome?.date : undefined;
     };
-    const sweep = await sweepBenches({ under: [path.join(homedir(), "storytree-lanes"), path.join(homedir(), "storytree-experiments")], now: new Date(), apply, closedOn });
+    const sweep = await sweepBenches({ under: [await poolLanes(), path.join(homedir(), "storytree-experiments")], now: new Date(), apply, closedOn });
     return { text: render(sweep, apply) };
   },
 });

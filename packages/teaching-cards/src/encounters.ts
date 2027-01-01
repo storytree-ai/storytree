@@ -12,7 +12,7 @@ export type Target =
 export interface Encounter { kind: Kind; target: Target }
 
 export interface MapReading {
-  tree: { stories: readonly { id: string; capabilities: readonly { id: string; proposed: boolean }[] }[]; arcs: readonly { id: string }[] };
+  tree: { stories: readonly { id: string; capabilities: readonly { id: string; status: string }[] }[]; arcs: readonly { id: string }[] };
   changes: readonly { type: string; recordId: string; action: string; record: { fields: Record<string, unknown> } }[];
   lines: readonly { kind: string; capability?: string | undefined; increment?: string | undefined }[];
   factory?: boolean;
@@ -45,7 +45,7 @@ export function encounters({ tree, changes, lines, factory = false }: MapReading
   const claimed = lines.find(line => line.kind === "claimed" && parts.some(one => one.capability.id === line.capability));
   const held = parts.find(one => one.capability.id === claimed?.capability);
   if (held !== undefined) found.set("claim", part(held));
-  const built = parts.find(one => !one.capability.proposed);
+  const built = parts.find(one => one.capability.status !== "proposed");
   if (built !== undefined) found.set("health", part(built));
   const decision = live.find(change => change.type === "decision");
   if (decision !== undefined) found.set("decision", { kind: "note", note: decision.recordId });

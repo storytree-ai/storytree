@@ -134,7 +134,7 @@ export function runnerReruns(runs) {
   return { runs, why: why.join("; ") };
 }
 
-const named = (run) => ({ id: run.id, url: run.url, job: run.job, ...(run.security?.length ? { security: run.security } : {}), ...(run.failed !== undefined ? { failed: run.failed } : {}) });
+const named = (run) => ({ id: run.id, url: run.url, job: run.job, ...(run.security?.length ? { security: run.security } : {}), ...(run.failed !== undefined ? { failed: run.failed } : {}), ...(run.attempt > 1 ? { attempt: run.attempt, repo: run.repo } : {}) });
 
 export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_LIMIT_MS }) {
   const published = (run) => run.sha === release.sha;
@@ -213,6 +213,8 @@ const verdictsSaid = (failed) => {
   return failed.length ? `The check's verdict lines:\n${failed.map((line) => `- ${line}`).join("\n")}` : "The run ended before the check gave a verdict.";
 };
 
+const earlierAttempts = ({ id, attempt, repo }) => attempt ? ` The log command reads only the latest attempt, number ${attempt}. For ${attempt === 2 ? "attempt 1" : `attempts 1 to ${attempt - 1}`}, \`gh api repos/${repo}/actions/runs/${id}/attempts/<n>/jobs\` lists an attempt's jobs and shows whether it ran a step, and \`gh api repos/${repo}/actions/jobs/<job>/logs\` prints a job's log.` : "";
+
 function fixBrief({ release, alarm, tail, n, limit, name, findings }) {
   return `# Release fix session ${n} of ${limit}: releases are stopped
 
@@ -222,7 +224,7 @@ already rerun once; a release attempt only the runner failed was rerun on a grow
 
 Your job is to get releases moving and nothing else. Work from {checkout} and follow its AGENTS.md as the session-orchestrator.
 - First name your row: \`pnpm storytree session name "${name}"\`.
-- Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${RELEASE_ARC} (\`pnpm storytree arc show ${RELEASE_ARC}\`).
+- Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${RELEASE_ARC} (\`pnpm storytree arc show ${RELEASE_ARC}\`).${earlierAttempts(alarm.run)}
 - A fix in the code: queue an increment for it on ${RELEASE_ARC}, make its workspace (it claims it), build it to a green \`pnpm gate\`
   in the foreground, open a NON-DRAFT pull request and hand it over: \`node {runner}/watch.mjs hand <pr> <increment>\`.
   Then record it, so no second session starts while it lands: \`node {runner}/watch.mjs release-fix --pr <pr>\`.
@@ -247,7 +249,7 @@ The pool's watcher started you: ${alarm.why}. A red nightly is a red on main (AD
 ${said ? `\n${said}\n` : ""}${nightly.about ? `\n${nightly.about}\n` : ""}
 Your job is to ${nightly.job} and nothing else. Work from {checkout} and follow its AGENTS.md as the session-orchestrator.
 - First name your row: \`pnpm storytree session name "${name}"\`.
-- Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${nightly.arc} (\`pnpm storytree arc show ${nightly.arc}\`).
+- Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${nightly.arc} (\`pnpm storytree arc show ${nightly.arc}\`).${earlierAttempts(alarm.run)}
 - A fix in the code: queue an increment for it on the arc that owns what failed (${nightly.otherwise ?? `${nightly.arc} when none does`}), make its workspace
   (it claims it), build it to a green \`pnpm gate\` in the foreground, open a NON-DRAFT pull request and hand it over:
   \`node {runner}/watch.mjs hand <pr> <increment>\`. Then record it, so no second session starts while it lands:

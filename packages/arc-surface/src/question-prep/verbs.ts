@@ -7,7 +7,7 @@ import type { Library, Storytree } from "@storytree/library";
 import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 import { questionsToPrep } from "@storytree/session-management/schedules/prechecks";
-import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
+import { homeDir, poolLanes, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 import { workRecords } from "@storytree/work-records";
 
@@ -167,12 +167,12 @@ const prepWake = verb({
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised, each `<project>:<question>` when in another project the pool record names; none for an end-mark wake" },
     precheck: { kind: "switch", describe: "also prep and score every question the questions-to-prep precheck selects" },
     held: { kind: "text", optional: true, describe: "why the box is held, named in the line; prep still starts" },
-    dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
+    dir: { kind: "text", optional: true, describe: "the prep folder; question-prep in the pool's lanes folder unless given" },
   },
   async act({ questions: given = [], precheck, held, dir }, context: PrepContext) {
     refuseMisshapen(given);
     const home = homeDir();
-    const lanes = path.join(home, "storytree-lanes");
+    const lanes = await poolLanes(home);
     if (!existsSync(path.join(lanes, "run-lane.sh"))) {
       const asked = [...given, ...(precheck === true ? ["--precheck"] : [])].join(" ");
       throw new VerbRefusal(`Question prep starts only on the Mint box, whose lane runner (${path.join(lanes, "run-lane.sh")}) starts its session, and this computer has none. Run it there over ssh: ssh mint 'cd ~/code/storytree03 && pnpm -s storytree schedule prep-wake ${asked}'`);

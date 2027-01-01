@@ -169,6 +169,14 @@
             "by": "test-criterion",
             "reason": "A test can feed the watcher a run red on several shards, one of them naming no capture, and read the brief and the question."
           }
+        },
+        {
+          "title": "13.11 · A nightly fix brief on a rerun run names how to read its earlier attempts",
+          "description": "`gh run view <run> --log-failed` reads only a run's latest attempt, and prints nothing when no runner took that attempt's job. So when the red run a nightly fix brief names is past its first attempt, the brief for any listed nightly says that command reads only the latest attempt, says which earlier attempts there are, and gives the commands that read them: an attempt's jobs (`gh api repos/<repo>/actions/runs/<run>/attempts/<n>/jobs`), which show whether each ran a step, and a job's log (`gh api repos/<repo>/actions/jobs/<job>/logs`), with the run's own repository and number filled in. A run on its first attempt has no earlier one, and its brief names none. (increment_d81b54b3788f, found as friction_95dabbad07cc)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a red nightly at its first and at a later attempt and read each brief."
+          }
         }
       ]
     },
@@ -651,6 +659,14 @@
             "by": "test-criterion",
             "reason": "A test can record a fix pull request on a release stop, say it merged after or before the alarm's run, or never, move the clock past the limit, and count the fix sessions and questions."
           }
+        },
+        {
+          "title": "19.5 · A release fix brief on a rerun run names how to read its earlier attempts",
+          "description": "A release fix session's brief, whether its alarm names a release attempt or main's CI run, treats a run past its first attempt as 13.11 has the nightly brief do: it says `gh run view <run> --log-failed` reads only the latest attempt, says which earlier attempts there are, and gives the commands that read an attempt's jobs and a job's log, with the run's own repository and number filled in. A run on its first attempt names none. (increment_d81b54b3788f, found as friction_95dabbad07cc)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a release alarm on a run at its first and at a later attempt and read each brief."
+          }
         }
       ]
     },
@@ -1038,6 +1054,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run the command with each such argument on a fixture folder holding files a sweep would delete, and compare the folder, the error and the exit code."
+          }
+        },
+        {
+          "title": "27.7 · One command prints the lanes folder the pool configuration names, and the sweep and the hand-dispatch scripts work in that folder",
+          "description": "`node src/lanes-folder.mjs` prints the folder the pool keeps its files in: `lanes` in this machine's pool configuration, its ~ the home of the user running it, or ~/storytree-lanes when the machine has no configuration of its own. The box's scripts and units ask it instead of naming a folder. With no --lanes the sweep sweeps that folder and its timer logs there; box/launch-pool-hand.sh and box/launch-pool-after.sh write their briefs, logs and status there. (increment_c17fbf5bb578)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command, the sweep and each script with a home whose configuration names another folder, and with none, and read what it prints and where it writes."
           }
         }
       ]

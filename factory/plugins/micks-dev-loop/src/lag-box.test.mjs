@@ -9,10 +9,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { heavyLockOf, reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
-import * as lagBox from "./lag-box.mjs";
-import { actionStates, decide, lagVerdicts, makeCheckouts, openHistory, recordLagVerdicts, runBounded, runLimitMs, statusText } from "./lag-box.mjs";
 import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
+
+delete process.env.AGENT_POOL_CONFIG;
+delete process.env.LANES_DIR;
+const lagBox = await import("./lag-box.mjs");
+const { actionStates, decide, lagVerdicts, makeCheckouts, openHistory, recordLagVerdicts, runBounded, runLimitMs, statusText } = lagBox;
 
 const { waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
 const { connect } = await reach(checkout, "@storytree/library");

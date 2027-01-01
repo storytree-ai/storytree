@@ -34,6 +34,7 @@ import { readTestLine } from "./test-line.mjs";
 const exec = promisify(execFile);
 const start = Date.parse("2026-10-06T00:00:00Z");
 const command = (script) => [process.execPath, "-e", script, "--"];
+const capOwnSwap = () => "{ const fs = require('node:fs'); fs.writeFileSync('/sys/fs/cgroup' + /^0::(.*)$/m.exec(fs.readFileSync('/proc/self/cgroup', 'utf8'))[1] + '/memory.swap.max', '256M'); }";
 const receipt = `console.log(JSON.stringify({args:process.argv.slice(1),cwd:process.cwd(),token:process.env.CLAUDE_CODE_OAUTH_TOKEN,keys:['OPENAI_API_KEY','CODEX_API_KEY','CODEX_ACCESS_TOKEN','ANTHROPIC_API_KEY'].filter(k=>process.env[k]),stdin:require('node:fs').readFileSync(0,'utf8')})); console.error('engine stderr');`;
 
 async function lane(t) {
@@ -1336,7 +1337,7 @@ test("1.27 · a lane whose engine runs out of its scope's memory is killed alone
   const told = [];
   options.storytree = async (args) => (told.push(args), args[0] === "noticeboard"
     ? `1 claim now:\n  - increment increment_abc  Claude Code ${session} (gone, on claude/increment-abc-x), since 2026-10-06T00:00:00Z: build\n` : "");
-  options.commands.claude = command(`process.title = 'oom-probe-1.27'; console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); const held = []; for (;;) held.push(Buffer.alloc(1e6, 1));`);
+  options.commands.claude = command(`${capOwnSwap()} process.title = 'oom-probe-1.27'; console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); const held = []; for (;;) held.push(Buffer.alloc(1e6, 1));`);
   const code = await runLane(options);
   assert.equal(code, OUT_OF_MEMORY);
   assert.ok(![SIGNALED, 75, 0].includes(OUT_OF_MEMORY));
@@ -1365,7 +1366,8 @@ test("1.31 · a lane killed out of memory leaves residue naming its scope's larg
     return "";
   };
   const grower = "/* holder-grows-1.31 */ const held = []; for (let n = 0; n < 20; n++) held.push(Buffer.alloc(5e6, 1)); process.send('held'); setInterval(() => {}, 1000);";
-  options.commands.claude = command(`process.title = 'oom-probe-1.31';
+  options.commands.claude = command(`${capOwnSwap()}
+    process.title = 'oom-probe-1.31';
     const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grower)}], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     child.once('message', () => setTimeout(() => { const held = []; setInterval(() => held.push(Buffer.alloc(1e6, 1)), 5); }, 20 * ${options.holdersEveryMs}));`);
   assert.equal(await runLane(options), OUT_OF_MEMORY);

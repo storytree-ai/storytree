@@ -1,11 +1,10 @@
-import { parse } from "@babel/parser";
-
 import type { CodeEdge, EdgeFile, StorySurvey, SurveyedFile, SurveyedTest } from "@storytree/library";
 
 import type { Edge, LanguageReader, SourceFile, SurveyPackage } from "./language-reader.js";
 import { declarationsIn, homeOf } from "./capability-json.js";
 import { ALSO_OWNED, packageOf, packagesOf } from "./package-of.js";
 import { pythonReader } from "./python-reader.js";
+import { syntaxOf } from "./syntax-of.js";
 import { calledTitles, proofTitles } from "./test-titles.js";
 import { aliasTargets } from "./tsconfig.js";
 
@@ -94,25 +93,6 @@ function namesOf(clause: string): Edge["names"] {
     const [name, as] = part.split(/(?<!\s)\s+as\s+/);
     return [name!.trim(), (as ?? name!).trim()] as const;
   });
-}
-
-function syntaxOf(file: SourceFile, tokens = false): ReturnType<typeof parse> | undefined {
-  let text = file.text;
-  for (;;) {
-    try {
-      return parse(text, {
-        sourceType: "unambiguous", errorRecovery: true, allowUndeclaredExports: true,
-        createImportExpressions: true, attachComment: false, tokens,
-        plugins: ["decorators-legacy", ...(/\.[cm]?tsx?$/.test(file.path) ? ["typescript" as const] : []), ...(/\.[jt]sx$/.test(file.path) ? ["jsx" as const] : [])],
-      });
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      const at = (error as SyntaxError & { pos?: number }).pos ?? text.length;
-      const end = Math.max(text.lastIndexOf("\n", at - 1), text.lastIndexOf(";", at - 1));
-      if (end < 0) return undefined;
-      text = text.slice(0, end);
-    }
-  }
 }
 
 type Facts = {

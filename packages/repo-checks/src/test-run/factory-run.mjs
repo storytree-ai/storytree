@@ -95,9 +95,9 @@ export async function runFactoryTests(factory, folder, env) {
       await start(["--import", "tsx", path.join("scripts", "test.mjs"), ...named], { NODE_OPTIONS: options }, report);
     }
     for (const [at, file] of browser.entries()) {
-      const { browserTestCommand } = await runnerOf(path.join(root, file));
       const results = path.join(work, `browser-${at}.xml`);
-      const command = browserTestCommand({ root, files: [file], output: path.join(work, `browser-${at}`), results });
+      const run = { root, files: [file], output: path.join(work, `browser-${at}`), results };
+      const command = browserCommand(path.join(root, file), run, path.join(work, `browser-${at}.json`), own);
       await start(command.args, command.env, results);
     }
     const whole = runs.every(({ xml }) => xml.includes("<testsuites"));
@@ -107,11 +107,16 @@ export async function runFactoryTests(factory, folder, env) {
   }
 }
 
-function runnerOf(file) {
+function browserCommand(file, run, out, env) {
   const runner = "@storytree/browser-pictures/runner";
-  let found = runner;
+  let found = import.meta.resolve(runner);
   try {
     found = pathToFileURL(createRequire(file).resolve(runner)).href;
   } catch {}
-  return import(found);
+  const script = `import { writeFileSync } from "node:fs";
+const [found, run, out] = process.argv.slice(1);
+const { browserTestCommand } = await import(found);
+writeFileSync(out, JSON.stringify(browserTestCommand(JSON.parse(run))));`;
+  execFileSync(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", script, found, JSON.stringify(run), out], { env, stdio: "inherit" });
+  return JSON.parse(readFileSync(out, "utf8"));
 }

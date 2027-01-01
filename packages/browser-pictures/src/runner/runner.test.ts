@@ -211,18 +211,18 @@ test("says where", () => writeFileSync("output.log", test.info().project.outputD
 });
 
 test("5.5 · the command runs installed Chrome when the environment names no browser", async () => {
-  const brands = "brands.log";
+  const asked = "channel.log";
   const run = onePageRun("runner-chrome-", `
 import { writeFileSync } from "node:fs";
-test("opens a page", async ({ page }) => {
-  await page.route("https://fixture.invalid/", route => route.fulfill({ contentType: "text/html", body: "<p>here</p>" }));
-  await page.goto("https://fixture.invalid/");
-  writeFileSync(${JSON.stringify(brands)}, JSON.stringify(await page.evaluate(() => navigator.userAgentData.brands.map(each => each.brand))));
+test("opens a page", async ({ page, channel }) => {
+  await page.setContent("<p>here</p>");
+  writeFileSync(${JSON.stringify(asked)}, String(channel));
 });`);
-  const ran = await runnerCommand(run);
+  const noBundled = path.join(run.root, "no-bundled-browsers");
+  mkdirSync(noBundled);
+  const ran = await runnerCommand(run, { PLAYWRIGHT_BROWSERS_PATH: noBundled });
   assert.equal(ran.status, 0, ran.output);
-  const found = JSON.parse(readFileSync(path.join(run.root, brands), "utf8")) as string[];
-  assert.ok(found.includes("Google Chrome"), found.join(", "));
+  assert.equal(readFileSync(path.join(run.root, asked), "utf8"), "chrome", ran.output);
 });
 
 test("5.5 · the command leaves a channel the environment names in place of installed Chrome", async () => {

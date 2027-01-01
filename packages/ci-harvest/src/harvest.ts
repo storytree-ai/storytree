@@ -1,5 +1,6 @@
 import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
 import type { Library, RecordType, SchemaRecord, WriteOptions } from "@storytree/library";
+import { pullRepository, type PrCutover } from "@storytree/library/pr-cutover";
 
 import type { GitHub } from "@storytree/ci-health";
 import { investigateFlakyTest, placeOf } from "@storytree/ci-health/investigate";
@@ -170,6 +171,7 @@ export interface HarvestLedger {
 }
 
 export interface HarvestSource {
+  readonly repository?: string;
   failedRuns(since: Date): Promise<readonly FailedRun[]>;
   successfulRuns?(since: Date): Promise<readonly FailedRun[]>;
   facts(run: FailedRun): Promise<RunFacts>;
@@ -195,7 +197,7 @@ export interface HarvestCounts {
 
 type FrontDoor = ReturnType<typeof workRecords<Library>>;
 
-export type HarvestLibrary = Pick<Library, "projectTree" | "writeKnowledge" | "list"> & Pick<FrontDoor, "investigateFlake" | "editIncrement">;
+export type HarvestLibrary = Pick<Library, "projectTree" | "writeKnowledge" | "list" | "prCutover"> & Pick<FrontDoor, "investigateFlake" | "editIncrement">;
 
 function capabilityOf(library: Awaited<ReturnType<Library["projectTree"]>>, contract: string | undefined): string | undefined {
   if (contract === undefined) return undefined;
@@ -211,7 +213,7 @@ type Increments = Awaited<ReturnType<FrontDoor["listIncrements"]>>;
 interface Routing {
   library: HarvestLibrary; write: WriteOptions; counts: Tally; recorded: Set<string>; written: SchemaRecord<"escape">[];
   investigations: Set<string>; treeOf: () => Promise<Awaited<ReturnType<Library["projectTree"]>>>; increments: Increments;
-  frictions: ReadonlyMap<string, string>; source: HarvestSource;
+  frictions: ReadonlyMap<string, string>; source: HarvestSource; cutover: PrCutover | undefined;
 }
 
 function recordedKeys(patterns: readonly SchemaRecord<"escape">[]): Set<string> {
@@ -260,15 +262,18 @@ async function flakyTests(library: HarvestLibrary, increments: Increments, sorte
 
 type Earlier = { readonly id: string; readonly lacksFix: boolean };
 
-async function earlierOf({ increments, frictions, source }: Routing, run: FailedRun, one: SortedTest): Promise<Earlier | undefined> {
+async function earlierOf({ increments, frictions, source, cutover }: Routing, run: FailedRun, one: SortedTest): Promise<Earlier | undefined> {
   const { fixture } = one;
   const named = (fixture === undefined || fixture === null ? undefined : answeredBy(increments, frictions, fixture.key, run.id)) ?? answeredBy(increments, frictions, one.test, run.id);
   if (named !== undefined) return { id: named, lacksFix: false };
   const key = testKey(fixture?.key ?? one.test);
-  for (const { id, fields } of increments) {
-    const pr = /^#?(\d+)$/.exec(fields.outcome?.pr ?? "")?.[1];
-    if (fields.outcome?.disposition !== "landed" || pr === undefined || testKey(fields.fixesTest ?? "") !== key) continue;
-    if (source.contains !== undefined && !(await source.contains(run, Number(pr)))) return { id, lacksFix: true };
+  const { repository } = source;
+  if (repository === undefined) return undefined;
+  for (const { id, fields: { outcome, fixesTest } } of increments) {
+    if (outcome?.disposition !== "landed" || outcome.pr === undefined || testKey(fixesTest ?? "") !== key) continue;
+    if (pullRepository(cutover, outcome.pr, outcome.date, repository) !== repository) continue;
+    const pr = Number(outcome.pr.match(/\d+/g)!.at(-1));
+    if (source.contains !== undefined && !(await source.contains(run, pr))) return { id, lacksFix: true };
   }
   return undefined;
 }
@@ -423,7 +428,7 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   const flaky = await flakyTests(library, increments, sortedRuns);
   const remedied = increments.some(({ fields }) => (fields.remedies ?? []).length > 0);
   const frictions = new Map(remedied ? (await library.list("friction" as RecordType)).map(({ id, fields }) => [id, JSON.stringify(fields)]) : []);
-  const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments, frictions, source };
+  const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments, frictions, source, cutover: await library.prCutover() };
   await routeRuns(routing, sortedRuns, flaky, marks, now, windowMs);
   await routeGreenRuns(routing, greenRuns, done, source, marks, now);
   await writeEscaped(routing);
@@ -507,6 +512,7 @@ export function gitHubSource(github: GitHub, repository: string, watcher: Watche
     return (unit) => decided.full || decided.dirs.includes(unit);
   };
   return {
+    repository,
     async failedRuns(since) {
       const day = since.toISOString().slice(0, 10);
       const runs = [...await listed(`${api}/actions/runs?status=failure&created=>=${day}`), ...await listed(`${api}/actions/runs?status=timed_out&created=>=${day}`)];

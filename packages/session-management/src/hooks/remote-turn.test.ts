@@ -7,15 +7,15 @@ import { setLibrary } from "@storytree/project-and-caller";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { AFTER_TOOL } from "./at-once.js";
 import { DEADLINE_MS, GUARDED_DEADLINE_MS, hookDeadline, REMOTE_DEADLINE_MS } from "./deadlines.js";
-import { EDIT_GATE } from "./edit-gate.js";
 import { OBSERVE_STEP } from "./shell-edits.js";
+import { SHELL_GUARD } from "./shell-guard.js";
 import { remoteLibrary, takeTurn, TURN_FILE } from "./remote-turn.js";
 
-test("3.51 over a wss:// library a hook nothing waits for may run 50 s, inside Claude Code's 60 s; hooks the agent waits for keep their deadlines", () => {
-  assert.equal(hookDeadline([AFTER_TOOL], OBSERVE_STEP.floorMs, true), REMOTE_DEADLINE_MS);
+test("3.51 over a wss:// library a hook nothing waits for may run 50 s, inside Claude Code's 60 s; the shell guard and ordinary hooks keep their deadlines", () => {
+  assert.equal(hookDeadline([AFTER_TOOL], OBSERVE_STEP.floorMs, true, "claude-code"), REMOTE_DEADLINE_MS);
   assert.ok(REMOTE_DEADLINE_MS < 60_000);
-  assert.equal(hookDeadline([EDIT_GATE], OBSERVE_STEP.floorMs, true), GUARDED_DEADLINE_MS);
-  assert.equal(hookDeadline([], OBSERVE_STEP.floorMs, true), DEADLINE_MS);
+  assert.equal(hookDeadline([SHELL_GUARD], OBSERVE_STEP.floorMs, true, "claude-code"), GUARDED_DEADLINE_MS);
+  assert.equal(hookDeadline([], OBSERVE_STEP.floorMs, true, "claude-code"), DEADLINE_MS);
   assert.ok(hookDeadline([AFTER_TOOL], OBSERVE_STEP.floorMs, false) < REMOTE_DEADLINE_MS);
 });
 

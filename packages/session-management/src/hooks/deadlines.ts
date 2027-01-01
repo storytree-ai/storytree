@@ -11,9 +11,11 @@ import { SHELL_GUARD } from "./shell-guard.js";
 export const DEADLINE_MS = 5_000;
 export const GUARDED_DEADLINE_MS = 9_000;
 export const REMOTE_DEADLINE_MS = 50_000;
+export const REMOTE_GUARDED_DEADLINE_MS = 40_000;
 export const UPKEEP_DEADLINE_MS = 20_000;
 
-export function hookDeadline(flags: readonly string[], observeMs = OBSERVE_STEP.floorMs, remote = false): number {
+export function hookDeadline(flags: readonly string[], observeMs = OBSERVE_STEP.floorMs, remote = false, harness = ""): number {
+  if (remote && harness === "claude-code" && flags.includes(EDIT_GATE)) return REMOTE_GUARDED_DEADLINE_MS;
   if (flags.includes(EDIT_GATE) || flags.includes(SHELL_GUARD)) return GUARDED_DEADLINE_MS;
   if (remote && flags.includes(AFTER_TOOL)) return REMOTE_DEADLINE_MS;
   const ordinary = DEADLINE_MS + Math.max(0, Math.min(observeMs, OBSERVE_STEP.ceilingMs) - OBSERVE_STEP.floorMs);

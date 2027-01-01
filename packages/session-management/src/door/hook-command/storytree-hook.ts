@@ -17,7 +17,7 @@ export function hookCommand({ declaredCapabilities, readsCode, isCode, guardMs }
   setTimeout(() => {
     atDeadline();
     process.exit(0);
-  }, Math.max(process.argv.includes(UPKEEP) ? UPKEEP_DEADLINE_MS : hookDeadline(process.argv.slice(3), limitOf(storytreeHome(), OBSERVE_STEP), remoteLibrary(storytreeHome())), guardMs ?? 0)).unref();
+  }, Math.max(process.argv.includes(UPKEEP) ? UPKEEP_DEADLINE_MS : hookDeadline(process.argv.slice(3), limitOf(storytreeHome(), OBSERVE_STEP), remoteLibrary(storytreeHome()), process.argv[2]), guardMs ?? 0)).unref();
   process.on("uncaughtException", () => process.exit(0));
   process.on("unhandledRejection", () => process.exit(0));
   const [harness = "", ...flags] = process.argv.slice(2);

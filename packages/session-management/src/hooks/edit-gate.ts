@@ -8,12 +8,18 @@ import { piEdit, piSession } from "./pi.js";
 import { antigravityEdit, antigravitySession } from "./antigravity.js";
 import { withDeadline } from "./deadlines.js";
 import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
+import { remoteLibrary } from "./remote-turn.js";
 import { isSelfNamed, selfNamedEdit } from "./self-named.js";
 import type { HookFailure } from "./failures.js";
 
 export const EDIT_GATE = "--edit-gate";
 
 export const EDIT_GATE_STEP: Step = { name: "edit-gate", floorMs: 3_000, ceilingMs: 8_000 };
+export const REMOTE_EDIT_GATE_MS = 30_000;
+
+export function editGateLimit(harness: string, home: string): number {
+  return harness === "claude-code" && remoteLibrary(home) ? REMOTE_EDIT_GATE_MS : limitOf(home, EDIT_GATE_STEP);
+}
 
 export function editIn(harness: string, input: unknown): { session: string; folder: string; files: EditedFile[] } | undefined {
   if (typeof input !== "object" || input === null) return undefined;
@@ -93,7 +99,7 @@ export function refusalAnswer(harness: string, reason: string, ask = false): str
 export async function editGate(harness: string, input: unknown, declared: DeclaredCapabilities | undefined, locate: LocateOptions | undefined, home: string, failed: (stage: HookFailure["stage"], error: unknown) => void, gateMs?: number, readsCode?: ReadsCode, isCode?: ReadsCode): Promise<string | undefined> {
   const edit = editIn(harness, input);
   if (edit === undefined || declared === undefined) return undefined;
-  const limit = gateMs ?? limitOf(home, EDIT_GATE_STEP);
+  const limit = gateMs ?? editGateLimit(harness, home);
   try {
     const result = await withinLimit(EDIT_GATE_STEP, limit, gateMs === undefined ? home : undefined, (limitMs) => refusalFor(harness, edit, declared, locate, home, failed, limitMs, readsCode, isCode));
     const refusal = result.late ? undefined : result.answer;

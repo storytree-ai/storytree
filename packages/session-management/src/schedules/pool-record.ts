@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -65,8 +66,11 @@ export async function poolCloud(home: string = homeDir()): Promise<PoolCloud | u
 
 export async function poolLanes(home: string = homeDir()): Promise<string> {
   if (process.env.LANES_DIR) return process.env.LANES_DIR;
-  const pool = await readJson(process.env.AGENT_POOL_CONFIG || path.join(home, ".storytree", "agent-pool.json"));
-  return expanded(typeof pool?.lanes === "string" ? pool.lanes : "~/storytree-lanes", home);
+  const named = process.env.AGENT_POOL_CONFIG;
+  const file = named || path.join(home, ".storytree", "agent-pool.json");
+  const pool = await readJson(file);
+  const unnamed = named || existsSync(file) ? "~/.storytree/agent-pool" : "~/storytree-lanes";
+  return expanded(typeof pool?.lanes === "string" ? pool.lanes : unnamed, home);
 }
 
 export async function liveCloudLanes(home: string = homeDir()): Promise<number> {

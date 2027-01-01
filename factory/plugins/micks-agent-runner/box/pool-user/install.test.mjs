@@ -165,8 +165,12 @@ test("40.2 · --undo is dry-run-first, applies only its printed bounded removal 
   const undone = await box.run(["--undo", "--apply"]);
   succeeded(undone, "applied undo");
   assert.deepEqual(topLevel(undone).map((call) => call.words), appliedPlan(dry.stdout, box.helperInstaller));
+  assert.ok(named(undone, "systemctl").some((call) => call.words.includes("disable") && call.words.includes("--now") && call.words.includes("storytree-library-backup-status.timer")), `the first undo disables the receipt timer: ${listed(undone.calls)}`);
+  assert.ok(named(undone, "helper-installer").some((call) => call.words.includes("--undo") && call.words.includes("--apply")), `the first undo applies the helper's own undo: ${listed(undone.calls)}`);
   const again = await box.run(["--undo", "--apply"]);
   succeeded(again, "repeated undo");
+  assert.equal(named(again, "systemctl").some((call) => call.words.includes("disable") && call.words.includes("--now")), false, `repeated undo does not disable an already-removed unit: ${listed(again.calls)}`);
+  assert.equal(named(again, "helper-installer").length, 0, `repeated undo does not invoke the already-removed helper installer: ${listed(again.calls)}`);
   noSecrets(undone);
   noSecrets(again);
 });
@@ -202,6 +206,9 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   assert.ok(text.includes(join(box.nodeDir, "node")), `the discovered Node is installed for the pool: ${text}`);
   assert.ok(text.includes(box.claude), `the discovered Claude executable is installed for the pool: ${text}`);
   assert.match(text, /pnpm/);
+  assert.ok(named(done, "cp").some((call) => call.words.includes("-a") && call.words.includes("/opt/storytree-agents/bin") && (call.words.includes(box.nodeDir) || call.words.includes(`${box.nodeDir}/.`))), `the complete Node and Corepack layout is installed: ${text}`);
+  assert.deepEqual(named(done, "ln").find((call) => call.words.includes("/opt/storytree-agents/pnpm"))?.words, ["ln", "-s", "-f", "-n", "bin/pnpm", "/opt/storytree-agents/pnpm"], `pnpm links into the complete Corepack layout: ${text}`);
+  assert.equal(named(done, "install").some((call) => call.words.at(-1) === "/opt/storytree-agents/pnpm"), false, `the single pnpm launcher is not dereferenced into place: ${text}`);
   const keys = named(done, "ssh-keygen");
   assert.equal(new Set(keys.map((call) => call.words[call.words.indexOf("-f") + 1])).size, 7, `seven distinct deploy keys: ${text}`);
   const clones = named(done, "git").filter((call) => call.words[1] === "clone");
@@ -220,6 +227,26 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
     if (key.startsWith(box.root)) assert.equal(statSync(key).mode & 0o777, 0o600, `${key} is private`);
   }
   noSecrets(done);
+});
+
+test("40.3 · every doctor --join follows global library settings, storytree_agents role creation and study-role generation", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "doctor join ordering");
+  const settingsAt = done.calls.findIndex((call) => call.words.some((word) => word.includes(".storytree/0.3/settings.json")));
+  const roleAt = done.calls.findIndex((call) => basename(call.words[0]) === "psql" && /CREATE ROLE storytree_agents/i.test(call.stdin));
+  const studyAt = done.calls.findIndex((call) => call.words.some((word) => word.includes("study-role.mjs")));
+  const doctors = named(done, "pnpm").filter((call) => call.words.includes("doctor") && call.words.includes("--join"));
+  assert.ok(settingsAt >= 0, `global library settings are written: ${listed(done.calls)}`);
+  assert.ok(roleAt >= 0, `the storytree_agents role is created: ${listed(done.calls)}`);
+  assert.ok(studyAt >= 0, `the study role is generated: ${listed(done.calls)}`);
+  assert.equal(doctors.length, 7, `all six projects and the voice factory are joined: ${listed(done.calls)}`);
+  for (const doctor of doctors) {
+    const doctorAt = done.calls.indexOf(doctor);
+    assert.ok(doctorAt > settingsAt, `settings precede ${doctor.words.join(" ")}`);
+    assert.ok(doctorAt > roleAt, `role creation precedes ${doctor.words.join(" ")}`);
+    assert.ok(doctorAt > studyAt, `study-role generation precedes ${doctor.words.join(" ")}`);
+  }
 });
 
 test("40.3 · rerun preserves existing pool configuration and credentials and copies no owner engine, cloud or evidence credential", { skip }, async (t) => {
@@ -267,6 +294,18 @@ test("40.4 · apply invokes the fixed helper installer with --node after the poo
       assert.ok(!restart.words.some((word) => word.startsWith("user@") && word !== "user@42001.service"), `only the pool user's manager restarts: ${restart.words.join(" ")}`);
     }
   }
+});
+
+test("40.4 · rootless Docker info runs as the pool user with that user's runtime, Docker socket and session bus", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "rootless Docker setup");
+  const docker = named(done, "docker").find((call) => call.words.includes("info"));
+  assert.ok(docker, `docker info is invoked: ${listed(done.calls)}`);
+  assert.equal(docker.runAs, POOL_USER, `Docker does not run as root: ${docker.words.join(" ")}`);
+  assert.equal(docker.environment.XDG_RUNTIME_DIR, "/run/user/42001", "the pool user's actual runtime directory is used");
+  assert.equal(docker.environment.DOCKER_HOST, "unix:///run/user/42001/docker.sock", "Docker uses the pool user's rootless socket");
+  assert.equal(docker.environment.DBUS_SESSION_BUS_ADDRESS, "unix:path=/run/user/42001/bus", "the rootless setup uses the pool user's session bus");
 });
 
 test("40.4 · lanes and repository unit configuration are written before any enabled receipt unit, while every old and new pool service, dispatcher, watcher and agent timer stays stopped", { skip }, async (t) => {

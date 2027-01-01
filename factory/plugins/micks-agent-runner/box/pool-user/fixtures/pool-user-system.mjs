@@ -164,7 +164,17 @@ function standIn(root, name, args, command = name) {
     return 0;
   }
   const stdin = name === "psql" ? readInput() : "";
-  record(root, { words: [command, ...args], stdin: redacted(stdin), cwd: process.cwd(), runAs: process.env.STORYTREE_TEST_RUNUSER ?? "root" });
+  record(root, {
+    words: [command, ...args],
+    stdin: redacted(stdin),
+    cwd: process.cwd(),
+    runAs: process.env.STORYTREE_TEST_RUNUSER ?? "root",
+    environment: {
+      XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+      DOCKER_HOST: process.env.DOCKER_HOST,
+      DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS
+    }
+  });
   if (callCount(root) === world.failAt) {
     console.error(`synthetic failure at ${name}`);
     return 74;

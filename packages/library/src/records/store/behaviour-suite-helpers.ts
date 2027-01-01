@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 
 import type { HistoryEntry, RecordEnvelope, Transactions } from "./types.js";
 
-export type ContractEntry = readonly [number: string, title: string, body: (store: Transactions) => Promise<void>];
-
 export const RACERS = 8;
 
 export function assertTimestamp(value: unknown, what: string): void {

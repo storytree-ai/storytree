@@ -37,10 +37,39 @@ export async function withAdmin<T>(fn: (client: pg.Client) => Promise<T>, databa
   const url = new URL(testAdminUrl());
   if (database !== undefined) url.pathname = `/${encodeURIComponent(database)}`;
   const client = new pg.Client({ connectionString: url.href });
+  client.on("error", () => {});
   await client.connect();
   try {
     return await fn(client);
   } finally {
     await client.end();
+  }
+}
+
+export type AsDatabase = <T>(database: string, body: (client: pg.Client) => Promise<T>) => Promise<T>;
+
+export async function withLibraryRole(role: string, body: (asRole: AsDatabase, server: string) => Promise<void>): Promise<void> {
+  const password = randomBytes(12).toString("hex");
+  await withAdmin((client) => client.query(`CREATE ROLE "${role}" LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD '${password}'`));
+  const server = new URL(testAdminUrl());
+  server.username = role;
+  server.password = "";
+  const asRole: AsDatabase = async (database, inside) => {
+    const url = new URL(server.href);
+    url.password = password;
+    url.pathname = `/${encodeURIComponent(database)}`;
+    const client = new pg.Client({ connectionString: url.href });
+    client.on("error", () => {});
+    await client.connect();
+    try {
+      return await inside(client);
+    } finally {
+      await client.end();
+    }
+  };
+  try {
+    await body(asRole, server.href);
+  } finally {
+    await withAdmin((client) => client.query(`DROP ROLE IF EXISTS "${role}"`));
   }
 }

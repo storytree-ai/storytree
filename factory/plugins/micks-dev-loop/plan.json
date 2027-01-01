@@ -115,6 +115,14 @@
             "by": "test-criterion",
             "reason": "A test can give ownView a note's history in which this session edits one field and another session, named as landed, later adds a skill, and read the view's fields and the skill files expectedFiles names; and can read the landed sessions from a git repository with a merge commit naming an increment and an activity log holding that increment's claims. And can judge a drifted skill file whose only rendering write is a landed session's, with this session's earlier edit of the note, and read it as the branch's own."
           }
+        },
+        {
+          "title": "4.14 · While a merge of origin/main is uncommitted, the guidance build and check read the branch's base as the merge will leave it: text landed on main is kept, and a file still holding the text main replaced fails the check",
+          "description": "With a merge in progress the branch's base on origin/main is the common ancestor of origin/main and the merge of HEAD and MERGE_HEAD, not HEAD's old one. So another session's role or skill edit that the merge brings in counts as landed (4.13): the build, run to resolve a conflict in generated guidance, never writes the branch's old text back over it, and the check fails a generated file put back to that old text, or resolved to the branch's own copy, as the branch's own drift, even when a third session has since edited the same role and not landed it. The gate's choice of whether to run the check (7.1) reads the branch's changes from the same base, so a file put back to its text at the old base still counts as changed. Remedies friction_64e97bfb3eed (increment_9c9df51e5c8c), where a build before the merge commit removed main's landed text from two files on PR #2215 and the check passed.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can merge origin/main into a branch without committing, run the build and the check as a session of that branch, and read main's landed text kept in the file, the check failing on a file put back to the old text, and the gate's reading naming that file as changed."
+          }
         }
       ]
     },
@@ -2012,6 +2020,14 @@
             "by": "test-criterion",
             "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
           }
+        },
+        {
+          "title": "15.107 · A code or test slice's brief also asks one check for a defect no other check names, a failure the reviewer can state and never a preference; `quality take` refuses a return leaving it unanswered, or a hit of it that does not say in `fails` the input or state that makes the code fail, recording nothing, and records such a hit, its words ending with that input or state, as one that stands until it is answered and that `quality ledger` counts on a line of its own; a plan's and a whole change's brief ask no such check",
+          "description": "storytree increment_4b6710ef74df (arc_72704c6c7703, friction_b52064290b20): in two drill reviews the reviewer saw a spread that throws once its list is large enough, no check named it, and it reached the session only as prose beside a review with no hits.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which checks each slice's brief asks, the take's refusals, the hit standing until it is answered and the ledger's own count of it."
+          }
         }
       ]
     },
@@ -3665,6 +3681,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can remove a field and the assertion comparing it on two values, run the report with its own runner, and read the weakening unconfirmed, and read it confirmed when the field still holds values."
+          }
+        },
+        {
+          "title": "25.34 · An assertion a paired test loses is not listed when the change adds to that test an assertion of the same matcher and the same expected value whose subject is the old one but for one or more calls in it, the subject itself or a call inside it, that keep every old argument, in order and first, and gain one or more after them; one such added assertion answers one lost one, and one whose subject changed in any other way, whose matcher or expected value changed or whose matcher states no expected value, whose gaining call is slice, subarray, substring, substr or split, or whose old subject the change's own added assertions still check with that matcher or a looser one, is listed as before",
+          "description": "The report paired a lost assertion with an added one by its subject's text, so a tested function that gained a parameter read as an assertion removed: assert.deepEqual(patchEdits(patch), edits) turned assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits) was hit 9882 on increment_298822185f2a, and a no-weakening rejection could not be confirmed (25.11). An end or limit gained by slice, subarray, substring, substr or split cuts away part of what was checked, so it stays listed. A matcher states an expected value when it is one of the equality and length matchers, assert.match or doesNotMatch, assert.throws or rejects given a second argument that is not a string (a string there is a message), or expect's toContain, toContainEqual, toMatch, toMatchObject or toThrow given an argument. Not promised: an argument gained before or between the old ones, and any other matcher, such as assert.ok(f(a)), assert.throws(() => f(a)) or toHaveProperty, which takes more than one value. The hit stood on packages/session-management/package.json, which the change does not touch, because 25.7 puts the weakenings under a contract amended in the library (3.91 there) on the package.json naming its story. friction_ded0b0fe5cfb, increment_251704701f16.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose asserted call, alone or inside a larger subject, gains an argument at its end and read no weakening, and read it listed when an old argument, the function, the matcher or the expected value changed with it."
           }
         }
       ]

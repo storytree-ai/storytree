@@ -817,7 +817,7 @@
           }
         },
         {
-          "title": "8.62 · The lag window and the Tailscale byte samples keep their files in the lanes folder the pool configuration names, ~/storytree-lanes when it names none",
+          "title": "8.62 · The lag window and the Tailscale byte samples keep their files in the lanes folder the pool configuration names, ~/storytree-lanes on a machine with no pool configuration",
           "description": "The lag window's folder (lag-box) and the byte samples (tailscale-bytes/samples.jsonl) are in the folder micks-agent-runner's pool configuration gives, which is also where the pool reads the stop file a lag window writes (8.49). (increment_c17fbf5bb578)",
           "proof": {
             "by": "test-criterion",

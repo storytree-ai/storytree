@@ -15,7 +15,7 @@ export async function takeWorktreeRun(work, { what, log = console.log, everyMs =
   try {
     for (let taken = lock.take(); !taken.held; taken = lock.take()) {
       const { holder } = taken;
-      const who = holder === null ? `a run whose record could not be read (${file})` : `another pnpm test (pid ${holder.pid}, ${holder.what}, started ${holder.startedAt})`;
+      const who = holder === null ? `a run whose record could not be read (${file})` : `another run (pid ${holder.pid}, ${holder.what}, started ${holder.startedAt})`;
       const line = `waiting for ${who} in this worktree, which holds its test Postgres (${path.join(path.basename(work), "data")}); this run starts once it ends`;
       if (line !== said) log(line);
       said = line;

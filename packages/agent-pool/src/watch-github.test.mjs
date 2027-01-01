@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fc, propertyCheck } from "@storytree/property-checks";
 
 import { asRun, HOME, isFixSession, onMain, failedOnQueue, queueOutcome, queueRemovals, readFailures, readPull, reachOf, jobFields, lookOnGitHub, readScan, scanSetup, watchOnce } from "./watch.mjs";
-import { askedGh } from "./testing/asked-gh.mjs";
+import { askedGh } from "./testing/watcher/asked-gh.mjs";
 import { at, minutes, box, pull, failed, passed, red, handOff, saved, logged, job, ci } from "./testing/watch-box.mjs";
 
 const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });

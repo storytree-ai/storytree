@@ -30,8 +30,24 @@ function unreadWrites(main: string, away: string): [string, RegExp][] {
     asWritten(`D="${away}"; D+=/sub; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`(D="${away}"); echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; (D=src); echo x > $D/cart.ts`, "$D", "cart.ts"),
-    asWritten("D=$(mktemp -d 2>/dev/null) && echo x > $D/cart.ts", "$D", "cart.ts"),
     asWritten(`D="${away}"; D=$(mktemp -d 2>/dev/null); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d >/dev/null) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d >/dev/null)/sub && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d &>/dev/null)/sub && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d 2>&1)/sub && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D=$(mktemp -d 2>"${away}/err.log")/sub && echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d 2>/dev/null || echo src) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d | cat)/sub && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d -q)/sub && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(pwd)/sub && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d)/$ELSEWHERE && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d)/$(pwd) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`if true; then D="${away}"; echo x > $D/cart.ts; fi`, "$D", "cart.ts"),
+    asWritten(`if false; then :; else D="${away}"; echo x > $D/cart.ts; fi`, "$D", "cart.ts"),
+    asWritten(`{ D="${away}"; echo x > $D/cart.ts; }`, "$D", "cart.ts"),
+    asWritten(`for f in a b; do if true; then D="${away}"; fi; done; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`for f in a b; do D="${away}" true; echo x > $D/cart.ts; done`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; for f in a b; do D=src; done; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten("D=$(mktemp -d | cat) && echo x > $D/cart.ts", "$D", "cart.ts"),
     asWritten(`D="${away}"; D=$(mktemp -d | cat); echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten("D=$(mktemp -d -t x-XXXXXX) && echo x > $D/cart.ts", "$D", "cart.ts"),
@@ -88,12 +104,38 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
       `. ./env.sh; D="${away}"; echo x > $D/cart.ts`,
       `D="${away}"; y=$( (:); D="${away}" ); echo x > $D/cart.ts`,
       `D="${away}"; y=\` (:); D="${away}" \`; echo x > $D/cart.ts`,
+      "D=$(mktemp -d)/a.log; echo x > $D",
+      'D=$(mktemp -d)/a.log && pnpm test > "$D" 2>&1',
+      'D="$(mktemp -d)/sub" && echo x > $D/cart.ts',
+      'D="$(mktemp -d)"/sub && echo x > $D/cart.ts',
+      "n=run; D=$(mktemp -d /tmp/x-XXXXXX)/${n}-logs && echo x > $D/cart.ts",
+      "D=$(mktemp -d 2>/dev/null) && echo x > $D/cart.ts",
+      "D=$(mktemp -d 2> /dev/null); echo x > $D/cart.ts",
+      'D="$(mktemp -d /tmp/x-XXXXXX 2>/dev/null)" && echo x > $D/cart.ts',
+      "D=$(mktemp -d 2>/dev/null)/a.log && echo x > $D",
+      "for f in a b; do D=$(mktemp -d); echo x > $D/cart.ts; done",
+      `for f in a b; do D="${away}"; echo x > $D/cart.ts; done`,
+      "while read f; do D=$(mktemp -d); echo x > $D/cart.ts; done",
+      `until false; do D="${away}"; echo x > $D/cart.ts; done`,
     ];
 
     const code = new RegExp(`${literally(path.join(main, "src", "cart.ts"))} is code`);
     const madeInMain = new RegExp(`${literally(main + path.sep)}[^$]*run\\.mjs is code`);
     const madeInSrc = new RegExp(`${literally(path.join(main, "src") + path.sep)}[^$]*run\\.mjs is code`);
+    const madeThen = (...tail: string[]) => new RegExp(`${literally(path.join(main, "src") + path.sep)}[^$]+${literally(path.sep + path.join(...tail))} is code`);
     const resolved: [string, RegExp][] = [
+      ["D=$(mktemp -d -p src)/a.log && echo x > $D", madeThen("a.log")],
+      ["D=$(mktemp -d -p src)/sub && echo x > $D/cart.ts", madeThen("sub", "cart.ts")],
+      ['D="$(mktemp -d src/h-XXXXXX)/sub" && echo x > $D/cart.ts', madeThen("sub", "cart.ts")],
+      ['D="$(mktemp -d -p src)"/sub && echo x > $D/cart.ts', madeThen("sub", "cart.ts")],
+      ["n=run; D=$(mktemp -d -p src)/${n}-logs && echo x > $D/cart.ts", madeThen("run-logs", "cart.ts")],
+      ["D=$(mktemp -d -p src 2>/dev/null) && echo x > $D/run.mjs", madeInSrc],
+      ["D=$(mktemp -d src/h-XXXXXX 2> /dev/null) && echo x > $D/run.mjs", madeInSrc],
+      ["D=$(mktemp -d -p src 2>/dev/null)/sub && echo x > $D/cart.ts", madeThen("sub", "cart.ts")],
+      ["for f in a b; do D=src; echo x > $D/cart.ts; done", code],
+      ["for f in a b; do D=$(mktemp -d -p src); echo x > $D/run.mjs; done", madeInSrc],
+      ["while read f; do D=src; echo x > $D/cart.ts; done", code],
+      ["until false; do D=src; echo x > $D/cart.ts; done", code],
       ["f=src/cart.ts && echo x > $f", code],
       ['a=src; b=$a/cart.ts; touch "$b"', code],
       ["d=src && cd $d && echo x > cart.ts", code],
@@ -140,6 +182,14 @@ function nameUnreadThrough(away: string): string[] {
     `${out}; for p in one two; do :; install -m 644 src/cart.ts "$d/$p.log"; done`,
     'd=tests; for p in one two; do echo x > "$d/$p.log"; done',
     'd=tests; for p in one two; do echo x | tee "$d/$p.log"; done',
+    "L=$(mktemp -d); for f in a/b c/d; do pnpm test $f > $L/${f##*/}.log 2>&1; done",
+    `${out}; for f in a b; do echo x > "$d/\${f##*/}.log"; done`,
+    `echo x > "${away}/\${f##*/}"`,
+    `${out}; f=src/cart.ts; echo x > "$d/\${f##*/}.log"`,
+    `${out}; f="a b"; echo x > "$d/\${f##*/}.log"`,
+    `${out}; for f in a b; do echo x | tee "$d/\${f##*/}.log"; done`,
+    `${out}; for f in a b; do touch $d/\${f##*/}.log; done`,
+    "d=tests; for f in a b; do echo x > $d/${f##*/}.log; done",
   ];
 }
 
@@ -184,10 +234,29 @@ function nameUnreadRefused(main: string, away: string, peer: string): [string, R
     asWritten(`${out}; n="*.log"; touch $d/$n`, "$d", "$n"),
     asWritten(`${out}; n="a b"; for p in one two; do :; touch $d/$n-$p; done`, "$d", "$n-$p"),
     asWritten(`${out}; for p in one two; do echo x > "$d/\${p%.ts}.log"; done`, "$d", "${p%.ts}.log"),
+    inSrc("d=src; for f in a b; do echo x > $d/${f##*/}.log; done", "${f}.log"),
+    inSrc('for f in a b; do echo x > "src/${f##*/}.log"; done', "${f}.log"),
+    inSrc('f=a/cart.test.ts; echo x > "src/${f##*/}"', "${f}"),
+    inSrc("f=a/b; echo x > src/${f##*/}.log", "${f}.log"),
+    inSrc('f="a b"; echo x > "src/${f##*/}.log"', "${f}.log"),
+    inSrc("cd src && echo x > ${f##*/}.log", "${f}.log"),
+    inSrc('d=src; echo x | tee "$d/${f##*/}.log"', "${f}.log"),
+    inSrc("d=src; touch $d/${f##*/}.log", "${f}.log"),
+    asWritten(`${out}; echo x > "$d/\${f##*/}/run.log"`, "$d", "${f##*/}", "run.log"),
+    asWritten(`${out}; echo x > $d/\${f##*/}/run.log`, "$d", "${f##*/}", "run.log"),
+    asWritten(`${out}; cd "$d/\${f##*/}" && echo x > run.mjs`, "$d", "${f##*/}", "run.mjs"),
+    asWritten(`${out}; f="a b"; echo x > $d/\${f##*/}.log`, "$d", "${f##*/}.log"),
+    asWritten(`${out}; f="*.log"; touch $d/\${f##*/}`, "$d", "${f##*/}"),
+    asWritten(`${out}; echo x > "$d/\${f#*/}.log"`, "$d", "${f#*/}.log"),
+    asWritten(`${out}; echo x > "$d/\${f##*.}.log"`, "$d", "${f##*.}.log"),
+    asWritten(`${out}; echo x > "$d/\${f##*//}.log"`, "$d", "${f##*//}.log"),
+    asWritten(`${out}; echo x > "$d/\${f%%/*}.log"`, "$d", "${f%%/*}.log"),
+    asWritten(`${out}; echo x > "$d/\${f:-a/b}.log"`, "$d", "${f:-a/b}.log"),
+    asWritten("echo x > 'src/${f##*/}.log'", "src", "${f##*/}.log"),
   ];
 }
 
-test("3.87 · The test guard judges a test writer's shell write by its folder when only the file name holds a variable it cannot read: outside every checkout or in a tests folder it goes through, in a code folder of a checkout or worktree it is refused naming the resolved folder and the name as written, and a folder it cannot read is judged by the path as written", async () => {
+test("3.87 · The test guard judges a test writer's shell write by its folder when only the file name holds a variable it cannot read or a ${f##*/}: outside every checkout or in a tests folder it goes through, in a code folder of a checkout or worktree it is refused naming the resolved folder and the name as written, ${f##*/} shown as ${f}, and a folder it cannot read or any other ${f…} operator is judged by the path as written", async () => {
   await withTempDir(async (dir) => {
     const main = path.join(dir, "main");
     const lane = path.join(dir, "lane");
@@ -210,6 +279,78 @@ test("3.87 · The test guard judges a test writer's shell write by its folder wh
         const answer = await shell(harness, "test-writer", command, main);
         const reason = answer === undefined ? "it went through" : refused(answer);
         if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
+function unsetNamed(away: string): [string, string[], string][] {
+  return [
+    ["echo x > $L/a.log", ["$L", "a.log"], "L"],
+    ['echo x > "${L}/a.log"', ["${L}", "a.log"], "L"],
+    ["echo x > $L", ["$L"], "L"],
+    ["L=$(mktemp -d) pnpm test > $L/a.log 2>&1", ["$L", "a.log"], "L"],
+    [`echo x > $L/a.log; L="${away}"`, ["$L", "a.log"], "L"],
+    ["echo x > src/$L/a.ts", ["src", "$L", "a.ts"], "L"],
+    [`d="${away}"; echo x > "$d/$q/run.log"`, ["$d", "$q", "run.log"], "q"],
+    ["cd $L && echo x > a.log", ["$L", "a.log"], "L"],
+    ["echo x | tee $L/a.log", ["$L", "a.log"], "L"],
+    ["touch $L/a.log", ["$L", "a.log"], "L"],
+    ["sh -c 'echo x > $L/a.log'", ["$L", "a.log"], "L"],
+    ["for f in a b; do echo x > $L/${f##*/}.log; done", ["$L", "${f##*/}.log"], "L"],
+  ];
+}
+
+function nothingUnsetNamed(away: string): [string, string[]][] {
+  return [
+    ["echo x > src/cart.ts", ["src", "cart.ts"]],
+    ["echo x > src/$p.log", ["src", "$p.log"]],
+    ['d=src; echo x > "$d/${p}.log"', ["src", "${p}.log"]],
+    ["echo x > src/${f##*/}.log", ["src", "${f}.log"]],
+    ["cd src && echo x > $L", ["src", "$L"]],
+    ["L=$(pwd); echo x > $L/a.log", ["$L", "a.log"]],
+    ["L=$(mktemp -d -q); echo x > $L/a.log", ["$L", "a.log"]],
+    ["for L in src; do echo x > $L/a.log; done", ["$L", "a.log"]],
+    ["read -r L; echo x > $L/a.log", ["$L", "a.log"]],
+    ["L=a; L=b; echo x > $L/a.log", ["$L", "a.log"]],
+    ["(L=src); echo x > $L/a.log", ["$L", "a.log"]],
+    ["L=src; . ./env.sh; echo x > $L/a.log", ["$L", "a.log"]],
+    ["echo x > '$L/a.log'", ["$L", "a.log"]],
+    ["echo x > \\$L/a.log", ["$L", "a.log"]],
+    ['echo x > "\\$L/a.log"', ["$L", "a.log"]],
+    [`d="${away}"; echo x > "$d/\${p%.ts}.log"`, ["$d", "${p%.ts}.log"]],
+    ["echo x > $(pwd)/src/cart.ts", ["$(pwd)", "src", "cart.ts"]],
+    ["echo x > src/cart.ts; echo x > $L/a.log", ["src", "cart.ts"]],
+  ];
+}
+
+test("3.93 · The test guard's refusal of a test writer's shell write, when the refused path starts with a variable the command had not set or holds one before its last slash, names that variable, says this command has not set it, and says to set it in an earlier step of the same command or write the path out; any other refusal carries no such line", async () => {
+  await withTempDir(async (dir) => {
+    const main = path.join(dir, "main");
+    const outside = path.join(dir, "storytree-lanes");
+    mkdirSync(main);
+    mkdirSync(outside);
+    git(main, "init", "-q", "-b", "main");
+    const away = outside.replaceAll("\\", "/");
+    const usual = (full: string) => `The test writer edits only test code: ${full} is code. Hand it to the builder agent: say what the code must do, and stop.`;
+
+    const wrong: string[] = [];
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const [command, written, name] of unsetNamed(away)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        const reason = answer === undefined ? "it went through" : refused(answer);
+        const full = path.join(main, ...written);
+        const added = reason.replace(full, "");
+        const says = [new RegExp(`\\$\\{?${name}(?!\\w)`), /this command has not set/i, /earlier step of the same command/i, /write the path out/i];
+        if (!reason.includes(`${full} is code.`) || says.some((each) => !each.test(added))) wrong.push(`${harness}: ${command} should be refused saying this command has not set $${name}, but: ${reason}`);
+        if (name === "q" && /\$\{?d(?!\w)/.test(added)) wrong.push(`${harness}: ${command} should not name $d, which the command set, but: ${reason}`);
+      }
+      for (const [command, written] of nothingUnsetNamed(away)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        const reason = answer === undefined ? "it went through" : refused(answer);
+        const expected = usual(path.join(main, ...written));
+        if (reason !== expected) wrong.push(`${harness}: ${command} should be refused with no line about an unset variable (${expected}), but: ${reason}`);
       }
     }
     assert.deepEqual(wrong, []);

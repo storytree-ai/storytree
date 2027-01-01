@@ -3117,6 +3117,14 @@
             "by": "test-criterion",
             "reason": "A test can report on a change reached only by a browser test and read its rows."
           }
+        },
+        {
+          "title": "20.78 · An edited test's break whose planted run ends in time but cannot name the tests that passed is not run for that reason, never for lack of time; one the report's time runs out on keeps the time reason",
+          "description": "Both were listed not run because the report's time ran out, so a run that crashed read as a budget problem (friction_4e05ab3c3d26, increment_f0350a0ae05d). The reason holds for the break's first planted run and for the old version's second (20.67), and is worded as the run with nothing broken words it: its test run could not name the tests that passed. An edited test with breaks not run for both reasons gives each once, in the order met. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/edited.test.ts and edited-replayed.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the report a planted run that names no passing tests, and one its time runs out on, and read each break's reason."
+          }
         }
       ]
     },

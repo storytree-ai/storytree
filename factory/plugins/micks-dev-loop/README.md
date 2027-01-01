@@ -40,7 +40,8 @@ from the library, which storytree's CI cannot:
   them, repoints their Markdown links at their last copy by commit and stages it (`src/verbs.mjs`, `src/evidence-sweep.mjs`).
 - `storytree coverage survey [-- <packages>]` and `storytree coverage ratio` (contracts 13.2, 13.3, 13.6), which
   storytree's `pnpm survey:coverage` and `pnpm test-ratio` run from the storytree checkout: each package's numbered tests
-  run under coverage, under the heavy-run lock, into the `survey-coverage.json` the code survey reads (the browser proofs
+  run under coverage, under the heavy-run lock (and, when it starts its own test Postgres, the worktree's run slot), into
+  the `survey-coverage.json` the code survey reads (the browser proofs
   each story's capture records are storytree's own, `@storytree/repo-checks/coverage-map`, reached through the checkout),
   and the lines of test code per line of implementation (`src/verbs.mjs`, `src/survey-coverage.mjs`, `src/test-ratio.mjs`).
 - Code review (capabilities 14-20, moved here from storytree's `packages/quality-assurance`, ADR-1209): the

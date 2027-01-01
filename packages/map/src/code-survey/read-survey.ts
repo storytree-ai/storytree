@@ -149,7 +149,7 @@ export interface FilePlace {
   readonly also?: readonly string[];
 }
 
-export async function placeFiles(folder: string, paths: readonly string[], tree: AnnotatedTree, options: Parameters<typeof capabilitiesOfFiles>[3] = {}): Promise<FilePlace[]> {
+export async function placeFiles(folder: string, paths: readonly string[], tree: AnnotatedTree, options: Parameters<typeof capabilitiesOfFiles>[3] & { readonly from?: "top" } = {}): Promise<FilePlace[]> {
   const root = realOf(await checkoutTop(realOf(folder)));
   const tops = new Map<string, Promise<string>>();
   const topOf = (at: string): Promise<string> => {
@@ -157,7 +157,7 @@ export async function placeFiles(folder: string, paths: readonly string[], tree:
     return tops.get(at)!;
   };
   const located = await Promise.all(paths.map(async (given) => {
-    const real = realOf(path.resolve(folder, given));
+    const real = realOf(path.resolve(options.from === "top" ? root : folder, given));
     const top = await topOf(existingFolder(path.dirname(real)));
     return { top, at: path.relative(top, real).split(path.sep).join("/") };
   }));

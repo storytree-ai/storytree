@@ -244,7 +244,7 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
     live,
     watching: async () => (await load()).lanes.filter((lane) => lane.state !== "landed" && lane.state !== "failed").map((lane) => lane.increment),
     wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), liveOnes().length + await preps() < config.cap),
-    overflow: async (found, { attempts, running = [] } = {}) => {
+    overflow: async (found, { attempts, running = [], leaving } = {}) => {
       if (!config.enabled) return;
       const refused = whyRefused(config);
       if (refused) { once(`cloud overflow is switched on, but ${refused}: firing nothing`); return; }
@@ -261,6 +261,7 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
         say(placesLine(room, reasons));
       }
       for (const one of picks) {
+        if (leaving?.aborted) break;
         try {
           const { session, url } = await fire({ trigger, token, text: one.id });
           ledger.lanes.push({ increment: one.id, session, url, at: at(now()), state: "live" });

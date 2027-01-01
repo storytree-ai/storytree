@@ -1,4 +1,4 @@
-export { approvedHere, findProject, inMainCheckout, locateApp, locateLibrary, locateStorytree, markerIn, NOT_A_PROJECT, NOT_RUNNING, openNamedProject, PROJECT_FILE, requireApproval, ROOT_MARKER_FILE, route, storytreeHome, withConnectTimeout } from "../routing/index.js";
+export { approvedHere, findProject, inMainCheckout, locateApp, locateLibrary, locateStorytree, markerIn, NOT_A_PROJECT, NOT_RUNNING, openNamedProject, PROJECT_FILE, projectCheckout, requireApproval, ROOT_MARKER_FILE, route, storytreeHome, withConnectTimeout } from "../routing/index.js";
 export { approveTrunk, forgetTrunk, importsOf, machineOf, ProjectFolderError, recordImport, registerTrunk, rememberApproval, TRUNKS_DATABASE, trunkedProjects, trunksOn, trunksPool } from "../routing/index.js";
 export type { ImportedFolder, LocateOptions, Machine, ProjectLookup, Route, StorytreeAddress, Trunk } from "../routing/index.js";
 export { projectOnShow, readProjectChoice, recordProjectChoice } from "../routing/project-choice.js";

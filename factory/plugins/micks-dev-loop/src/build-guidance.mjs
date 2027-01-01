@@ -197,7 +197,7 @@ async function branchReading(root, expected, drifted) {
       }
     };
     const before = git("merge-base", "origin/main", "HEAD").trim();
-    const replaced = new Set(drifted.map(({ file }) => file).filter((file) => branchChanged.has(file) && textAt(before, file) !== textAt(base, file) && textOf(file, diskAt(root).read(file)) === textAt("HEAD", file)));
+    const replaced = new Set(drifted.map(({ file }) => file).filter((file) => branchChanged.has(file) && textAt(before, file) !== textAt(base, file) && [textAt("HEAD", file), textAt(before, file)].includes(textOf(file, diskAt(root).read(file)))));
     return { since, branchChanged, onMain, wroteAt, replaced };
   } catch {
     return { branchChanged: undefined, onMain: new Set() };

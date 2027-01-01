@@ -1151,6 +1151,14 @@
             "by": "test-criterion",
             "reason": "A test can survey a throwaway package holding a numbered browser test and read its map."
           }
+        },
+        {
+          "title": "13.30 · A storytree coverage survey that starts its own test Postgres first takes its worktree's run slot, after the machine's heavy-run lock: while another test run holds the slot the survey waits, naming that run's pid and what it runs, and once it ends the survey runs and writes its maps",
+          "description": "A named test run in the same worktree holds a light slot and the worktree's run slot, so a survey that waited only for the heavy-run lock then died on the test database's folder, its whole wait lost. The order is pnpm test's, so neither can wait on the other. A survey given STORYTREE_TEST_PG_URL takes no slot. (increment_6ab2fcf1b6c1, friction_2a80a5801e06.) Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hold the run slot of a throwaway checkout, start a survey there, see it name the holder and wait, then release the slot and see the survey pass and write its map."
+          }
         }
       ]
     },
@@ -3124,6 +3132,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can give the report a planted run that names no passing tests, and one its time runs out on, and read each break's reason."
+          }
+        },
+        {
+          "title": "20.79 · The mutation report plants no break in a changed file the edit hook counts as test code, such as a shared suite file, a fixture or a file in a test folder, and still plants them in the production code of the same change",
+          "description": "The report kept its own narrower rule, so it broke the test bodies in the library's behaviour-suite-*.ts files, where no test could notice (friction_f96fe1a3e56d, increment_ccb7873e393b). It now asks the edit hook's rule, isTestCode in session-management. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/planned-breaks.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
           }
         }
       ]

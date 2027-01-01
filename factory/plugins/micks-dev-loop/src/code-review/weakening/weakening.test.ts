@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
@@ -660,8 +661,8 @@ test("25.20 · each run the replay makes of an edited test file, its own version
 async function plan(library: Library): Promise<string> {
   const story = await library.addStory({ title: "Grades" });
   const capability = await library.addCapability({ title: "1 · Grading", story: story.id });
-  const arc = await library.createArc({ title: "Grade", intent: "Grade numbers", endState: "Numbers graded", stories: [story.id] });
-  return (await library.addIncrement({ arc: arc.id, title: "Grade", objective: "Grade numbers", body: "Grade numbers.", capabilities: [capability.id] })).id;
+  const arc = await workRecords(library).createArc({ title: "Grade", intent: "Grade numbers", endState: "Numbers graded", stories: [story.id] });
+  return (await workRecords(library).addIncrement({ arc: arc.id, title: "Grade", objective: "Grade numbers", body: "Grade numbers.", capabilities: [capability.id] })).id;
 }
 
 type Act = (args: Record<string, unknown>, call: Record<string, unknown>) => Promise<{ text: string; data: Record<string, unknown> }>;

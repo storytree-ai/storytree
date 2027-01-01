@@ -324,13 +324,16 @@ test("20.61 · a kill run plants a named break in a tracked shell script that it
   }
 });
 
-test("20.61 · a kill run is refused with nothing run and nothing saved, naming the file, for a break in an untracked workflow file or shell script, a shell test file or test-support script, and any other file that is not production code", async () => {
+test("20.61 · a kill run is refused with nothing run and nothing saved, naming the file, for a break in an untracked workflow file or shell script, a shell test file or test-support script, a JavaScript or TypeScript suite file, fixture or tests/ helper, and any other file that is not production code", async () => {
   const dir = checkout();
   try {
     const tracked = [
       "packages/demo/src/greet.test.sh",
       "packages/demo/src/greet.spec.sh",
       "packages/demo/testing/fake.sh",
+      "packages/demo/src/store/behaviour-suite-writes.ts",
+      "packages/demo/fixtures/rows.ts",
+      "packages/demo/tests/helper.mjs",
       "packages/demo/box/greet.sh.orig",
       "packages/demo/config.yml",
       "packages/demo/.github/workflows/ci.yml",

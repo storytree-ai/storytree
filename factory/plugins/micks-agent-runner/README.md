@@ -205,7 +205,8 @@ The dispatcher starts no new lane while the whole test runs waiting on the heavy
 
 The service `project-ci` (`storytree settings set service agent-pool/project-ci on`) reads the newest finished main run
 of `storytree.yml` of each project in the pool configuration that names a `checkout` into its verified health, signed in
-to GitHub as the watcher is, and keeps the runs it has read in `project-ci.json` in the lanes folder.
+to GitHub as the watcher is, and keeps the runs it has read in `project-ci.json` in the lanes folder. It reports a project
+with no green part a day after a green main run, and keeps what it reported beside `project-ci.json`.
 
 ## The laptop's dispatcher (ADR-1179)
 

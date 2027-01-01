@@ -338,10 +338,17 @@ test("13.28 · the coverage survey runs a numbered *.browser.test.ts file on Bro
   }
 });
 
-test("13.30 · while another run holds the worktree's run slot, a coverage survey that starts its own test Postgres waits holding the heavy-run lock, names that run's pid and what it runs and starts no test Postgres, and once the slot is released writes its map and exits 0; one given STORYTREE_TEST_PG_URL does not wait", async (t) => {
+test("13.30 · while another run holds the worktree's run slot, a coverage survey that starts its own test Postgres waits holding the heavy-run lock, names that run's pid and what it runs and starts no test Postgres, and once the slot is released holds it itself while its tests run, writes its map, exits 0 and leaves the slot free; one given STORYTREE_TEST_PG_URL does not wait", async (t) => {
   const { root } = checkout(t, {
     "packages/keys/src/work.mjs": "export function work() {\n  return 1;\n}\n",
-    "packages/keys/src/work.test.mjs": 'import { test } from "node:test";\nimport { work } from "./work.mjs";\ntest("3.1 works", () => { if (work() !== 1) throw Error("no"); });\n',
+    "packages/keys/src/work.test.mjs": [
+      'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
+      'import { test } from "node:test";',
+      'import { work } from "./work.mjs";',
+      'const slot = new URL("../../../.pgtest/run.json", import.meta.url);',
+      'test("3.1 works", () => { writeFileSync(new URL("../../../holder.json", import.meta.url), existsSync(slot) ? readFileSync(slot) : "null"); if (work() !== 1) throw Error("no"); });',
+      "",
+    ].join("\n"),
   });
   const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
@@ -386,6 +393,8 @@ test("13.30 · while another run holds the worktree's run slot, a coverage surve
     await run.end();
     assert.equal(run.child.exitCode, 0, run.said);
     assert.deepEqual(JSON.parse(readFileSync(mapFile, "utf8")), { "src/work.mjs": { 3: 1 } }, run.said);
+    assert.equal(JSON.parse(readFileSync(path.join(root, "holder.json"), "utf8"))?.pid, run.child.pid, `the slot's holder while the survey's tests ran\n${run.said}`);
+    assert.equal(existsSync(path.join(root, ".pgtest", "run.json")), false, run.said);
   } finally {
     await slot.release();
     for (const run of started) {

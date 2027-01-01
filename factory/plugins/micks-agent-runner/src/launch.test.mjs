@@ -2466,8 +2466,8 @@ test("37.1 · `pool` writes a fired increment's report from the bucket into that
   const { testServerUrl } = await import("@storytree/library/testing/pg");
   const b = await box(t, { count: async () => 0 });
   storytreeHomeOnTestLibrary(t, b.lanesDir);
-  await mkdir(join(b.lanesDir, ".storytree", "lane-reports"), { recursive: true });
-  await writeKey(join(b.lanesDir, ".storytree", "lane-reports"));
+  await mkdir(join(b.lanesDir, ".config", "gcloud"), { recursive: true });
+  await writeKey(join(b.lanesDir, ".config", "gcloud"));
   const storytree = await connect({ url: testServerUrl() });
   try {
     const library = await storytree.openProject("storytree");

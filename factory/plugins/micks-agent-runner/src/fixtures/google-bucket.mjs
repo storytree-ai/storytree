@@ -6,7 +6,7 @@ import { cloudOverflow } from "../cloud.mjs";
 
 export const PROJECT = "stand-in-project";
 export const BUCKET = `${PROJECT}-lane-reports`;
-export const EMAIL = `storytree-lane-report-reader@${PROJECT}.iam.gserviceaccount.com`;
+export const EMAIL = `storytree-mint@${PROJECT}.iam.gserviceaccount.com`;
 export const TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const SCOPE = "https://www.googleapis.com/auth/devstorage.read_only";
 export const ACCESS_TOKEN = "stand-in-access-token";
@@ -16,7 +16,7 @@ export const { privateKey, publicKey } = generateKeyPairSync("rsa", {
 });
 
 export async function writeKey(dir) {
-  const path = join(dir, "reader.json");
+  const path = join(dir, "application_default_credentials.json");
   await writeFile(path, JSON.stringify({ type: "service_account", project_id: PROJECT, client_email: EMAIL, private_key: privateKey }));
   return path;
 }

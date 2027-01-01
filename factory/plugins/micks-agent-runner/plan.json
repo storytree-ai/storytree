@@ -1613,6 +1613,62 @@
           }
         }
       ]
+    },
+    {
+      "title": "40 · A reviewed script prepares the pool's own user and the token helper",
+      "description": "One reviewed root command for Mick's first sudo sitting, modelled on voice's confine.sh: box/setup-pool-user.sh prepares the pool's own user and calls box/token-helper/install.sh, but does not move or cut over the running pool; the second sudo sitting performs cutover. Supporting fixed backup-status export files/units keep factory health's backup reading working after mickh's home closes. src/setup-pool-user.test.mjs and the README cover it. Public deploy-key text is the only key material printed; private keys, passwords and tokens never are. (research_03d90776c578, arc_53833ac00639)",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "40.1 · Setup is dry-run-first and fail-closed, with --apply performing only the printed ordered plan",
+          "description": "Without --apply, box/setup-pool-user.sh prints its ordered command plan and mutates nothing; --apply performs that same plan in order. Malformed arguments or missing prerequisites refuse before any mutation. Output never prints a secret value: public deploy-key text is the only key material printed, and private keys, passwords and tokens never are.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Recording command stand-ins can compare dry and applied plans, verify pre-mutation refusals and inspect output for secret values."
+          }
+        },
+        {
+          "title": "40.2 · Apply is idempotent, and bounded undo never reopens the owner's home",
+          "description": "Repeated --apply leaves the prepared state unchanged. --undo has the same dry-run-by-default and --apply rule, is bounded to artifacts owned by this setup, and leaves users, database roles, clones and credentials alone. Every failure fails closed rather than reopening mickh's home.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Fixture system state can show a rerun changes nothing and undo removes only owned artifacts while preserving the home's closed mode."
+          }
+        },
+        {
+          "title": "40.3 · Apply prepares the pool user's complete confined working environment without overwriting existing configuration or secrets",
+          "description": "Apply prepares the pool user's system account and group, subordinate uid/gid ranges, own Node, pnpm and Claude, deploy keys and ssh aliases, the six configured project clones plus the factory clone and link, work and lanes folders, library and study-role sign-ins, and restrictive permissions. Existing configuration and secrets survive a rerun unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A throwaway machine or container can expose each account, clone, sign-in, folder and permission for inspection before and after a rerun."
+          }
+        },
+        {
+          "title": "40.4 · The fixed token helper installs in dependency order, while the repository's pool units remain stopped",
+          "description": "The token helper is installed from its fixed copy by box/token-helper/install.sh with --node after the pool user exists and before enable-linger, or user@<uid>.service is restarted afterwards. Repository user units are installed, but the dispatcher, watcher, service host and agent timers are not started. All configuration, including lanes, is written before any unit that is started.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Recording installer and systemd stand-ins can verify call order, the fixed --node installation, configuration timing and which units stay stopped."
+          }
+        },
+        {
+          "title": "40.5 · A fixed metadata-only export preserves factory health's backup reading after mickh's home closes",
+          "description": "Mickh's home is closed to other users. A fixed metadata-only export lets the new user's factory-health tick find the latest successfully uploaded activity-backup manifest/uploaded.json through STORYTREE_LIBRARY_BACKUPS, without exposing database dumps, Google credentials or any other home files.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A fixture backup tree and permission checks can verify latest-upload discovery and that only the intended metadata is readable."
+          }
+        },
+        {
+          "title": "40.6 · One root-owned simple command starts Mick's own Claude Code session as the pool user, never root",
+          "description": "The root-owned command starts Mick's own Claude Code session as the pool user with that user's home, runtime and storytree checkout, never as root.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A stand-in Claude executable can report its uid, home, runtime, checkout and caller so the command's identity and environment can be checked."
+          }
+        }
+      ]
     }
   ]
 }

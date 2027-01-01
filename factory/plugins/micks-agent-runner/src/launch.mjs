@@ -286,7 +286,7 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
     try {
       const found = surveyed ?? await survey();
       const held = await taken();
-      if (!leaving.aborted) await cloud.overflow(found, { attempts, running: held });
+      if (!leaving.aborted) await cloud.overflow(found, { attempts, running: held, leaving });
     } catch (error) { dated(`cloud overflow skipped (${String(error.message).split("\n")[0]})`); }
   };
   const noteRefusals = () => {

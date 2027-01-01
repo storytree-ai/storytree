@@ -249,7 +249,7 @@ function spiller({ cloud, cloudLive, machineOnly, idleMs, now, survey, lanes, po
       await cloudLive(found);
       if (!await wanted()) return;
       const running = [...new Set([...pool.running.keys(), ...await lanes().catch(() => [])])];
-      if (!pool.leaving.aborted) await cloud.overflow(found, { attempts: pool.attempts, running });
+      if (!pool.leaving.aborted) await cloud.overflow(found, { attempts: pool.attempts, running, leaving: pool.leaving });
     } catch (error) { dated(`cloud overflow skipped (${firstLine(error)})`); }
   };
 }

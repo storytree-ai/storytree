@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,7 @@ import { factoryArgument, factoryCommit, factoryPlugins, recordFactory, runFacto
 import { contractsOf } from "./test-run.mjs";
 
 const tsx = fileURLToPath(new URL("../../node_modules/tsx", import.meta.url));
+const browserPictures = fileURLToPath(new URL("../../node_modules/@storytree/browser-pictures", import.meta.url));
 
 test("7.8, 7.11 · a story whose code is a factory plugin has that folder's tests run by the factory's own test command and recorded as its verified health at the factory's commit; no package's test counts for it", async (t) => {
   const factory = mkdtempSync(path.join(tmpdir(), "factory-health-"));
@@ -138,6 +139,53 @@ test("7.26 · in a factory run, a test file that fails to load fails every contr
     assert.deepEqual(red.map(({ fields }) => fields.title).sort(), ["Red: 1.1 · It does a", "Red: 1.2 · It does b", ...(noSignals ? ["Red: 1.3 · It does c"] : [])]);
     for (const { fields } of red.filter(({ fields }) => fields.about !== contractIds.get("1.3"))) assert.match(fields.what, /load\.test\.mjs/, `${fields.title} names the file`);
     assert.deepEqual(lines.filter((line) => line.includes("load.test.mjs") && line.includes("known flake")), [], "the file that could not load is logged as no known flake");
+  });
+});
+
+test("7.32 · In a factory run, a plugin's *.browser.test.ts files run on Browser pictures' runner and are never handed to the factory's own test command; their results are recorded with those of its other tests, and a browser test file that does not load fails only its own contracts", async (t) => {
+  const { factory, linked } = browserFactory(t);
+
+  await withLibrary(async (lib) => {
+    const plan = { cli: ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"], kettle: ["1.1"], teapot: ["1.1"] };
+    for (const [plugin, numbers] of Object.entries(plan)) {
+      await lib.importPluginPlan(plugin, { story: { title: `The ${plugin}` }, capabilities: [{ title: "1 · Working", contracts: numbers.map((number) => ({ title: `${number} · It works` })) }] });
+    }
+    const { stories } = await lib.projectTree();
+    const handedLog = path.join(factory, "handed.log");
+    const runs = {};
+    const lines = [];
+
+    for (const plugin of Object.keys(plan)) {
+      const before = existsSync(handedLog) ? readFileSync(handedLog, "utf8").length : 0;
+      const code = await recordFactory(lib, stories.filter((story) => story.plugin === plugin), linked, {
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+        runTests: async (folder) => (runs[plugin] = await runFactoryTests(linked, folder, process.env)),
+      });
+      const added = existsSync(handedLog) ? readFileSync(handedLog, "utf8").slice(before) : "";
+      runs[plugin] = { ...runs[plugin], recorded: code, handed: added.split("\n").filter(Boolean).map((line) => JSON.parse(line)) };
+    }
+
+    const said = () => lines.join("\n");
+    const named = (plugin) => runs[plugin].handed.flat().map((each) => path.relative(factory, realpathSync(path.resolve(factory, each))).replaceAll("\\", "/")).sort();
+    assert.deepEqual(named("cli"), ["plugins/cli/src/node.test.mjs", "plugins/cli/src/typed.test.ts"], "the factory's own command is named the plugin's other test files, and no browser test file");
+    assert.deepEqual(runs.kettle.handed, [], "with only browser tests, the factory's own command is not started");
+    assert.deepEqual(runs.teapot.handed, [["plugins/teapot"]], "with no browser test file, it is handed the folder as before");
+
+    const verified = async (plugin, number) => {
+      const { contractIds } = contractsOf(stories.find((story) => story.plugin === plugin));
+      return (await contractHealth(lib).health(contractIds.get(number))).verified;
+    };
+    for (const [number, state] of [["1.1", "passing"], ["1.2", "passing"], ["1.3", "passing"], ["1.4", "failing"], ["1.5", "failing"], ["1.6", "failing"]]) {
+      assert.equal((await verified("cli", number)).state, state, `cli ${number}:\n${said()}`);
+    }
+    for (const number of ["1.5", "1.6"]) assert.match((await verified("cli", number)).note, /broken\.browser\.test\.ts/, `${number}'s note names the file that did not load`);
+    assert.equal((await verified("kettle", "1.1")).state, "passing", `a plugin with only browser tests is recorded:\n${said()}`);
+    assert.equal((await verified("teapot", "1.1")).state, "passing", said());
+    assert.deepEqual(Object.values(runs).map(({ recorded }) => recorded), [0, 0, 0], said());
+    assert.notEqual(runs.cli.code, 0, "the other tests pass, so the failing exit code is a browser test's");
+    assert.equal(runs.kettle.code, 0, said());
+    assert.equal(runs.teapot.code, 0, said());
   });
 });
 
@@ -343,6 +391,52 @@ test("7.29 · recording a factory folder leaves out, naming its folder and the o
     assert.deepEqual(runs, []);
   });
 });
+
+function browserFactory(t) {
+  const factory = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-browser-")));
+  t.after(() => removeTemp(factory));
+  const write = (file, lines) => {
+    mkdirSync(path.dirname(path.join(factory, file)), { recursive: true });
+    writeFileSync(path.join(factory, file), lines.join("\n"));
+  };
+  mkdirSync(path.join(factory, "node_modules", "@storytree"), { recursive: true });
+  symlinkSync(tsx, path.join(factory, "node_modules", "tsx"), "junction");
+  symlinkSync(browserPictures, path.join(factory, "node_modules", "@storytree", "browser-pictures"), "junction");
+  write("scripts/test.mjs", [
+    'import { spawnSync } from "node:child_process";',
+    'import { appendFileSync, readdirSync, statSync } from "node:fs";',
+    'import path from "node:path";',
+    "const handed = process.argv.slice(2);",
+    'appendFileSync("handed.log", JSON.stringify(handed) + "\\n");',
+    "const under = (dir) => readdirSync(dir, { recursive: true }).map(String).filter((f) => /\\.test\\.(mjs|ts)$/.test(f) && !f.split(path.sep).includes('node_modules')).map((f) => path.join(dir, f));",
+    "const files = handed.flatMap((each) => (statSync(each).isDirectory() ? under(each) : [each]));",
+    "process.exitCode = spawnSync(process.execPath, ['--import', 'tsx', '--test', ...files], { stdio: 'inherit' }).status ?? 1;",
+  ]);
+  const nodeSuite = (...titles) => ['import { test } from "node:test";', ...titles.map((title) => `test(${JSON.stringify(title)}, () => {});`)];
+  const onPage = (title, shown, wanted) => [
+    `test(${JSON.stringify(title)}, async ({ page }) => {`,
+    `  await page.setContent(${JSON.stringify(`<p>${shown}</p>`)});`,
+    `  expect(await page.locator("p").textContent()).toBe(${JSON.stringify(wanted)});`,
+    "});",
+  ];
+  const runner = 'import { expect, test } from "@storytree/browser-pictures/runner";';
+  for (const name of ["cli", "kettle", "teapot"]) write(`plugins/${name}/package.json`, [`{ "name": "${name}", "type": "module" }`]);
+  write("plugins/cli/src/node.test.mjs", nodeSuite("1.1 it does a"));
+  write("plugins/cli/src/typed.test.ts", nodeSuite("1.2 it does b"));
+  write("plugins/cli/src/page.browser.test.ts", [runner, ...onPage("1.3 it shows c", "c", "c"), ...onPage("1.4 it shows d", "spilt", "d")]);
+  write("plugins/cli/src/broken.browser.test.ts", ['import "@storytree/no-such-package";', runner, ...onPage("1.5 it shows e", "e", "e"), ...onPage("1.6 it shows f", "f", "f")]);
+  write("plugins/cli/node_modules/dep/dep.test.mjs", ['import { test } from "node:test";', 'test("1.1 it is a dependency\'s test", () => { throw new Error("a dependency\'s test ran"); });']);
+  write("plugins/cli/node_modules/dep/dep.browser.test.ts", [runner, ...onPage("1.3 it is a dependency's browser test", "spilt", "c")]);
+  write("plugins/kettle/src/deep/boil.browser.test.ts", [runner, ...onPage("1.1 it boils", "boiling", "boiling")]);
+  write("plugins/teapot/src/pour.test.mjs", nodeSuite("1.1 it pours"));
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "factory"], { cwd: factory });
+  const linked = `${factory}-link`;
+  symlinkSync(factory, linked, "junction");
+  t.after(() => removeTemp(linked));
+
+  return { factory, linked };
+}
 
 async function withLibrary(body) {
   const url = process.env.STORYTREE_TEST_PG_URL;

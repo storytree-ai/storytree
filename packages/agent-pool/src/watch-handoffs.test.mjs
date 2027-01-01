@@ -487,9 +487,9 @@ test("4.24 · a hand-over from another machine runs on the configured machine, i
   await writeFile(join(home, "agent-pool.json"), JSON.stringify({ lanes: join(home, "lanes") }));
   const lines = [], written = [];
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: join(home, "agent-pool.json") }, onBox: false, session: SESSION,
-    out: (line) => lines.push(line), ownViewOf: async () => view(41), here: async (args) => { written.push(args); return ""; } }), 0);
+    out: (line) => lines.push(line), ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }), here: async (args) => { written.push(args); return ""; } }), 0);
   assert.match(lines.join("\n"), /names no machine to hand over to .*; handed over through the library instead/);
-  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
+  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["health", "contracts", "increment_one", "--commit"], ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
 });
 
 test("4.30 · a hand-over that finds no machine names the file to set it in; on Windows its library fallback starts storytree through node, not pnpm", async (t) => {
@@ -500,9 +500,10 @@ test("4.30 · a hand-over that finds no machine names the file to set it in; on 
   const lines = [], started = [];
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "win32",
     exec: async (command, args) => { started.push([command, ...args]); return { stdout: "" }; },
-    out: (line) => lines.push(line), ownViewOf: async () => view(41) }), 0);
+    out: (line) => lines.push(line), ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }) }), 0);
   assert.ok(lines.join("\n").includes(`names no machine to hand over to (set "machine" and "machineCheckout" in ${file})`), lines.join("\n"));
   assert.deepEqual(started.map((command) => command.slice(0, 7)), [
+    [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "health", "contracts", "increment_one"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "arc", "increment", "wait"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
 });
@@ -580,8 +581,9 @@ test("4.44 · a hand-over GitHub cannot be asked about names why, a missing shar
 
 const requested = async (b, { pr = 41, increment = "increment_one", session = SESSION, keepOpen = false } = {}) => {
   const written = [];
-  await handThroughLibrary({ pr, increment, session, branch: `claude/pr-${pr}`, keepOpen, storytree: async (args) => { written.push(args); return ""; }, now: () => at });
-  b.options.storytree = async (args) => { b.calls.push(args); return args[1] === "waits" ? `  - event  ${written[0][7]} — ${increment}  The one, on arc_a  An arc; check back 2026-10-13\n` : ""; };
+  await handThroughLibrary({ pr, increment, session, branch: `claude/pr-${pr}`, head: `head-${pr}`, keepOpen, storytree: async (args) => { written.push(args); return ""; }, now: () => at });
+  const wait = written.find((args) => args[0] === "arc" && args[2] === "wait");
+  b.options.storytree = async (args) => { b.calls.push(args); return args[1] === "waits" ? `  - event  ${wait[7]} — ${increment}  The one, on arc_a  An arc; check back 2026-10-13\n` : ""; };
 };
 
 test("4.5 · a pull request the watcher takes from the library's wait is said at the second, with no milliseconds, as handed over through the library and watched for its increment", async (t) => {

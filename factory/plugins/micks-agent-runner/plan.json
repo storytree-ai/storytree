@@ -1424,7 +1424,7 @@
     },
     {
       "title": "37 · The Mint box collects cloud lanes' reports from the bucket",
-      "description": "A cloud lane that cannot reach the library leaves its report in a private Google Cloud Storage bucket. The Mint box's dispatcher looks there, records each report once on its lane's ledger row and its increment, as data and never instructions, and deletes nothing: the bucket's lifecycle rule does.\n\nsrc/lane-reports.mjs (the bucket, the judging and the quoting), collected inside src/cloud.mjs's cloudOverflow, which alone writes pool-cloud.json, on src/launch.mjs's survey, and told by src/health.mjs. The bucket and its reading account are storytree's infra/lane-report-bucket. (ADR-1628 D2)",
+      "description": "A cloud lane that cannot reach the library leaves its report in a private Google Cloud Storage bucket. The Mint box's dispatcher looks there, records each report once on its lane's ledger row and its increment, as data and never instructions, and deletes nothing: the bucket's lifecycle rule does.\n\nsrc/lane-reports.mjs (the bucket, the judging and the quoting), collected inside src/cloud.mjs's cloudOverflow, which alone writes pool-cloud.json, on src/launch.mjs's survey, and told by src/health.mjs. The bucket, and the box login's read access to it, are storytree's infra/lane-report-bucket. (ADR-1628 D2, ADR-1663 D2)",
       "proposed": false,
       "dependsOn": [],
       "contracts": [
@@ -1477,8 +1477,8 @@
           }
         },
         {
-          "title": "37.7 · a look signs in with the reader's key for read-only storage access, reads every page of <project_id>-lane-reports, and sends Google nothing but the sign-in and reads; a name gone from a complete listing is dropped from the ledger's memory, and one missing from a listing that failed part way is kept",
-          "description": "(increment_6b246d6950fd, ADR-1628 D2)",
+          "title": "37.7 · a look signs in with the box's own Google login, for read-only storage access, and refuses in one line a login that is not a service account, sending nothing; it reads every page of <project_id>-lane-reports, and sends Google nothing but the sign-in and reads; a name gone from a complete listing is dropped from the ledger's memory, and one missing from a listing that failed part way is kept",
+          "description": "The login is the service-account key at ~/.config/gcloud/application_default_credentials.json on the box. (increment_6b246d6950fd, increment_8fa4e4ecb038, ADR-1628 D2, ADR-1663 D2)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test reads the requests a look sent the stand-in, its assertion checked against the key, over a listing of two pages, whole and cut short."

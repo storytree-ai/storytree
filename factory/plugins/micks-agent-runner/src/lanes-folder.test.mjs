@@ -50,9 +50,10 @@ async function storytreeReads(home, extra) {
   }
 }
 
-test("27.7 · `node src/lanes-folder.mjs` prints the lanes folder the pool configuration names, ~/.storytree/agent-pool for a configuration naming no `lanes` and ~/storytree-lanes on a machine with no configuration, and the runner's poolConfig and storytree's poolLanes give that same folder", async (t) => {
+test("27.7 · `node src/lanes-folder.mjs` prints the lanes folder the pool configuration names, ~/.storytree/agent-pool for a configuration naming no `lanes` or an AGENT_POOL_CONFIG file that does not exist and ~/storytree-lanes on a machine with no configuration, and the runner's poolConfig and storytree's poolLanes give that same folder", async (t) => {
   const cases = [
     { name: "no pool configuration", want: (home) => path.join(home, "storytree-lanes") },
+    { name: "AGENT_POOL_CONFIG names a file that does not exist", machine: { lanes: "~/pool-elsewhere" }, missing: "gone.json", want: (home) => path.join(home, ".storytree", "agent-pool") },
     { name: "~/.storytree/agent-pool.json names no `lanes`", machine: { sessions: 2 }, want: (home) => path.join(home, ".storytree", "agent-pool") },
     { name: "AGENT_POOL_CONFIG names a file naming no `lanes`", machine: { lanes: "~/pool-elsewhere" }, named: { sessions: 2 }, want: (home) => path.join(home, ".storytree", "agent-pool") },
     { name: "~/.storytree/agent-pool.json names `lanes`", machine: { lanes: "~/pool-elsewhere" }, want: (home) => path.join(home, "pool-elsewhere") },
@@ -67,6 +68,7 @@ test("27.7 · `node src/lanes-folder.mjs` prints the lanes folder the pool confi
       extra.AGENT_POOL_CONFIG = path.join(home, "named.json");
       configure(extra.AGENT_POOL_CONFIG, one.named);
     }
+    if (one.missing) extra.AGENT_POOL_CONFIG = path.join(home, one.missing);
     if (one.lanesDir) extra.LANES_DIR = path.join(home, one.lanesDir);
     const env = environment(home, extra);
     const printed = spawnSync(process.execPath, [COMMAND], { cwd: home, env, encoding: "utf8" });

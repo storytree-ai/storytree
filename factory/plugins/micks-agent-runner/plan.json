@@ -1616,7 +1616,7 @@
     },
     {
       "title": "40 · A reviewed script prepares the pool's own user and the token helper",
-      "description": "One reviewed root command for Mick's first sudo sitting, modelled on voice's confine.sh: box/setup-pool-user.sh prepares the pool's own user and calls box/token-helper/install.sh, but does not move or cut over the running pool; the second sudo sitting performs cutover. Supporting fixed backup-status export files/units keep factory health's backup reading working after mickh's home closes. src/setup-pool-user.test.mjs and the README cover it. Public deploy-key text is the only key material printed; private keys, passwords and tokens never are. (research_03d90776c578, arc_53833ac00639)",
+      "description": "One reviewed root command for Mick's first sudo sitting, modelled on voice's confine.sh: box/pool-user/install.sh prepares the pool's own user and calls box/token-helper/install.sh, but does not move or cut over the running pool; the second sudo sitting performs cutover. Supporting fixed backup-status export files/units live beside the installer in box/pool-user, with box/pool-user/capability.json mapping this folder to capability 40. box/pool-user/install.test.mjs and the README cover it. Public deploy-key text is the only key material printed; private keys, passwords and tokens never are. (research_03d90776c578, arc_53833ac00639)",
       "proposed": false,
       "dependsOn": [
         "capability_5fd2585c7ef1"
@@ -1624,7 +1624,7 @@
       "contracts": [
         {
           "title": "40.1 · Setup is dry-run-first and fail-closed, with --apply performing only the printed ordered plan",
-          "description": "Without --apply, box/setup-pool-user.sh prints its ordered command plan and mutates nothing; --apply performs that same plan in order. Malformed arguments or missing prerequisites refuse before any mutation. Output never prints a secret value: public deploy-key text is the only key material printed, and private keys, passwords and tokens never are.",
+          "description": "Without --apply, box/pool-user/install.sh prints its ordered command plan and mutates nothing; --apply performs that same plan in order. Malformed arguments or missing prerequisites refuse before any mutation. Output never prints a secret value: public deploy-key text is the only key material printed, and private keys, passwords and tokens never are.",
           "proof": {
             "by": "test-criterion",
             "reason": "Recording command stand-ins can compare dry and applied plans, verify pre-mutation refusals and inspect output for secret values."

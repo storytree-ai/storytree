@@ -3149,6 +3149,14 @@
             "by": "test-criterion",
             "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
           }
+        },
+        {
+          "title": "20.80 · A break on a line a test runs only in a child process it starts itself and a signal ends (its own kill, or its timeout), or that is still running when the test file ends, is run against that whole test file before it survives, though the file's own coverage, another child's or another of its tests saw the changed file, or no test imports it: caught when that run fails, not run for lack of time when the report's time is out; a break in a file no test was seen to load, which that run does not catch, stays one whose reach is not known",
+          "description": "From friction_56ff021de429's third case (increment_b050bf366369): a process a signal ends writes no V8 coverage, so a test that runs the line only there was credited with nothing, and 20.40 left it out because something else in that test file had seen the changed file. A child started by a child is not watched. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/probe-signalled.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report with the real test run on a checkout where one test runs the changed line without telling the break and another test file, which also imports the changed file, runs the line only in a child it ends with a signal and fails on the break, and read the break caught."
+          }
         }
       ]
     },

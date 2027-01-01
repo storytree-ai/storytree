@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
-import { COMMANDS, NEW_CLAUDE_TOKEN, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
+import { COMMANDS, NEW_CLAUDE_TOKEN, OWNER, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: box/pool-user/install.sh is the Mint box's bash script";
 const listed = (calls) => calls.map((call) => call.words.join(" ")).join("\n");
@@ -104,6 +104,24 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
       noSecrets(done);
     }
   }
+});
+
+test("40.1 · explicit runtime paths need no node or claude on PATH, and optional rootless Docker support needs no Docker commands", { skip }, async (t) => {
+  const explicit = await sandbox(t);
+  await rm(join(explicit.bin, "node"));
+  await rm(join(explicit.bin, "claude"));
+  const explicitDone = await explicit.dry();
+  succeeded(explicitDone, "explicit Node and Claude paths without PATH stand-ins");
+  assert.equal(explicitDone.calls.length, 0, `the explicit-path dry run mutates nothing: ${listed(explicitDone.calls)}`);
+  assert.equal(explicitDone.unchanged, true, "the explicit-path dry run preserves fixture files");
+  assert.ok(explicitDone.stdout.includes(join(explicit.nodeDir, "node")), `the printed exporter command uses the explicit Node: ${explicitDone.stdout}`);
+  const optionalDocker = await sandbox(t);
+  await rm(join(optionalDocker.bin, "docker"));
+  await rm(join(optionalDocker.bin, "dockerd-rootless-setuptool.sh"));
+  const dockerDone = await optionalDocker.dry();
+  succeeded(dockerDone, "dry run without optional rootless Docker commands");
+  assert.equal(dockerDone.calls.length, 0, `the no-Docker dry run mutates nothing: ${listed(dockerDone.calls)}`);
+  assert.equal(dockerDone.unchanged, true, "the no-Docker dry run preserves fixture files");
 });
 
 test("40.1 · --apply performs the printed top-level command plan in order, adding --apply only to the helper invocation", { skip }, async (t) => {
@@ -380,10 +398,15 @@ test("40.4 · lanes and repository unit configuration are written before any ena
   assert.ok(!/systemctl[^\n]*(?:start|enable)[^\n]*(?:postgresql|micks-agent-runner|dispatcher|watcher)/.test(forbidden), `neither postgres nor the running pool is reconfigured: ${forbidden}`);
 });
 
-test("40.5 · setup exports the fixed backup receipts before closing the owner's home and gives factory-health the receipt folder through STORYTREE_LIBRARY_BACKUPS", { skip }, async (t) => {
+test("40.5 · setup gives the selected owner the receipt destination, exports before closing the owner's home and sets STORYTREE_LIBRARY_BACKUPS", { skip }, async (t) => {
   const box = await sandbox(t);
   const done = await box.run(["--apply"]);
   succeeded(done, "receipt export and confinement");
+  const receiptDirectory = named(done, "install").find((call) => call.words.includes("-d") && call.words.includes(box.exportDest));
+  assert.ok(receiptDirectory, `the receipt destination is installed: ${listed(done.calls)}`);
+  assert.equal(receiptDirectory.words[receiptDirectory.words.indexOf("-o") + 1], OWNER, "the selected owner owns the receipt destination");
+  assert.equal(receiptDirectory.words[receiptDirectory.words.indexOf("-g") + 1], OWNER, "the selected owner's group owns the receipt destination");
+  assert.ok(receiptDirectory.words.includes("0755"), `the receipt destination keeps its bounded mode: ${receiptDirectory.words.join(" ")}`);
   const exportAt = done.calls.findIndex((call) => call.words.some((word) => word.includes("library-backup-status.mjs")));
   const closeAt = done.calls.findIndex((call) => basename(call.words[0]) === "chmod" && call.words.includes(box.ownerHome) && call.words.includes("700"));
   assert.ok(exportAt >= 0, `the fixed exporter runs: ${listed(done.calls)}`);

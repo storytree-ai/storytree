@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -163,6 +163,10 @@ function standIn(root, name, args, command = name) {
     else console.log(`uid=${uid}(${user ?? "root"}) gid=42001 groups=42001`);
     return 0;
   }
+  if (name === "node" && args.includes("--version")) {
+    console.log("v24.24.0");
+    return 0;
+  }
   const stdin = name === "psql" ? readInput() : "";
   record(root, {
     words: [command, ...args],
@@ -179,6 +183,10 @@ function standIn(root, name, args, command = name) {
     console.error(`synthetic failure at ${name}`);
     return 74;
   }
+  if (name === "node" && command !== "node") {
+    const done = spawnSync(process.execPath, args, { cwd: process.cwd(), env: process.env, stdio: "inherit" });
+    return done.status ?? 1;
+  }
   if (name === "useradd" || name === "groupadd") {
     const user = args.at(-1);
     if (!world.users.includes(user)) world.users.push(user);
@@ -191,11 +199,11 @@ function standIn(root, name, args, command = name) {
     return 0;
   }
   if (name === "loginctl" && args[0] === "show-user") {
+    if (args[1] === POOL_USER && world.users.includes(POOL_USER) && !world.linger) {
+      console.error(`Failed to get user: User ID ${IDS[POOL_USER]} is not logged in or lingering`);
+      return 1;
+    }
     console.log(`Linger=${world.linger ? "yes" : "no"}`);
-    return 0;
-  }
-  if (name === "node" && args.includes("--version")) {
-    console.log("v24.24.0");
     return 0;
   }
   if (name === "pnpm" && args.includes("--version")) {
@@ -299,7 +307,8 @@ export async function sandbox(t, options = {}) {
   const helperCopy = join(root, "helperCopy");
   const stateFolders = [ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, systemdDir, helperCopy];
   const claude = join(root, "claude");
-  await symlink(process.execPath, join(nodeDir, "node"));
+  await writeFile(join(nodeDir, "node"), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, "node", process.argv.slice(2), ${JSON.stringify(join(nodeDir, "node"))});\n`);
+  await chmod(join(nodeDir, "node"), 0o755);
   await writeFile(join(nodeDir, "pnpm"), "synthetic pnpm launcher");
   await writeFile(claude, "synthetic claude launcher");
   await chmod(claude, 0o755);

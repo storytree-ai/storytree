@@ -115,6 +115,14 @@
             "by": "test-criterion",
             "reason": "A test can give ownView a note's history in which this session edits one field and another session, named as landed, later adds a skill, and read the view's fields and the skill files expectedFiles names; and can read the landed sessions from a git repository with a merge commit naming an increment and an activity log holding that increment's claims. And can judge a drifted skill file whose only rendering write is a landed session's, with this session's earlier edit of the note, and read it as the branch's own."
           }
+        },
+        {
+          "title": "4.14 · While a merge of origin/main is uncommitted, the guidance build and check read the branch's base as the merge will leave it: text landed on main is kept, and a file still holding the text main replaced fails the check",
+          "description": "With a merge in progress the branch's base on origin/main is the common ancestor of origin/main and the merge of HEAD and MERGE_HEAD, not HEAD's old one. So another session's role or skill edit that the merge brings in counts as landed (4.13): the build, run to resolve a conflict in generated guidance, never writes the branch's old text back over it, and the check fails a generated file put back to that old text, or resolved to the branch's own copy, as the branch's own drift, even when a third session has since edited the same role and not landed it. The gate's choice of whether to run the check (7.1) reads the branch's changes from the same base, so a file put back to its text at the old base still counts as changed. Remedies friction_64e97bfb3eed (increment_9c9df51e5c8c), where a build before the merge commit removed main's landed text from two files on PR #2215 and the check passed.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can merge origin/main into a branch without committing, run the build and the check as a session of that branch, and read main's landed text kept in the file, the check failing on a file put back to the old text, and the gate's reading naming that file as changed."
+          }
         }
       ]
     },

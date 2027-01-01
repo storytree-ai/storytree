@@ -95,7 +95,7 @@ export function sourcesOf(roles) {
   return sources;
 }
 
-export function judgeDrift(drift, { sources, writes, me, since, branchChanged, onMain, wroteAt = new Map(), predecessors = new Map(), landed = new Map(), roles, expected }) {
+export function judgeDrift(drift, { sources, writes, me, since, branchChanged, onMain, wroteAt = new Map(), replaced = new Set(), predecessors = new Map(), landed = new Map(), roles, expected }) {
   const own = [];
   const others = [];
   for (const item of drift) {
@@ -116,6 +116,7 @@ export function judgeDrift(drift, { sources, writes, me, since, branchChanged, o
     const ownEntry = entries.find((entry) => floor(entry.actor) !== null && (floor(entry.actor) === undefined || entry.at >= floor(entry.actor)));
     let why;
     if (branchChanged === undefined) why = "git could not say what this branch changes";
+    else if (replaced.has(item.file)) why = "it still holds text origin/main has replaced";
     else if (changed && after === undefined) why = "this branch changes it";
     else if (onMain.has(item.file)) why = "the library edit is already on origin/main: merge it";
     else if (ids.length === 0 || (editor === undefined && left.length === 0)) why = "no library note it is made from could be named";

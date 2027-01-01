@@ -815,6 +815,14 @@
             "by": "test-criterion",
             "reason": "A test can set the environment's choice and read the launch options the instrument asks for."
           }
+        },
+        {
+          "title": "8.62 · The lag window and the Tailscale byte samples keep their files in the lanes folder the pool configuration names, ~/storytree-lanes when it names none",
+          "description": "The lag window's folder (lag-box) and the byte samples (tailscale-bytes/samples.jsonl) are in the folder micks-agent-runner's pool configuration gives, which is also where the pool reads the stop file a lag window writes (8.49). (increment_c17fbf5bb578)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start each with a home whose configuration names another folder and read the path it uses."
+          }
         }
       ]
     },

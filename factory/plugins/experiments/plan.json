@@ -113,6 +113,14 @@
             "by": "test-criterion",
             "reason": "A test can lay out a manifest-less fixture folder past the size bar and one under it, sweep with apply, and check both are whole and only the first is listed."
           }
+        },
+        {
+          "title": "9.4 · The bench sweep looks for benches in the lanes folder the pool configuration names (`lanes`), ~/storytree-lanes when it names none, beside ~/storytree-experiments, and its service logs there",
+          "description": "`experiment bench sweep` reads `lanes` from ~/.storytree/agent-pool.json; box/bench-sweep.service appends its output to sweep/bench-sweep.log in the same folder. (increment_c17fbf5bb578)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the verb, and the service file's own command, with a home whose configuration names another folder and read which bench it lists and where the log lands."
+          }
         }
       ]
     }

@@ -139,6 +139,14 @@
             "by": "test-criterion",
             "reason": "A test can build the brief from the plugin's own SKILL.md and read its health duty for a red no open increment covers: triaged in the run that finds it, investigated, told by FYI, and either named a one-off with evidence or parked on its owning arc or a fresh bounded arc."
           }
+        },
+        {
+          "title": "1.18 · a scheduled run keeps its files in, starts run-lane.sh from, and reads question prep's failed attempts from the lanes folder the pool configuration names (`lanes`), ~/storytree-lanes when it names none",
+          "description": "The launcher reads `lanes` from ~/.storytree/agent-pool.json, its ~ the home of the user the timer runs as, so the manager's runs follow the pool to another folder or user. (increment_c17fbf5bb578)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the launcher with a home whose configuration names another folder and read which run-lane.sh ran, where the brief, log and end mark are, and which prep failures the brief holds."
+          }
         }
       ]
     },

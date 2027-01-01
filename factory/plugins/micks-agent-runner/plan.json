@@ -1015,6 +1015,14 @@
             "by": "test-criterion",
             "reason": "A test can run the command with each such argument on a fixture folder holding files a sweep would delete, and compare the folder, the error and the exit code."
           }
+        },
+        {
+          "title": "27.7 · One command prints the lanes folder the pool configuration names, and the sweep and the hand-dispatch scripts work in that folder",
+          "description": "`node src/lanes-folder.mjs` prints the folder the pool keeps its files in: `lanes` in this machine's pool configuration, its ~ the home of the user running it, or ~/storytree-lanes when the machine has no configuration of its own. The box's scripts and units ask it instead of naming a folder. With no --lanes the sweep sweeps that folder and its timer logs there; box/launch-pool-hand.sh and box/launch-pool-after.sh write their briefs, logs and status there. (increment_c17fbf5bb578)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command, the sweep and each script with a home whose configuration names another folder, and with none, and read what it prints and where it writes."
+          }
         }
       ]
     },

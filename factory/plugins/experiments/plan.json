@@ -22,7 +22,7 @@
         },
         {
           "title": "2.2 · Dropping an arm drops its database, role and home, and leaves the real library's records and every other arm as they were",
-          "description": "`experiment arm drop` drops only what the arm's own names spell (its database, ending connections still on it, its role, its home); the real library's experiment record and points, and the other arm, are untouched. What is already gone is skipped.",
+          "description": "`experiment arm drop` drops only what the arm's own names spell (its database, ending connections still on it, its role, its home); the real library's experiment record and points, and the other arm, are untouched. What is already gone is skipped. It drops the arms the library's own role made, as every arm is (2.6); one made by another role is refused by Postgres with nothing dropped.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can drop an arm and check its database, role and home are gone and the rest unchanged."
@@ -38,7 +38,7 @@
         },
         {
           "title": "2.4 · Experiments declares `experiment arm make`, `grant` and `drop`, which act on the cluster holding the caller's library on this machine and are refused, making nothing, where the library is not there\n",
-          "description": "The command line mounts the experiment family from this package's manifest; the verbs act only where the library is a loopback postgres address, signing in as the cluster's local admin (2.6), open no project, and refuse anywhere else.",
+          "description": "The command line mounts the experiment family from this package's manifest; the verbs act only where the library is a loopback postgres address, signing in as the library's own role (2.6), open no project, and refuse anywhere else.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run the arm verbs where the library is absent and read the refusal with nothing made."
@@ -53,11 +53,11 @@
           }
         },
         {
-          "title": "2.6 · The arm verbs sign in to the cluster as this machine's own user over its local socket, with no password, never as the library's role",
-          "description": "`experiment arm make`, `grant` and `drop` reach the cluster as its local admin (ADR-1064 D3's in-place note of 2026-10-24), so the library's role needs no right to create roles. The socket folder is /var/run/postgresql, where Debian's and Ubuntu's Postgres packages put it (the Mint box's).",
+          "title": "2.6 · The arm verbs sign in to the cluster as the library's own role, with its saved password, never as this machine's own user over the local socket",
+          "description": "`experiment arm make`, `grant` and `drop` reach the cluster at the caller's library address, as the role that address names, which must be allowed to create roles and databases (ADR-1064 D3's in-place note of 2027-01-01). No superuser is needed: the role takes the arm's role on, so it can make and drop the arm's database, and it owns the shared databases' tables, so it can grant them and set their row policies.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can run the arm verbs and check they connect over the local socket as the machine's user."
+            "reason": "A test can run the arm verbs against a throwaway cluster whose library role is no superuser and read what they made and who made it."
           }
         },
         {

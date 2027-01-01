@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { removeTemp, waitUntil } from "@storytree/test-waits";
+import { removeTemp } from "@storytree/test-waits";
 
 import { connect, type Storytree } from "@storytree/library";
 import { createTestRole, dropTestRoles, testRoleUrl, uniqueProjectName, withTestClient, withTestClientAs } from "@storytree/library/testing/pg";
+import { changeSharedTables } from "@storytree/session-management/testing/shared-tables";
 
 import { withLibrary } from "../testing/pg.js";
 import { branchCheckout, clean, cutNextLane, DIFF, LANE_FILE, plan } from "../testing/review-fixtures.js";
@@ -27,15 +28,6 @@ async function lockingTheLedger<T>(client: { query(sql: string): Promise<unknown
   }
 }
 
-async function despiteDeadlocks<T>(step: () => Promise<T>): Promise<T> {
-  const done = await waitUntil(() => step().then((value) => ({ value }), (error: unknown) => {
-    const code = (error as { code?: unknown }).code;
-    if (code === "40P01" || code === "40001") return undefined;
-    throw error;
-  }), 10_000, "a step on the shared ledger that loses no lock");
-  return done.value;
-}
-
 test("16.6 · The cloud sessions' account runs the review loop's writes for its project through the ledger's own writes, and is refused another project's rows, any removal and any change to the tables", async () => {
   await withLibrary(async (library, onBox) => {
     const project = library.name;
@@ -51,7 +43,7 @@ test("16.6 · The cloud sessions' account runs the review loop's writes for its 
       await withTestClient((client) => client.query(KILL, [other, othersHit!.id, increment]), LEDGER_DATABASE);
       const grants = readFileSync(new URL("./cloud-session-grants.sql", import.meta.url), "utf8")
         .replaceAll(':"cloud_role"', `"${cloud}"`).replaceAll(":'cloud_role'", `'${cloud}'`).replaceAll(":'cloud_project'", `'${project}'`);
-      await despiteDeadlocks(() => withTestClient((client) => lockingTheLedger(client, () => client.query(grants)), LEDGER_DATABASE));
+      await changeSharedTables(LEDGER_DATABASE, (client) => lockingTheLedger(client, () => client.query(grants)));
 
       inCloud = await connect({ url: testRoleUrl(cloud) });
       const reviews = await openReviews(inCloud);
@@ -117,13 +109,13 @@ test("16.6 · The cloud sessions' account runs the review loop's writes for its 
       }
       assert.deepEqual((await ownerLedger.rows(other)).hits.map(({ answer }) => answer), ["unanswered"], "the other project's hit is as the owner left it");
     } finally {
-      await despiteDeadlocks(() => withTestClient((client) => lockingTheLedger(client, async () => {
+      await changeSharedTables(LEDGER_DATABASE, (client) => lockingTheLedger(client, async () => {
         await client.query(`DROP OWNED BY "${cloud}"`);
         for (const table of TABLES) {
           await client.query(`DELETE FROM ${table} WHERE project = ANY ($1)`, [[project, other]]);
           await client.query(`ALTER TABLE ${table} DISABLE ROW LEVEL SECURITY`);
         }
-      }), LEDGER_DATABASE));
+      }));
       await inCloud?.close();
       await dropTestRoles([cloud]);
     }

@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 
+import { contractHealth } from "@storytree/contract-health";
 import type { Library } from "@storytree/library";
 import { isCodeFile, packagesOf, placeFiles } from "@storytree/map/code-survey";
 
@@ -82,7 +83,7 @@ export interface ReadDiff {
 
 export async function diffCrossesNoCapability(library: Library, diffs: readonly ReadDiff[]): Promise<boolean> {
   if (diffs.some(({ root }) => root === undefined || root === "")) return false;
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   let changed = false;
   for (const { diff, root } of diffs) {
     const files = diffFiles(diff);
@@ -98,7 +99,7 @@ export async function touchedCapabilities(library: Library, diffs: readonly Read
   const { isTestCode } = await import("@storytree/session-management");
   const touched = new Map<string, number>();
   const reach = (id: string, level: number) => touched.set(id, Math.max(level, touched.get(id) ?? level));
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   for (const { diff, root } of diffs) {
     const files = diffFiles(diff).filter((file) => isCodeFile(file) && !isTestCode(file));
     if (files.length === 0) continue;

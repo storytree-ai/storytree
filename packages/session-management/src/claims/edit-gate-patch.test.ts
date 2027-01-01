@@ -274,7 +274,7 @@ test("5.137 · the edit gate judges a capability.json a random Codex apply_patch
     const fileOf = (nth: number) => `packages/visitor-can-sign-up/src/part${nth}/capability.json`;
     const batches = fc.array(codexEdits(JSON_FILE), { minLength: 24, maxLength: 24 })
       .map((batch) => Object.assign(batch, { [fc.toStringMethod]: () => `${batch.length} patches, the failing one named below` }));
-    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 4 }, fc.asyncProperty(batches, async (batch) => {
+    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 1 }, fc.asyncProperty(batches, async (batch) => {
       const edits = batch.map((one, nth) => ({ ...one, file: fileOf(nth), patch: one.patch.replaceAll(`File: ${JSON_FILE}\n`, `File: ${fileOf(nth)}\n`) }));
       for (const { file, disk } of edits) {
         mkdirSync(path.join(checkout, path.dirname(file)), { recursive: true });

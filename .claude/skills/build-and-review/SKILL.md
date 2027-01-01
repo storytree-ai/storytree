@@ -19,7 +19,7 @@ An increment is claimed and you are about to build it. Use it again at each revi
 2. **Plan review** (ADR-1594, ADR-1595):
    - Append to the increment's body each function or job you will add or change, and where: the story node, the package and the capability (`edit_plan`'s `append_body`).
    - Check that the body quotes the owner's own words that asked for the work, or the request it came from; add them if not. The reviewer compares the plan with what it finds there (ADR-1650).
-   - When those words are about something he will see, check the body lists them, with every place each applies, under `## His words to drive` ("Planning an arc or an increment", step 1; on trial, ADR-1651). The code review drives the lines the last plan review read, and is refused when the body's have changed since: have the plan reviewed again.
+   - When those words are about something he will see or hear, check the body lists them, with every place each applies, under `## His words to drive` ("Planning an arc or an increment", step 1; on trial, ADR-1651). The code review drives the lines the last plan review read, and is refused when the body's have changed since: have the plan reviewed again.
    - Spawn a fresh `plan-reviewer`, briefed only with the increment and the worktree.
    - Fix the plan, or reject each hit with a reason (`storytree quality answer <hit> fixed|rejected [--reason …] --increment <increment>`).
    - Review again while `storytree quality standing <increment>` lists a plan finding.
@@ -45,6 +45,7 @@ An increment is claimed and you are about to build it. Use it again at each revi
    - A refusal saying every standing finding is a defect origin/main also has raises no question. Wait on the fix it names, or on one you queue on the defect's arc, and end (ADR-1570 D8).
    - An owner grant of one more review is recorded before that review (`storytree quality grant <increment> <question> --slice …`, ADR-1570 D9).
 8. Run `pnpm gate`, or `pnpm run gate --guidance` when roles or their notes changed only in the library. Scope flags and reading a narrow green are in "Affected-only test scope". `pnpm test-ratio` is a report to read at an increment boundary, never a gate.
+   - Once the gate passes, delete what the drive agent heard (`/tmp/qa-<increment>-pictures/heard-*`): it holds the owner's private notes.
 
 ## Surfaces
 

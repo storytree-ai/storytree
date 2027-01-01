@@ -1,136 +1,14 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 
 import type { Library, Storytree } from "@storytree/library";
-import type { DoorWords } from "@storytree/library/verbs";
-import type { SessionVerbContext } from "@storytree/session-management/verbs";
 import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
-import { drivenStory, plan, planReturn, sliceReturn } from "../testing/review-fixtures.js";
-import { QUALITY_FAMILIES } from "../verbs.js";
-import { briefText, drillChange, drivesPrompt, drivesText, LEDGER_DATABASE, openReviews, qualityTools, sliceChange, standingOf, type Brief, type BriefGuardrail, type Reviews } from "../index.js";
-
-const LIVE = new Date("2027-01-04T09:00:00+11:00");
-const ENDS = new Date("2027-01-11T00:00:00+11:00");
-const JUST_BEFORE = new Date(ENDS.getTime() - 1);
-
-const LINE = '"show me which box each session is on" Every row names its box.';
-const OTHER_LINE = '"the box name should stay" A refresh keeps the name.';
-const LIST = "the sessions list";
-const TIP = "the map's session tooltip";
-
-const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-
-interface Said {
-  readonly line: string;
-  readonly places: readonly string[];
-}
-
-type Listed = BriefGuardrail & { readonly words?: { readonly line: string; readonly place: string } };
-
-function body(...said: readonly Said[]): string {
-  if (said.length === 0) return "SECRET BREAKDOWN of how to build it";
-  return [
-    "SECRET BREAKDOWN of how to build it",
-    "",
-    "## His words to drive",
-    "",
-    ...said.flatMap(({ line, places }) => [`- ${line}`, ...places.map((place) => `  - ${place}`)]),
-    "",
-    "## Done",
-    "",
-    "The rows are drawn.",
-  ].join("\n");
-}
-
-function change(more = "a"): string {
-  return `diff --git a/packages/library/src/a.ts b/packages/library/src/a.ts\n+export const ${more} = 1;\n`;
-}
-
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-
-function wordDrives(brief: { readonly guardrails?: readonly BriefGuardrail[] }): Listed[] {
-  return ((brief.guardrails ?? []) as readonly Listed[]).filter(({ id }) => id.includes("#words-"));
-}
-
-function driveAt(brief: { readonly guardrails?: readonly BriefGuardrail[] }, place: string): string {
-  const found = wordDrives(brief).find((drive) => drive.words?.place === place);
-  assert.ok(found, `the brief lists a drive of his line for ${place}; it lists ${JSON.stringify(brief.guardrails ?? [])}`);
-  return found.id;
-}
-
-function placesOf(brief: Brief): string[] {
-  return wordDrives(brief).map((drive) => drive.words!.place).sort();
-}
-
-async function reviewPlan(library: Library, reviews: Reviews, increment: string): Promise<void> {
-  const planned = sliceChange(increment, "plan");
-  await reviews.take(library.name, planned, planReturn(await reviews.brief(library, planned, "")));
-}
-
-async function reviewCode(library: Library, reviews: Reviews, increment: string, diff = change()): Promise<Brief> {
-  const coded = sliceChange(increment, "code");
-  const brief = await reviews.brief(library, coded, diff);
-  await reviews.take(library.name, coded, sliceReturn(brief));
-  return brief;
-}
-
-function judged(guardrail: string, verdict: "passed" | "failed", minutes?: unknown) {
-  return { guardrail, verdict, ...(verdict === "failed" ? { why: `${guardrail} shows no box` } : {}), pictures: [`${verdict}.png`], trace: "opened the panel", ...(minutes === undefined ? {} : { minutes }) };
-}
-
-function drove(library: Library, reviews: Reviews, increment: string, review: number, drives: readonly object[]) {
-  return reviews.drove(library.name, increment, { review, drives } as never);
-}
-
-async function failedOn(library: Library, reviews: Reviews, increment: string) {
-  return (await reviews.failed(library.name, sliceChange(increment, "code"))).map(({ guardrail, why }) => ({ guardrail, why })).sort((a, b) => a.guardrail.localeCompare(b.guardrail));
-}
-
-async function world(library: Library, storytree: Storytree, said: readonly Said[], now: () => Date = () => LIVE) {
-  const made = await plan(library);
-  await workRecords(library).editIncrement(made.increment, { body: body(...said) });
-  const [panel] = await drivenStory(library, made.capability, ["Show the panel"]);
-  const reviews = await openReviews(storytree, now);
-  return { ...made, panel: panel!, reviews };
-}
-
-async function storedReadings(library: Library, storytree: Storytree, increment: string) {
-  const { rows } = await (await storytree.ownDatabase(LEDGER_DATABASE)).query<{ reading: { verdicts: Record<string, unknown>[]; faults?: Record<string, unknown>[] } | null }>(
-    "SELECT reading FROM quality_briefs WHERE project = $1 AND change = $2 ORDER BY iteration",
-    [library.name, sliceChange(increment, "code")],
-  );
-  return rows.map(({ reading }) => reading);
-}
-
-type ToolCall = { readonly library: Library; readonly storytree: Storytree; readonly project: string };
-
-function registered() {
-  const acts: Record<string, (args: object, call: ToolCall) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
-  const inputs: Record<string, { parse(args: object): object }> = {};
-  qualityTools().registerTools!((name, _description, input, act) => { acts[name] = act as never; inputs[name] = input as never; });
-  return (name: string) => {
-    const act = acts[name];
-    assert.ok(act, `the tool ${name} is registered`);
-    return async (args: object, library: Library, storytree: Storytree) => act(inputs[name]!.parse(args), { library, storytree, project: library.name });
-  };
-}
-
-function command(library: Library, storytree: Storytree) {
-  const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
-  const context = { folder: process.cwd(), library, project: library.name, session: "person:test", server: storytree } as unknown as SessionVerbContext;
-  return (name: string) => {
-    const verb = verbs.get(name);
-    assert.ok(verb, `quality ${name} is a command`);
-    return (input: object) => verb.act(input as never, context, WORDS);
-  };
-}
-
-function atTheClock(t: TestContext, now: Date): void {
-  t.mock.timers.enable({ apis: ["Date"], now: now.getTime() });
-}
+import { plan, planReturn } from "../testing/review-fixtures.js";
+import { LIVE, ENDS, JUST_BEFORE, LINE, OTHER_LINE, LIST, TIP, body, change, escaped, wordDrives, driveAt, placesOf, reviewPlan, reviewCode, judged, drove, failedOn, world, storedReadings, registered, command, atTheClock } from "../testing/review-words-world.js";
+import { briefText, drillChange, drivesPrompt, drivesText, openReviews, sliceChange, standingOf, type Reviews } from "../index.js";
 
 test("15.91 · a plan brief is refused, naming each fault, when the section of his words holds a line with no quoted words, a line with no place and text that is neither, and a well-formed section with a wrapped line, ended by the next level 1 or 2 heading, is briefed", async () => {
   await withLibrary(async (library, storytree) => {
@@ -335,7 +213,7 @@ test("15.94 · the quality_take tool records the minutes its drives give on a ve
   });
 });
 
-test("15.95 · from 11 January 2027 in Sydney no plan or code brief reads the section of his words, and one millisecond before it both do", async () => {
+test("15.95 · from 8 January 2027 in Sydney no plan or code brief reads the section of his words, and one millisecond before it both do", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
     let now = JUST_BEFORE;

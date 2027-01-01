@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Brief, BriefGuardrail } from "./review-types.js";
 
-export const TRIAL_ENDS = "2027-01-11";
+export const TRIAL_ENDS = "2027-01-08";
 
 export function wordsLive(now: Date): boolean {
   return now.toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }) < TRIAL_ENDS;

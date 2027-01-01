@@ -223,4 +223,19 @@ const falseAlarmVerb = verb({
   },
 });
 
-export const reviewVerbs = [briefVerb, takeVerb, drivesVerb, onMainVerb, falseAlarmVerb];
+const hearVerb = verb({
+  consumers: ["agent"],
+  command: { family: "quality", name: "hear", summary: "ask the voice door the steps of a JSON list, on a copy of the box's library databases and the door's own that ends with the run, and save each answer whole to a file of the increment's pictures folder, printing the files' names and never the text", usage: "quality hear <increment> --ask @file [--factory <folder>]" },
+  tool: { absent: "the drive agent runs it from a terminal on the box; no tool part serves it on the MCP server" },
+  inputs: {
+    increment: { kind: "text", word: 0, describe: "the increment whose change is heard" },
+    ask: { kind: "text", describe: "the steps, a JSON list: {\"tool\":\"catch_up\",\"arguments\":{…}} for one of the voice door's tools, or {\"storytree\":[\"fyi\",\"new\",…]} for a storytree command run on the copy" },
+    factory: { kind: "text", optional: true, describe: "the factory folder whose voice door is started; with none, the checkout's own factory folder when it holds the voice plugin, else the box's configured one" },
+  },
+  async act(input, context: QualityVerbContext) {
+    const { hear } = await import("./hear.js");
+    return { text: await hear(input, context.folder) };
+  },
+});
+
+export const reviewVerbs = [briefVerb, takeVerb, drivesVerb, onMainVerb, falseAlarmVerb, hearVerb];

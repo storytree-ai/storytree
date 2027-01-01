@@ -3415,7 +3415,7 @@ const eachGone = (changes: Readonly<Record<string, readonly [string, string, str
 const PATCHED = "assert.deepEqual(patchEdits(patch), edits)";
 const PATCHED_IN_FOLDER = "assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits)";
 
-test("25.31 · an asserted call that gains one argument or several after the old ones, awaited as before, with the same matcher and expected value, is not listed", () => {
+test("25.34 · an asserted call that gains one argument or several after the old ones, awaited as before, with the same matcher and expected value, is not listed", () => {
   const changes: Record<string, readonly [string, string]> = {
     "the friction's own call": [PATCHED, PATCHED_IN_FOLDER],
     "several arguments": ["assert.equal(grade(5), \"big\")", "assert.equal(grade(5, scale, {strict: true}), \"big\")"],
@@ -3428,7 +3428,7 @@ test("25.31 · an asserted call that gains one argument or several after the old
   assert.deepEqual(swappedForEach(changes), noneListed(changes));
 });
 
-test("25.31 · a call that gains an argument is not listed under each assert and expect matcher that states an expected value", () => {
+test("25.34 · a call that gains an argument is not listed under each assert and expect matcher that states an expected value", () => {
   const matchers: Record<string, (subject: string) => string> = {
     "assert.equal": (subject) => `assert.equal(${subject}, 1)`,
     "assert.strictEqual with a message": (subject) => `assert.strictEqual(${subject}, 1, "counted")`,
@@ -3447,7 +3447,7 @@ test("25.31 · a call that gains an argument is not listed under each assert and
   assert.deepEqual(swappedForEach(changes), noneListed(changes));
 });
 
-test("25.31 · a call inside a larger subject that gains an argument, alone or with other calls in it, is not listed", () => {
+test("25.34 · a call inside a larger subject that gains an argument, alone or with other calls in it, is not listed", () => {
   const changes: Record<string, readonly [string, string]> = {
     "a property of the result": ["assert.equal(rows(db).length, 2)", "assert.equal(rows(db, \"open\").length, 2)"],
     "an item of the result": ["assert.equal(rows(db)[0].name, \"a\")", "assert.equal(rows(db, \"open\")[0].name, \"a\")"],
@@ -3463,7 +3463,7 @@ test("25.31 · a call inside a larger subject that gains an argument, alone or w
   assert.deepEqual(swappedForEach(changes), noneListed(changes));
 });
 
-test("25.31 · one added longer call answers one lost assertion, of its own old arguments and expected value, and only in the test it is added to", () => {
+test("25.34 · one added longer call answers one lost assertion, of its own old arguments and expected value, and only in the test it is added to", () => {
   const first = "assert.equal(f(a), 1)";
   const second = "assert.equal(f(b), 1)";
   const other = "assert.equal(f(a), 2)";
@@ -3484,7 +3484,7 @@ test("25.31 · one added longer call answers one lost assertion, of its own old 
   });
 });
 
-test("25.31 · a subject changed in any way but arguments gained after the old ones is still listed as removed, where the plain gained argument beside it is not", () => {
+test("25.34 · a subject changed in any way but arguments gained after the old ones is still listed as removed, where the plain gained argument beside it is not", () => {
   const changes: Record<string, readonly [string, string, string]> = {
     "an old argument changed": ["assert.equal(f(a), 1)", "assert.equal(f(b, x), 1)", "f(a)"],
     "old arguments reordered": ["assert.equal(f(a, b), 1)", "assert.equal(f(b, a, x), 1)", "f(a, b)"],
@@ -3509,7 +3509,7 @@ test("25.31 · a subject changed in any way but arguments gained after the old o
   assert.deepEqual(listedFor([PATCHED], [PATCHED_IN_FOLDER]), []);
 });
 
-test("25.31 · a gained argument with another matcher or expected value, or on a check that states no expected value, is still listed as removed, where the same matcher and value are not", () => {
+test("25.34 · a gained argument with another matcher or expected value, or on a check that states no expected value, is still listed as removed, where the same matcher and value are not", () => {
   const changes: Record<string, readonly [string, string, string]> = {
     "another expected value": ["assert.equal(f(a), 1)", "assert.equal(f(a, x), 2)", "f(a)"],
     "a stricter matcher": ["assert.equal(f(a), 1)", "assert.strictEqual(f(a, x), 1)", "f(a)"],
@@ -3525,7 +3525,7 @@ test("25.31 · a gained argument with another matcher or expected value, or on a
   assert.deepEqual(listedFor(["assert.equal(f(a), 1)"], ["assert.equal(f(a, x), 1)"]), []);
 });
 
-test("25.31 · a slice, subarray, substring, substr or split that gains an argument is still listed as removed, where another call gaining one beside it is not", () => {
+test("25.34 · a slice, subarray, substring, substr or split that gains an argument is still listed as removed, where another call gaining one beside it is not", () => {
   const changes: Record<string, readonly [string, string, string]> = {
     "slice": ["assert.equal(text.slice(2), \"c\")", "assert.equal(text.slice(2, 3), \"c\")", "text.slice(2)"],
     "slice with no old argument": ["assert.deepEqual(list.slice(), [1])", "assert.deepEqual(list.slice(1), [1])", "list.slice()"],
@@ -3544,7 +3544,7 @@ test("25.31 · a slice, subarray, substring, substr or split that gains an argum
   assert.deepEqual(swappedForEach(kept), noneListed(kept));
 });
 
-test("25.31 · a longer call does not answer an assertion whose old subject the change's added assertions still check with that matcher or a looser one, which is listed as re-pinned, loosened or removed", () => {
+test("25.34 · a longer call does not answer an assertion whose old subject the change's added assertions still check with that matcher or a looser one, which is listed as re-pinned, loosened or removed", () => {
   const first = "assert.equal(f(a), 1)";
   const second = "assert.equal(f(a), 2)";
   const rows = "assert.deepEqual(f(a), rows)";
@@ -3563,7 +3563,7 @@ test("25.31 · a longer call does not answer an assertion whose old subject the 
   assert.deepEqual(listedFor([first], ["assert.equal(f(a, x), 1)", "assert.equal(f(b), 3)"]), []);
 });
 
-test("25.31 · a gained argument on an expect whose resolves or rejects is added, dropped or swapped is still listed as removed, while one keeping the same resolves or rejects is not listed", () => {
+test("25.34 · a gained argument on an expect whose resolves or rejects is added, dropped or swapped is still listed as removed, while one keeping the same resolves or rejects is not listed", () => {
   const changes: Record<string, readonly [string, string, string]> = {
     "resolves turned rejects": ["expect(f(a)).resolves.toEqual(1)", "expect(f(a, x)).rejects.toEqual(1)", "f(a)"],
     "rejects turned resolves": ["expect(f(a)).rejects.toEqual(1)", "expect(f(a, x)).resolves.toEqual(1)", "f(a)"],

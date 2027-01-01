@@ -59,6 +59,42 @@ the service host runs these services under the same names and experiments' dispa
 The Mint box has run it in that place since 2026-11-03. Its tests run with
 storytree's (`pnpm test factory/plugins/micks-agent-runner`), in storytree's CI.
 
+## The pool user's first sudo sitting
+
+From the storytree checkout, `box/pool-user/install.sh` prepares `storytree-agents` without starting or reconfiguring PostgreSQL, the existing pool, or the new pool's dispatcher, watcher, service host and agent timers. It defaults to owner `mickh` through `SUDO_USER`, pool user `storytree-agents`, the owner's Node 24 and Claude installations, and the owner's existing GitHub App folder. `--owner`, `--pool-user`, `--node-dir`, `--claude` and `--app-files` override those inputs. Every sitting is dry-run-first:
+
+    sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh
+    sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --apply
+
+The apply installs a complete fixed Node/pnpm runtime and fixed Claude under `/opt/storytree-agents`, the confined account and subordinate id ranges, the six project checkouts (`storytree03`, `storytree-website`, `reward-access-website`, `docflow`, `little-forest` and `storytree-bench-slopcode`), and the separate `HuaMick/storytree-factory` clone at `~storytree-agents/.storytree/your-factory`. `reward-access-website` clones over HTTPS; the other clones use these newly generated deploy keys, whose contents the installer never prints:
+
+- `~storytree-agents/.ssh/storytree_deploy.pub` for `storytree-ai/storytree`
+- `~storytree-agents/.ssh/factory_deploy.pub` for `HuaMick/storytree-factory`
+- `~storytree-agents/.ssh/website_deploy.pub` for `storytree-ai/storytree-website`
+- `~storytree-agents/.ssh/docflow_deploy.pub` for `storytree-ai/docflow`
+- `~storytree-agents/.ssh/little_forest_deploy.pub` for `storytree-ai/little-forest`
+- `~storytree-agents/.ssh/storytree-bench-slopcode_deploy.pub` for `storytree-ai/storytree-bench-slopcode`
+- `~storytree-agents/.ssh/storytree-bench-lhtb_deploy.pub` for `storytree-ai/storytree-bench-lhtb`
+
+Upload those public keys to the named repositories, then repeat the same dry run and apply. Existing users, keys, configuration and credentials survive a rerun; a clone whose key was not registered is left for the rerun. Each checkout gets its own unnamed `storytree doctor --join <project>` approval, never mint's existing identity or trunk approvals.
+
+After `claude setup-token`, put the new token through hidden standard input rather than an argument or a log:
+
+    read -rsp 'New Claude token: ' CLAUDE_TOKEN; printf '\n'
+    printf '%s\n' "$CLAUDE_TOKEN" | sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --apply
+    unset CLAUDE_TOKEN
+
+The installer creates the `storytree_agents` library login and its read-only study login. The password is newly generated, reaches only the pool user's restrictive sign-in files, and is not copied from the owner. Creating the study role changes its password wherever that role already had a sign-in, including the old user's copy. No engine, cloud, evidence, backup or GitHub App credential is copied; replacement engine/cloud/evidence credentials belong to the rehearsal and drained cutover.
+
+The receipt exporter runs as the selected owner from the selected backup folder and mirrors only `manifest.json` and `uploaded.json` into `/var/lib/storytree-library-backup-receipts`. The new user's disabled `factory-health` service receives that folder through `STORYTREE_LIBRARY_BACKUPS`; the backup database files and Google credential stay with the owner. The owner's home is closed only after the first export succeeds. `sudo storytree-agent` starts an interactive Claude Code session as `storytree-agents` using only the fixed root-owned Claude, from `~storytree-agents/code/storytree03`; it starts no pool machinery.
+
+Bounded undo has the same two-step form and preserves both users, subordinate ids, database roles, clones, keys, App files and credentials. It removes only this sitting's launcher, disabled user units, receipt units and exported receipts, then calls the fixed token-helper installer's own undo. It never reopens the owner's home or starts the old pool:
+
+    sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --undo
+    sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --undo --apply
+
+The later drained sitting moves the service host, dispatcher, watcher, timers and agents together; this first sitting does not perform that cutover.
+
 ## The machine file (ADR-1066 D2 G, ADR-1179, ADR-1216 D1)
 
 A machine configures the pool in its own file, `~/.storytree/agent-pool.json`, or the file `AGENT_POOL_CONFIG` names; a

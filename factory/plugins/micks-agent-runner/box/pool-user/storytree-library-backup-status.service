@@ -1,0 +1,7 @@
+[Unit]
+Description=Export storytree library backup receipts without exposing database files
+
+[Service]
+Type=oneshot
+User=@OWNER@
+ExecStart=/opt/storytree-agents/node /opt/storytree-agents/library-backup-status.mjs @BACKUP_SOURCE@ @RECEIPTS@

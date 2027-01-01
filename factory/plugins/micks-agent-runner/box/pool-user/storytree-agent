@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+
+pool_user=storytree-agents
+engine=/opt/storytree-agents/claude
+[ -x "$engine" ] || { printf '%s\n' 'storytree-agent: the fixed root-owned Claude Code is not installed' >&2; exit 1; }
+pool_uid="$(id -u "$pool_user")" || { printf '%s\n' "storytree-agent: no user $pool_user" >&2; exit 1; }
+exec runuser -u "$pool_user" -- env PATH="/opt/storytree-agents:/usr/local/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="/run/user/$pool_uid" sh -c 'engine=$1; shift; cd "$HOME/code/storytree03" && exec "$engine" "$@"' sh "$engine" "$@"

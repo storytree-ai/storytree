@@ -92,6 +92,25 @@ test("20.1 · a design mock's tools script under docs/ gets no breaks; a package
   }
 });
 
+test("20.79 · a shared suite file, a fixture and a file in a tests/ folder get no breaks; the production file in the same change still does", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-test-code-"));
+  try {
+    const source = "export const big = (n) => n > 10;\n";
+    const files = {
+      "packages/demo/src/store/behaviour-suite-writes.ts": source,
+      "packages/demo/fixtures/rows.ts": source,
+      "packages/demo/tests/helper.mjs": source,
+      "packages/demo/src/size.mjs": source,
+    };
+    write(dir, files);
+    const { breaks, candidates } = changeBreaks(dir, adding(files));
+    assert.deepEqual(breaks.map(({ file }) => file), ["packages/demo/src/size.mjs"]);
+    assert.equal(candidates, 1);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("20.11 · a line the change adds exactly as a line it deletes, in its own diff or another half's, gets no break, one for one and whatever its indentation; the lines it edited still do", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-moved-"));
   try {

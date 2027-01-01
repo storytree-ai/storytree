@@ -335,7 +335,7 @@ test("6.8 · --moved-from with --to lists one record of the copied folder beside
   assert.equal(first.hashes.length, 1, JSON.stringify(first.listed));
   assert.equal(refs(), before, "no branch or ref holds the copied files");
 
-  assert.deepEqual(moveFrom("--to", "factory/plugins/voice").records, [record], "a second run replaces the record");
+  assert.deepEqual(moveFrom("--to", ".\\factory\\plugins\\voice\\").records, [record], "a second run replaces the record");
   const without = moveFrom();
   assert.deepEqual(without.records, [], "a run without --to drops the record");
   assert.deepEqual(without.hashes, first.hashes);

@@ -236,7 +236,7 @@ test("3.44 a pose written but not yet drawn still counts: the guide reads moving
   guide.slide({ framing: 1, sideOffset: -200 }, 600);
   guide.frame(600);
   assert.equal(guide.moving(), true, "the slide's last pose is not drawn yet");
-  guide.stop({ target: { kind: "core" }, duration: 0 });
+  assert.equal(guide.stop({ target: { kind: "story", story: "shop" }, duration: 0 }), true, "the stop was taken");
   guide.frame(16);
   assert.equal(guide.moving(), true, "a frame before the host draws the written offset");
   render();

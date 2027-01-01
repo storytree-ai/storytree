@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "@babel/parser";
 import { dependenciesOf, specifiersOf, type SourceFile, type SurveyPackage } from "@storytree/map";
 import type { Storytree } from "@storytree/library";
+import { isTestCode } from "@storytree/session-management";
 
 import { inTransaction, ledgerDatabase, writeReview, type HitRow } from "../ledger/ledger.js";
 import { briefText, outsideCheckouts, packageOf, reportedOf, type Brief, type Reviews, type Taken } from "../review/review.js";
@@ -131,14 +132,13 @@ export type MutationReport =
   | { readonly ran: false; readonly reason: string };
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const TEST_SUPPORT = /(?:^|\/)testing\//;
 const DECLARATION = /\.d\.[cm]?ts$/;
 const NUMBERED_TEST = /\b(?:test|it|describe)\s*\(\s*["'`](?:([a-z][a-z0-9-]*)\s+)?(\d+)\.\d+\b/g;
 const COVERAGE_MAP = "survey-coverage.json";
 const SKIPPED = new Set(["node_modules", "dist", "out", "evidence"]);
 
 export function mutable(file: string): boolean {
-  return CODE.test(file) && !TEST.test(file) && !TEST_SUPPORT.test(file) && !DECLARATION.test(file) && !file.startsWith("docs/")
+  return CODE.test(file) && !isTestCode(file) && !DECLARATION.test(file) && !file.startsWith("docs/")
     && !file.split("/").slice(0, -1).some((folder) => SKIPPED.has(folder));
 }
 
@@ -510,7 +510,7 @@ export function readReach(root: string, folders: readonly string[]): Reach {
   };
   return {
     ...chooseTests({ files, imports, commanded: commands.dependents, closure, measured }),
-    damage: (file) => closure(file).filter((one) => !TEST.test(one) && !TEST_SUPPORT.test(one)).length,
+    damage: (file) => closure(file).filter((one) => !isTestCode(one)).length,
     sources: (test) => closure(test, imports).filter((one) => mutable(one) && unitOf(one) === unitOf(test)),
   };
 }

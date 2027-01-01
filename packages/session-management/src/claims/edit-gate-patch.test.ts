@@ -353,6 +353,34 @@ const DRAFT = `${SOURCE}/draft.json`;
 const FORM = "1 · Email form";
 const RESET = "2 · Password reset";
 
+test("5.137 · two Codex hunks that remove identical capability.json lines in one Update File section replace the first and second lines in that order, leaving neither old line (hit 11296)", async () => {
+  await withCheckout(async ({ checkout, as }) => {
+    writeFileSync(path.join(checkout, JSON_FILE), `${["{", '  "exceptions": {', `    "same.ts": "${FORM}",`, `    "same.ts": "${FORM}",`, `    "last.ts": "${FORM}"`, "  }", "}"].join("\n")}\n`);
+    let judged: string[] | undefined;
+    const refusal = await editRefusal(as("A"), checkout, patchEdits(patch(`*** Update File: ${JSON_FILE}`, "@@", `-    "same.ts": "${FORM}",`, `+    "same.ts": "${RESET}",`, "@@", `-    "same.ts": "${FORM}",`, '+    "same.ts": "3 · Terms",')), async (_checkout, files, _tree, readText) => {
+      assert.deepEqual(files, [JSON_FILE]);
+      judged = linesOf(readText(JSON_FILE));
+      return new Map();
+    });
+    assert.equal(refusal, undefined);
+    assert.deepEqual(judged, ["{", '  "exceptions": {', `    "same.ts": "${RESET}",`, '    "same.ts": "3 · Terms",', `    "last.ts": "${FORM}"`, "  }", "}"]);
+  });
+});
+
+test("5.137 · a Codex hunk whose only old line was consumed by the previous hunk in the same Update File section stands nowhere and leaves no added line (hit 11296)", async () => {
+  await withCheckout(async ({ checkout, as }) => {
+    writeFileSync(path.join(checkout, JSON_FILE), `${["{", '  "exceptions": {', `    "form.ts": "${FORM}",`, `    "reset.ts": "${RESET}",`, `    "last.ts": "${FORM}"`, "  }", "}"].join("\n")}\n`);
+    let judged: string[] | undefined;
+    const refusal = await editRefusal(as("A"), checkout, patchEdits(patch(`*** Update File: ${JSON_FILE}`, "@@", `-    "form.ts": "${FORM}",`, `-    "reset.ts": "${RESET}",`, `+    "new.ts": "${FORM}",`, "@@", `-    "reset.ts": "${RESET}",`, `+    "other.ts": "${RESET}",`)), async (_checkout, files, _tree, readText) => {
+      assert.deepEqual(files, [JSON_FILE]);
+      judged = linesOf(readText(JSON_FILE));
+      return new Map();
+    });
+    assert.equal(refusal, undefined);
+    assert.deepEqual(judged, ["{", '  "exceptions": {', `    "new.ts": "${FORM}",`, `    "last.ts": "${FORM}"`, "  }", "}"]);
+  });
+});
+
 const declaring = (exceptions: Record<string, string>): string => `${JSON.stringify({ exceptions }, null, 2)}\n`;
 const unchanged = ["@@", " {"];
 

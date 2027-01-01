@@ -242,9 +242,10 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   const resetAt = sql.search(/RESET ROLE/i);
   const grantAt = sql.search(/GRANT storytree_library TO storytree_agents/i);
   const commitAt = sql.search(/COMMIT;/i);
+  const defaultSetAt = sql.search(/SET ROLE storytree_library;\s*ALTER ROLE storytree_agents SET ROLE storytree_library/i);
   assert.equal(beginAt, 0, "the role SQL begins one recorded transaction");
-  assert.ok(setAt > beginAt && createAt > setAt && alterAt > createAt, "CREATE and ALTER ROLE run under SET ROLE storytree_library");
-  assert.ok(resetAt > alterAt && grantAt > resetAt && commitAt > grantAt, "RESET ROLE precedes GRANT, and COMMIT completes the transaction");
+  assert.ok(setAt > beginAt && createAt > setAt && resetAt > createAt && grantAt > resetAt, "CREATE runs under SET ROLE, then RESET ROLE precedes the membership GRANT");
+  assert.ok(defaultSetAt > grantAt && alterAt > defaultSetAt && commitAt > alterAt, "the membership GRANT precedes SET ROLE, the ALTER ROLE default, and COMMIT");
   const studyRole = join(box.poolHome, "code", "storytree03", "factory", "plugins", "micks-agent-runner", "box", "pool-user", "study-role.mjs");
   const study = done.calls.find((call) => basename(call.words[0]) === "node" && call.words.at(-1) === studyRole);
   assert.deepEqual(study?.words, ["node", "--import", "tsx", studyRole], "study-role generation uses the established TypeScript loader");

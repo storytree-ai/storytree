@@ -526,6 +526,14 @@
             "by": "test-criterion",
             "reason": "A test can record an owner verdict, hand the watcher a pull request reading red, green or pending, and read what it clears, releases and starts."
           }
+        },
+        {
+          "title": "16.17 · In the factory's copy of the watcher, a red check of a run that a newer run of its workflow replaced is not red",
+          "description": "The factory's twin of storytree's agent-pool contract 4.80. Input: GitHub's answer for a handed-over pull request, each check with the workflow run it belongs to. Output: the checks of a replaced run are left out, and the pull request reads by the rest, so a failed check, a security check included, that only a replaced run holds starts no fix session. A run is replaced when a newer run (a higher run number) of the same workflow, for the same event, has a check on that head that was not skipped. Still red: a newer run's own failure, a failed run of another workflow or event, a failed run whose newer run skipped every job, a failed commit status, a failed check of no workflow run, and any failure in a list GitHub says is longer than it gave. Seen on PR 2109: fix session 04b7236c was started for a Capability list run whose newer run on the same head had passed. (increment_331de434a3cf)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the watcher's look GitHub's answer for a head with two runs of one workflow and read the state and checks it returns."
+          }
         }
       ]
     },

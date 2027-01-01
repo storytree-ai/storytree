@@ -1143,6 +1143,14 @@
             "by": "test-criterion",
             "reason": "A test can survey a throwaway package holding a numbered browser test and read its map."
           }
+        },
+        {
+          "title": "13.30 · A storytree coverage survey that starts its own test Postgres first takes its worktree's run slot, after the machine's heavy-run lock: while another test run holds the slot the survey waits, naming that run's pid and what it runs, and once it ends the survey runs and writes its maps",
+          "description": "A named test run in the same worktree holds a light slot and the worktree's run slot, so a survey that waited only for the heavy-run lock then died on the test database's folder, its whole wait lost. The order is pnpm test's, so neither can wait on the other. A survey given STORYTREE_TEST_PG_URL takes no slot. (increment_6ab2fcf1b6c1, friction_2a80a5801e06.) Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hold the run slot of a throwaway checkout, start a survey there, see it name the holder and wait, then release the slot and see the survey pass and write its map."
+          }
         }
       ]
     },

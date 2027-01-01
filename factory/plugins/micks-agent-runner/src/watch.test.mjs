@@ -61,7 +61,7 @@ const suite = (slug, { runs = 0, status = "QUEUED", conclusion = null, run = nul
 const appSuites = [suite("claude"), suite("storytree-automation")];
 const stuckSuites = [...appSuites, suite("github-actions", { runs: 1, status: "COMPLETED", conclusion: "STARTUP_FAILURE", run: 47900715986 }), suite("github-actions", { run: 47900813863 })];
 
-const view = (pr, { cross = false, owner = "storytree-ai" } = {}) => ({ headRefName: `claude/pr-${pr}`, isCrossRepository: cross, headRepository: { name: "storytree" }, headRepositoryOwner: { login: owner } });
+const view = (pr, { cross = false, owner = "storytree-ai" } = {}) => ({ headRefName: `claude/pr-${pr}`, headRefOid: "0123456789abcdef0123456789abcdef01234567", isCrossRepository: cross, headRepository: { name: "storytree" }, headRepositoryOwner: { login: owner } });
 const failed = { __typename: "CheckRun", name: "verify on Windows", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://ci/run/9" };
 const passed = { __typename: "CheckRun", name: "verify", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://ci/run/8" };
 const sibling = { ...passed, name: "capability list" };
@@ -608,11 +608,14 @@ test("4.30 · a session ssh cannot reach the box from hands over through the lib
   assert.ok(!b.calls.some(([, , verb]) => verb === "close"), "kept open, as the session asked");
   assert.ok(b.calls.some(([, verb, pr]) => verb === "let-go" && pr === "41"));
 
+  const closedCalls = [];
   const closed = await handOver({ pr: 42, increment: "increment_two", session: SESSION, onBox: false, local: async () => {}, remote: noSsh,
-    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", now: () => at,
-      storytree: async () => { throw new Error("increment_two is closed, and waits for nothing"); } }) });
+    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", head: "42".repeat(20), now: () => at,
+      storytree: async (args) => { closedCalls.push(args); if (args[0] === "health") return ""; throw new Error("increment_two is closed, and waits for nothing"); } }) });
   assert.equal(closed.code, 1);
   assert.match(closed.lines.join("\n"), /waits for nothing.*wait for the merge yourself/is, "a request the library refuses falls back to landing it yourself");
+  assert.deepEqual(closedCalls.map((args) => args.slice(0, 4)), [["health", "contracts", "increment_two", "--commit"], ["arc", "increment", "wait", "increment_two"]]);
+  assert.equal(closedCalls[0][4], "42".repeat(20));
 });
 
 test("4.10 · a watcher whose code changes between two looks ends with the restart code, starting no fix session, and its keeper starts it again", async (t) => {
@@ -1507,6 +1510,7 @@ test("4.24 · a hand-over from another machine runs on the configured machine, i
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: join(home, "agent-pool.json") }, onBox: false, session: SESSION,
     out: (line) => lines.push(line), ownViewOf: async () => view(41), here: async (args) => { written.push(args); return ""; } }), 0);
   assert.match(lines.join("\n"), /names no machine to hand over to .*; handed over through the library instead/);
+  assert.deepEqual(written.shift(), ["health", "contracts", "increment_one", "--commit", view(41).headRefOid], "the health preflight uses the pull request's head");
   assert.deepEqual(written.map((args) => args.slice(0, 4)), [["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
 });
 
@@ -1530,6 +1534,8 @@ test("4.30 · a hand-over that finds no machine names the file to set it in, and
     exec: async (command, args) => { started.push([command, ...args]); return { stdout: "" }; },
     out: (line) => lines.push(line), ownViewOf: async () => view(41) }), 0);
   assert.ok(lines.join("\n").includes(`names no machine to hand over to (set "machine" and "machineCheckout" in ${file})`), lines.join("\n"));
+  assert.deepEqual(started.shift(), [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "health", "contracts", "increment_one", "--commit", view(41).headRefOid],
+    "the health preflight also starts storytree through node");
   assert.deepEqual(started.map((command) => command.slice(0, 7)), [
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "arc", "increment", "wait"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
@@ -3084,6 +3090,8 @@ test("4.49 · a hand-over of another project's increment records that project's 
   assert.equal(await main(["hand", "7", "increment_web", "--session", SESSION], handBox), 0, lines.join("\n"));
   assert.deepEqual(viewed, ["storytree-ai/storytree-website"], "its head is asked of its own repository");
   assert.deepEqual((await saved(b, 7)).project, web, "the hand-off records its project and repository");
+  assert.deepEqual([b.calls.shift(), where.shift()], [["health", "contracts", "increment_web", "--commit", view(7).headRefOid], web],
+    "its final health preflight uses the website pull request's head and library");
   assert.deepEqual(b.calls.map((args, i) => [args.slice(0, 3), where[i]]), [[["arc", "increment", "wait"], web], [["workspace", "hold", "7"], web]],
     "its wait and held claims are written in its own library");
   assert.equal(await main(["hand", "8", "increment_web", "--session", SESSION], { ...handBox, viewOf: async (pr) => view(pr) }), 1,
@@ -4370,4 +4378,139 @@ test("16.15 · a CodeQL verdict that judged nothing, its analysis unfinished or 
   assert.deepEqual(scanSetup(verdictOnly, runsOf(1, jobOf("CodeQL verdict", "Judge new alerts")), undefined), verdictOnly, "a verdict that judged a new alert");
   assert.deepEqual(scanSetup(both, runsOf(1, jobOf("CodeQL analyze (c-cpp)", "Perform CodeQL Analysis"), jobOf("CodeQL verdict", "CodeQL analysed")), undefined), both, "a failed analysis proper");
   assert.deepEqual(scanSetup(verdictOnly, runsOf(1, jobOf("CodeQL verdict", "Read the alerts")), 2), verdictOnly, "an open alert on the pull request's ref");
+});
+
+test("4.81 · the factory box's final hand command asks CI health at the pull request head, refuses the missing contract's full title before any wait, hold or record, accepts the same head once health passes, and defers only for keep-open", async (t) => {
+  const b = await box(t);
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const health = ["health", "contracts", "increment_one", "--commit", "head-41"];
+  let refused = true, started = 0;
+  const lines = [];
+  b.options.storytree = async (args) => {
+    b.calls.push(args);
+    if (args[0] === "health" && refused) throw new Error(missingTitle);
+    return "";
+  };
+  const options = { ...b.options, out: (line) => lines.push(line), ownerOf: async () => undefined, project: async () => undefined,
+    viewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
+  assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 1);
+  assert.deepEqual(lines, [`not handed over: ${missingTitle}`]);
+  assert.deepEqual(b.calls, [health], "the health check is the only storytree call");
+  assert.deepEqual(await readdir(b.dir), [], "no hand-off record was written");
+  assert.equal(started, 0, "no watcher starts for a refused hand-over");
+
+  refused = false;
+  b.calls.length = 0;
+  lines.length = 0;
+  assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 0, lines.join("\n"));
+  assert.deepEqual(b.calls.map((args) => args.slice(0, 4)), [health.slice(0, 4), ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
+  assert.equal((await saved(b)).pr, 41);
+  assert.equal(started, 1);
+
+  refused = true;
+  b.calls.length = 0;
+  assert.equal(await main(["hand", "42", "increment_one", "--keep-open", "--session", SESSION], options), 0);
+  assert.ok(!b.calls.some(([family]) => family === "health"), "keep-open writes its hand-off without the final health check");
+});
+
+test("4.81 · the factory direct library hand-over checks the head before its first write and keeps the full refusal through the ssh fallback, then accepts it; keep-open defers and a remote refusal returns unchanged", async (t) => {
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const directCalls = [];
+  await assert.rejects(handThroughLibrary({ pr: 41, increment: "increment_one", session: SESSION, branch: "claude/pr-41", head: "head-library", now: () => at,
+    storytree: async (args) => { directCalls.push(args); throw new Error(missingTitle); } }), (error) => {
+    assert.equal(error.message, `not handed over: ${missingTitle}`);
+    return true;
+  });
+  assert.deepEqual(directCalls, [["health", "contracts", "increment_one", "--commit", "head-library"]], "the refused direct route writes no wait or hold");
+
+  const home = await mkdtemp(join(tmpdir(), "factory-watch-contracts-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const lines = [], written = [];
+  let refused = true;
+  const noSsh = async () => { throw new Error("spawn ssh ENOENT"); };
+  const options = { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, out: (line) => lines.push(line), remote: noSsh,
+    ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }),
+    here: async (args) => { written.push(args); if (args[0] === "health" && refused) throw new Error(missingTitle); return ""; } };
+  assert.equal(await main(["handover", "41", "increment_one"], options), 1);
+  assert.ok(lines.includes(`could not hand it over through the library either: not handed over: ${missingTitle}`), lines.join("\n"));
+  assert.deepEqual(written, [["health", "contracts", "increment_one", "--commit", "head-41"]], "the fallback writes neither its event wait nor its claim hold");
+
+  refused = false;
+  written.length = 0;
+  lines.length = 0;
+  assert.equal(await main(["handover", "41", "increment_one"], options), 0, lines.join("\n"));
+  assert.deepEqual(written.map((args) => args.slice(0, 4)), [
+    ["health", "contracts", "increment_one", "--commit"], ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"],
+  ]);
+  assert.deepEqual(written[0], ["health", "contracts", "increment_one", "--commit", "head-41"]);
+
+  refused = true;
+  written.length = 0;
+  assert.equal(await main(["handover", "42", "increment_one", "--keep-open"], options), 0);
+  assert.ok(!written.some(([family]) => family === "health"), "the library route defers its check for keep-open too");
+
+  const remote = await handOver({ pr: 43, increment: "increment_one", session: SESSION, onBox: false, local: async () => {},
+    remote: async () => { throw Object.assign(new Error("ssh returned the hand-over refusal"), { stdout: `not handed over: ${missingTitle}\n` }); } });
+  assert.equal(remote.code, 1);
+  assert.deepEqual(remote.lines, [`not handed over: ${missingTitle}`]);
+});
+
+test("4.81 · the factory box refuses a final hand-over whose view has no headRefOid before any wait, hold or watcher record", async (t) => {
+  const b = await box(t);
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const lines = [];
+  let started = 0;
+  b.options.storytree = async (args) => {
+    b.calls.push(args);
+    if (args[0] === "health") throw new Error(missingTitle);
+    return "";
+  };
+  const options = { ...b.options, out: (line) => lines.push(line), ownerOf: async () => undefined, project: async () => undefined,
+    viewOf: async (pr) => ({ ...view(pr), headRefOid: undefined }), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
+  assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 1, lines.join("\n"));
+  assert.deepEqual(lines, [`not handed over: ${missingTitle}`]);
+  assert.deepEqual(b.calls, [["health", "contracts", "increment_one", "--commit", undefined]], "the absent head cannot skip the health preflight");
+  assert.deepEqual(await readdir(b.dir), [], "no hand-off record was written");
+  assert.equal(started, 0, "no watcher starts for a refused hand-over");
+});
+
+test("4.81 · the factory library fallback refuses a final hand-over with no head before its event wait or claim hold", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "factory-watch-no-head-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const lines = [], written = [];
+  const options = { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, out: (line) => lines.push(line),
+    ownViewOf: async () => { throw new Error("GitHub is unavailable"); },
+    ownBranchOf: async () => "claude/pr-41",
+    remote: async () => { throw new Error("spawn ssh ENOENT"); },
+    here: async (args) => { written.push(args); if (args[0] === "health") throw new Error(missingTitle); return ""; } };
+  assert.equal(await main(["handover", "41", "increment_one"], options), 1, lines.join("\n"));
+  assert.ok(lines.includes(`could not hand it over through the library either: not handed over: ${missingTitle}`), lines.join("\n"));
+  assert.deepEqual(written, [["health", "contracts", "increment_one", "--commit", undefined]], "the fallback's absent head cannot skip the health preflight");
+});
+
+test("4.81 · the factory own pull-request VIEW asks GitHub for headRefOid", { skip: process.platform !== "linux" && "platform:linux: the fake gh is a bash script" }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "factory-watch-view-"));
+  t.after(() => removeTemp(dir));
+  const bin = join(dir, "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "answer.json"), JSON.stringify({ ...view(41), headRefOid: "head-41" }));
+  await writeFile(join(bin, "gh"), `#!/usr/bin/env bash
+printf '%s\n' "$@" > "$(dirname "$0")/request"
+cat "$(dirname "$0")/answer.json"
+`);
+  await chmod(join(bin, "gh"), 0o755);
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = [bin, path].join(delimiter);
+  const found = await boxDefaults({ home: dir, env: { LANES_DIR: join(dir, "lanes") } }).ownViewOf(41);
+  const request = await readFile(join(bin, "request"), "utf8");
+  const args = request.trim().split("\n");
+  const fields = args[args.indexOf("--json") + 1]?.split(",") ?? [];
+  assert.ok(fields.includes("headRefOid"), `the real VIEW request asks for the head commit: ${request}`);
+  assert.equal(found.headRefOid, "head-41");
 });

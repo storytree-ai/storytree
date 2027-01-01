@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { contractHealth } from "@storytree/contract-health";
 import { connect, type Library } from "@storytree/library";
-import { ghApi, gitIn, readProjectCi, repositoryOf, VERIFIED_BY_PROJECT_CI, type Git, type GitHub } from "../index.js";
+import { ghApi, gitIn, readProjectCi, repositoryOf, uncreditedContractsAt, VERIFIED_BY_PROJECT_CI, type Git, type GitHub } from "../index.js";
 
 async function shopLibrary(t: { after(fn: () => Promise<void>): void }): Promise<{ library: Library; capability: string; contracts: string[] }> {
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -649,4 +649,109 @@ test("3.2 · repositoryOf gives every row of the shared GitHub remotes table its
     assert.equal(read, row.repository === undefined ? undefined : `${row.repository.owner}/${row.repository.name}`, said);
     if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
   }
+});
+
+test("2.15 · uncreditedContractsAt names every linked test-criterion contract without a creditable test at the commit, accepts numbered, helper-titled, pytest and provedBy tests and both non-test proof kinds, and ignores unlinked contracts and an increment with no links", async (t) => {
+  const { library, capability, contracts } = await shopLibrary(t);
+  const [credited, miscredited] = contracts;
+  const explicit = await library.addContract({ title: "1.3 · An explicitly named test proves it", capability, provedBy: ["an unnumbered acceptance test"] });
+  const agentic = await library.addContract({ title: "1.4 · A user accepts it", capability, proof: { by: "agentic-user-acceptance-testing", reason: "A user judges the result." } });
+  const observed = await library.addContract({ title: "1.5 · The running system proves it", capability, proof: { by: "observability-as-proof", reason: "Only the running system shows it.", freshness: "2d", watcher: "the activity watcher" } });
+  const missingTitle = "1.6 · A second missing guarantee is named";
+  const missing = await library.addContract({ title: missingTitle, capability });
+  await library.addContract({ title: "1.7 · An unlinked contract does not block", capability });
+  const helped = await library.addContract({ title: "1.8 · A helper-titled test proves it", capability });
+  const python = await library.addContract({ title: "1.9 · A pytest test proves it", capability });
+  const otherStory = await library.addStory({ title: "Other" });
+  const otherCapability = await library.addCapability({ title: "9 · Other work", story: otherStory.id });
+  await library.addContract({ title: "1.2 · The other story's guarantee", capability: otherCapability.id });
+  const arc = await library.createArc({ title: "Prove the work", intent: "Credit every guarantee", endState: "Every linked contract has proof" });
+  const linked = [credited!, miscredited!, explicit.id, agentic.id, observed.id, missing.id, helped.id, python.id];
+  const increment = await library.addIncrement({ arc: arc.id, title: "Prove the work", objective: "Credit every guarantee", body: "Read the tests at the head.", links: linked });
+  const empty = await library.addIncrement({ arc: arc.id, title: "No guarantees", objective: "Change no contract", body: "No contract links." });
+  const { folder } = projectFolder(t, null);
+  const git = (...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  const commit = (message: string) => {
+    git("add", ".");
+    git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  writeFileSync(path.join(folder, "packages/check-out/src/checkout.test.js"), [
+    `import { test } from "node:test";`,
+    `test("1.1 your information page shows the form", () => {});`,
+    `test("an unnumbered acceptance test", () => {});`,
+    "  const contract = (number, title, body) => test(number + \" [memory] \" + title, body);",
+    `contract("1.8", "a helper-titled test proves it", () => {});`,
+  ].join("\n"));
+  mkdirSync(path.join(folder, "packages/check-out/tests"), { recursive: true });
+  writeFileSync(path.join(folder, "packages/check-out/tests/test_checkout.py"), "def test_1_9_a_pytest_test_proves_it():\n    pass\n");
+  mkdirSync(path.join(folder, "packages/other/src"), { recursive: true });
+  writeFileSync(path.join(folder, "packages/other/src/other.test.js"), `import { test } from "node:test";\ntest("1.2 missing details show the error", () => {});\n`);
+  const before = commit("tests before the missing guarantees are added");
+  const health = await import("../index.js") as typeof import("../index.js") & {
+    uncreditedContractsAt?: (args: { library: Library; git: Git; increment: string; commit: string }) => Promise<string[]>;
+  };
+  assert.ok(health.uncreditedContractsAt, "CI health exports uncreditedContractsAt beside readProjectCi");
+  const uncredited = (id: string, at: string) => health.uncreditedContractsAt!({ library, git: gitIn(folder), increment: id, commit: at });
+  assert.deepEqual(await uncredited(increment.id, before), ["1.2 · Missing details show the error", missingTitle],
+    "both missing contracts are named in full; the other story's identical test title credits only that story");
+  assert.deepEqual(await uncredited(empty.id, before), [], "an increment linking no contracts has nothing to refuse");
+  await assert.rejects(uncredited(increment.id, "f".repeat(40)), "a commit the clone can neither read nor fetch is a failed check, not an acceptance");
+
+  appendFileSync(path.join(folder, "packages/check-out/src/checkout.test.js"), [
+    `\ntest("1.2 missing details show the error", () => {});`,
+    `test("1.6 a second missing guarantee is named", () => {});`,
+  ].join("\n"));
+  const after = commit("numbered tests for the linked contracts");
+  assert.deepEqual(await uncredited(increment.id, after), [], "the same linked contracts are accepted once their numbered tests are at the head");
+  assert.deepEqual(await uncredited(increment.id, before), ["1.2 · Missing details show the error", missingTitle], "the earlier commit is still judged as it was");
+});
+
+test("2.15 · a linked contract on a story edge without a creditable test is named in full", async (t) => {
+  const { library, capability } = await shopLibrary(t);
+  const story = (await library.projectTree()).stories[0]!.id;
+  const payment = await library.addCapability({ title: "2 · Payment pages", story });
+  const edge = await library.addEdge({ from: capability, to: payment.id });
+  const title = "1.3 · The checkout total reaches the payment page";
+  const contract = await library.addContract({ title, edge: edge.id });
+  const arc = await library.createArc({ title: "Prove the edge", intent: "Credit edge contracts", endState: "The edge contract has proof" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Prove the edge", objective: "Credit the edge contract", body: "Read the head tests.", links: [contract.id] });
+  const { folder, commit } = projectFolder(t, null);
+  assert.deepEqual(await uncreditedContractsAt({ library, git: gitIn(folder), increment: increment.id, commit }), [title]);
+});
+
+test("2.15 · an explicit test-criterion contract without a creditable test is named in full", async (t) => {
+  const { library, capability } = await shopLibrary(t);
+  const title = "1.3 · An explicit test criterion proves the checkout";
+  const contract = await library.addContract({ title, capability, proof: { by: "test-criterion", reason: "A test judges the checkout." } });
+  const arc = await library.createArc({ title: "Prove the criterion", intent: "Credit explicit test criteria", endState: "The explicit criterion has proof" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Prove the criterion", objective: "Credit the explicit criterion", body: "Read the head tests.", links: [contract.id] });
+  const { folder, commit } = projectFolder(t, null);
+  assert.deepEqual(await uncreditedContractsAt({ library, git: gitIn(folder), increment: increment.id, commit }), [title]);
+});
+
+test("2.15 · an increment linking only exempt non-test-proof contracts is accepted without reading the commit", async (t) => {
+  const { library, capability } = await shopLibrary(t);
+  const agentic = await library.addContract({ title: "1.3 · A user accepts the checkout", capability, proof: { by: "agentic-user-acceptance-testing", reason: "A user judges the result." } });
+  const observed = await library.addContract({ title: "1.4 · The running checkout proves itself", capability, proof: { by: "observability-as-proof", reason: "Only the running system shows it.", freshness: "2d", watcher: "the checkout watcher" } });
+  const arc = await library.createArc({ title: "Exempt proofs", intent: "Accept non-test proof", endState: "The exempt proofs need no tests" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Exempt proofs", objective: "Accept the non-test proofs", body: "No test criteria are linked.", links: [agentic.id, observed.id] });
+  const { folder } = projectFolder(t, null);
+  assert.deepEqual(await uncreditedContractsAt({ library, git: gitIn(folder), increment: increment.id, commit: "f".repeat(40) }), []);
+});
+
+test("2.15 · a pytest provedBy node id is credited with its file, class and test name", async (t) => {
+  const { library, capability } = await shopLibrary(t);
+  const node = "packages/check-out/tests/test_checkout.py::TestCheckout::test_unnumbered_acceptance";
+  const contract = await library.addContract({ title: "1.3 · An unnumbered pytest node proves the checkout", capability, provedBy: [node] });
+  const arc = await library.createArc({ title: "Prove the pytest node", intent: "Credit an explicit pytest node", endState: "The pytest node has proof" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Prove the pytest node", objective: "Credit the explicit pytest node", body: "Read the head tests.", links: [contract.id] });
+  const { folder } = projectFolder(t, null);
+  mkdirSync(path.join(folder, "packages/check-out/tests"), { recursive: true });
+  writeFileSync(path.join(folder, "packages/check-out/tests/test_checkout.py"), "class TestCheckout:\n    def test_unnumbered_acceptance(self):\n        pass\n");
+  const git = (...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  git("add", ".");
+  git("commit", "-q", "-m", "explicit pytest proof");
+  const commit = git("rev-parse", "HEAD");
+  assert.deepEqual(await uncreditedContractsAt({ library, git: gitIn(folder), increment: increment.id, commit }), []);
 });

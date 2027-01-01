@@ -172,6 +172,28 @@ test("40.2 · a repeated --apply leaves the prepared filesystem and generated si
   noSecrets(second);
 });
 
+test("40.2 · pnpm install reruns only for a missing success fingerprint or a changed lockfile", { skip }, async (t) => {
+  const box = await sandbox(t, { lockfile: "synthetic-lockfile-v1" });
+  const project = join(box.poolHome, "code", "storytree03");
+  const marker = join(project, ".storytree", "pool-user-pnpm-install.sha256");
+  const installs = (done) => named(done, "pnpm").filter((call) => call.words[1] === "install" && call.cwd === project).length;
+  const first = await box.run(["--apply"]);
+  succeeded(first, "the initial dependency install");
+  assert.equal(installs(first), 1, `the lockfile installs once: ${listed(first.calls)}`);
+  assert.equal(existsSync(marker), true, "a successful install leaves its success fingerprint");
+  const unchanged = await box.run(["--apply"]);
+  succeeded(unchanged, "an unchanged lockfile rerun");
+  assert.equal(installs(unchanged), 0, `an unchanged lockfile skips pnpm install: ${listed(unchanged.calls)}`);
+  await rm(marker);
+  const interrupted = await box.run(["--apply"]);
+  succeeded(interrupted, "an interrupted install retry");
+  assert.equal(installs(interrupted), 1, `a missing success fingerprint retries pnpm install: ${listed(interrupted.calls)}`);
+  await writeFile(join(project, "pnpm-lock.yaml"), "synthetic-lockfile-v2");
+  const changed = await box.run(["--apply"]);
+  succeeded(changed, "a changed lockfile rerun");
+  assert.equal(installs(changed), 1, `a changed lockfile installs again: ${listed(changed.calls)}`);
+});
+
 test("40.2 · first apply survives unregistered deploy keys, prints public-key paths and completes later setup", { skip }, async (t) => {
   const box = await sandbox(t, { clonesFail: true });
   const done = await box.run(["--apply"]);

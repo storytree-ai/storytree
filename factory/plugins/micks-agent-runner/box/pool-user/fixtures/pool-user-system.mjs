@@ -86,7 +86,10 @@ function gitEffect(root, args, world) {
   if (args[0] !== "clone") return 0;
   if (world.clonesFail) return 1;
   const destination = args.at(-1);
-  if (inside(root, destination)) mkdirSync(join(destination, ".git"), { recursive: true });
+  if (inside(root, destination)) {
+    mkdirSync(join(destination, ".git"), { recursive: true });
+    if (world.lockfile) writeFileSync(join(destination, "pnpm-lock.yaml"), world.lockfile);
+  }
   return 0;
 }
 
@@ -328,6 +331,7 @@ export async function sandbox(t, options = {}) {
     systemdDir,
     helperCopy,
     clonesFail: options.clonesFail ?? false,
+    lockfile: options.lockfile ?? "",
     linger: options.linger ?? false,
     failAt: 0
   };

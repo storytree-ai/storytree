@@ -113,6 +113,25 @@ test("2.2 · dropping an arm drops its database, role and home, and leaves the r
   });
 });
 
+test("2.2 · dropping an arm that another role made is refused by Postgres to the library's role, and the arm's database, role and home are all still there", async () => {
+  await onCluster(async (admin, server, _real, experiment) => {
+    await withTempDir(async (folder) => {
+      const home = path.join(folder, "off");
+      const made = await withAdmin((superuser) => makeArm(superuser, server, experiment, "map-reads-off", home));
+
+      await assert.rejects(dropArm(admin, experiment, "map-reads-off", made.home), { code: "42501", message: /must be owner of database/ });
+
+      const left = await withAdmin(async (client) => (await client.query<{ roles: number; databases: number }>(
+        "SELECT (SELECT count(*)::int FROM pg_roles WHERE rolname = $1) AS roles, (SELECT count(*)::int FROM pg_database WHERE datname = $2) AS databases",
+        [made.role, made.database],
+      )).rows);
+      assert.deepEqual(left, [{ roles: 1, databases: 1 }]);
+      assert.deepEqual(readExperiment(made.home), { name: experiment, arm: "map-reads-off" });
+      assert.ok(resolveKey("postgres", { home: made.home, env: {} }), "the arm's saved password is still in its home");
+    });
+  });
+});
+
 test("2.3 · an experiment or arm name that is not lower-case words and hyphens, or one too long, is refused before anything is made; a home naming another arm is never removed", async () => {
   assert.equal(armWorkspace("twin-build", "reviewer-off", "home").role, "x-twin-build-reviewer-off", "any arm an experiment names, none held in code");
   assert.throws(() => armWorkspace("twin-build", "Map_Reads", "home"), /arm's name.*lower-case.*Map_Reads/);

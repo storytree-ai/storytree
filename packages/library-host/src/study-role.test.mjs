@@ -537,3 +537,29 @@ test('3.6 · node study-role.mjs refuses an argument that is not --dry-run with 
   assert.equal(run.stdout, '');
   assert.deepEqual(await readdir(home), []);
 });
+
+test('3.5 · study-role.mjs run again keeps a service that follows storytree-study in the file, every line of it, beside the services before it', async () => {
+  await withStudyCluster(async ({ study, url, databases, serviceFile }) => {
+    const following = `[reporting]
+# kept by hand
+host=reports.example.invalid
+port=6544
+user=reporter
+password=keep-me-too
+`;
+    await writeFile(serviceFile, OTHER_SERVICES);
+    const studyRole = await loadStudyRole();
+    await studyRole({ url, serviceFile, role: study, log: () => {} });
+    const first = await saved(serviceFile);
+    await writeFile(serviceFile, `${await readFile(serviceFile, 'utf8')}\n${following}`);
+
+    await studyRole({ url, serviceFile, role: study, log: () => {} });
+
+    const written = await readFile(serviceFile, 'utf8');
+    assert.ok(written.includes(following.trimEnd()), 'the following service lost a line');
+    const { 'storytree-study': again, ...others } = services(written);
+    assert.deepEqual(others, services(`${OTHER_SERVICES}\n${following}`));
+    assert.deepEqual(again, first);
+    await readsSeeded(again, databases[0]);
+  });
+});

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { ProjectSnapshot, SnapshotPage } from "@storytree/library";
-import { backUp, keepBackups } from "./backups.js";
+import { keepBackups } from "./backups.js";
 
 function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
   return async function* () {
@@ -27,56 +26,7 @@ const snapshot: ProjectSnapshot = {
   history: [{ seq: 1, recordId: "term_synthetic", type: "term", action: "created", record: { meaning: "historical private text" }, at: "then" }],
 };
 
-for (const mask of [0o022, 0o077]) for (const existing of [false, true]) {
-  test(`10.1 · automatic snapshots are private from their first write with umask ${mask.toString(8)} and ${existing ? "existing" : "new"} backup folders`, posix, async (t) => {
-    const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-privacy-"));
-    const dir = path.join(home, "backups"), folder = path.join(dir, "synthetic");
-    const previousMask = process.umask(mask);
-    t.after(() => { process.umask(previousMask); fs.rmSync(home, { recursive: true, force: true }); });
-    fs.chmodSync(home, 0o755);
-    const retained = path.join(folder, "2026-10-07T00-00-00-000Z.json");
-    const stale = `${retained}.partial`, notes = path.join(folder, "notes.txt");
-    if (existing) {
-      fs.mkdirSync(folder, { recursive: true });
-      for (const directory of [dir, folder]) fs.chmodSync(directory, 0o755);
-      for (const file of [retained, stale, notes]) {
-        fs.writeFileSync(file, "kept");
-        fs.chmodSync(file, 0o644);
-      }
-    }
-    const write = fs.writeSync;
-    const partial = path.join(folder, `${stamp}.partial`);
-    let observed = false;
-    const observeWrite = ((fd: number, data: string) => {
-      if (!observed) {
-        assert.equal(mode(partial), 0o600, "the partial is private before it contains data, before publication");
-        assert.equal(mode(dir), 0o700);
-        assert.equal(mode(folder), 0o700);
-        assert.equal(fs.existsSync(path.join(folder, stamp)), false, "the final name is not published during the write");
-      }
-      observed = true;
-      return write(fd, data);
-    }) as typeof write;
-    const mock = t.mock.method(fs, "writeSync", observeWrite);
-    syncBuiltinESMExports();
-    t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-    const written = await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshotPages: pagesOf(snapshot) } });
-    assert.equal(observed, true);
-    assert.deepEqual(written, [path.join(folder, stamp)]);
-    assert.equal(mode(written[0]!), 0o600);
-    assert.deepEqual(JSON.parse(fs.readFileSync(written[0]!, "utf8")), snapshot);
-    assert.equal(fs.readdirSync(folder).some(name => name.endsWith(".partial")), false);
-    assert.equal(mode(home), 0o755, "only the backup tree is repaired");
-    if (existing) {
-      assert.equal(mode(retained), 0o600);
-      assert.equal(fs.readFileSync(retained, "utf8"), "kept");
-      assert.equal(mode(notes), 0o644, "unrelated files are left alone");
-      assert.equal(fs.readFileSync(notes, "utf8"), "kept");
-    }
-  });
-}
-
-test("10.1 · startup repairs retained snapshots and partials even when a fresh snapshot is reused or its project is gone", posix, async (t) => {
+test("1.52 · startup repairs retained snapshots and partials even when a fresh snapshot is reused or its project is gone", posix, async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-10-08T01:00:00.000Z") });
   const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-repair-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

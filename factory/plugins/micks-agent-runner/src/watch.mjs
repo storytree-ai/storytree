@@ -14,6 +14,7 @@ import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
 import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
+import { noticeboard } from "./noticeboard.mjs";
 import { ownerVerdictEnds } from "./owner-verdict.mjs";
 import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
@@ -525,11 +526,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
   const running = new Map();
   for (const record of all) if (record.fixing && await alive(record.fixing.pid)) running.set(record.pr, { conflict: record.fixes.at(-1)?.conflict ?? false, review: record.fixes.at(-1)?.review ?? false });
   const fixing = () => [...running.values()].some((one) => !one.review);
-  const boards = new Map();
-  const holds = async (session, at) => {
-    if (!boards.has(at?.folder)) boards.set(at?.folder, await tell(["noticeboard"], at));
-    return boards.get(at?.folder).split("\n").some((line) => /^\s*- (?:increment|capability) /.test(line) && line.includes(` ${session} `));
-  };
+  const { holds, claimedByOther } = noticeboard(tell);
   const cutovers = new Map();
   const cutoverOf = async (project) => {
     if (!cutovers.has(project?.folder)) cutovers.set(project?.folder, Date.parse(await cutover(project).catch(() => undefined) ?? ""));
@@ -737,6 +734,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     const other = last?.holder === `pull-request-${pr}` ? undefined : last?.holder;
     if (last?.refused && (other ? await holds(other, at)
       : fixing() || now() < Date.parse(last.refusedAt ?? last.at) + backoff)) continue;
+    if (last?.refused && last.capability && await claimedByOther(last.capability, pr, at)) continue;
     if (pull.conflict && [...running.values()].some((one) => one.conflict)) continue;
     if (!(await room())) continue;
     if (stateOf) {

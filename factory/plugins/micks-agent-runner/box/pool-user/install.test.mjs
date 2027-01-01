@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
@@ -217,10 +217,23 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, "code", "storytree03")), `the storytree checkout is the pool user's: ${text}`);
   assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, ".storytree", "your-factory")), `the voice factory has its fixed clone: ${text}`);
   const sql = done.calls.filter((call) => basename(call.words[0]) === "psql").map((call) => call.stdin).join("\n");
-  assert.match(sql, /SET ROLE storytree_library/i);
-  assert.match(sql, /GRANT storytree_library TO storytree_agents/i);
-  assert.match(sql, /ALTER ROLE storytree_agents SET ROLE storytree_library/i);
-  assert.ok(text.includes("study-role.mjs"), `the new login makes its own study sign-in: ${text}`);
+  const beginAt = sql.search(/BEGIN;/i);
+  const setAt = sql.search(/SET ROLE storytree_library/i);
+  const createAt = sql.search(/CREATE ROLE storytree_agents/i);
+  const alterAt = sql.search(/ALTER ROLE storytree_agents SET ROLE storytree_library/i);
+  const resetAt = sql.search(/RESET ROLE/i);
+  const grantAt = sql.search(/GRANT storytree_library TO storytree_agents/i);
+  const commitAt = sql.search(/COMMIT;/i);
+  assert.equal(beginAt, 0, "the role SQL begins one recorded transaction");
+  assert.ok(setAt > beginAt && createAt > setAt && alterAt > createAt, "CREATE and ALTER ROLE run under SET ROLE storytree_library");
+  assert.ok(resetAt > alterAt && grantAt > resetAt && commitAt > grantAt, "RESET ROLE precedes GRANT, and COMMIT completes the transaction");
+  const studyRole = join(box.poolHome, "code", "storytree03", "factory", "plugins", "micks-agent-runner", "box", "pool-user", "study-role.mjs");
+  const study = done.calls.find((call) => basename(call.words[0]) === "node" && call.words.at(-1) === studyRole);
+  assert.deepEqual(study?.words, ["node", "--import", "tsx", studyRole], "study-role generation uses the established TypeScript loader");
+  const pgpass = join(box.poolHome, ".pgpass");
+  const generatedPassword = (await readFile(join(box.poolHome, ".storytree", "library-host", "postgres-password"), "utf8")).trim();
+  assert.ok((await readFile(pgpass, "utf8")).includes(`:storytree_agents:${generatedPassword}`), "the standard pgpass contains the generated storytree_agents sign-in");
+  assert.equal(statSync(pgpass).mode & 0o777, 0o600, "the standard pgpass is private");
   assert.equal(statSync(join(box.poolHome, ".ssh")).mode & 0o777, 0o700, "the pool ssh folder is private");
   for (const call of keys) {
     const key = call.words[call.words.indexOf("-f") + 1];
@@ -249,6 +262,27 @@ test("40.3 · every doctor --join follows global library settings, storytree_age
   }
 });
 
+test("40.3 · a failed role creation retries psql on rerun and reuses the generated sign-in password", { skip }, async (t) => {
+  const control = await sandbox(t);
+  const controlDone = await control.run(["--apply"]);
+  succeeded(controlDone, "the psql index control");
+  const psqlAt = controlDone.calls.findIndex((call) => basename(call.words[0]) === "psql" && /CREATE ROLE storytree_agents/i.test(call.stdin));
+  assert.ok(psqlAt >= 0, `the control finds role creation: ${listed(controlDone.calls)}`);
+  const box = await sandbox(t);
+  const failed = await box.run(["--apply"], { failAt: psqlAt + 1 });
+  assert.notEqual(failed.status, 0, `role creation fails: ${failed.stderr}`);
+  assert.match(failed.stderr, /synthetic failure/);
+  const passwordFile = join(box.poolHome, ".storytree", "library-host", "postgres-password");
+  const pendingPasswordFile = `${passwordFile}.new`;
+  const generated = await readFile(existsSync(pendingPasswordFile) ? pendingPasswordFile : passwordFile, "utf8");
+  const retried = await box.run(["--apply"]);
+  succeeded(retried, "role creation retry");
+  assert.equal(named(retried, "psql").filter((call) => /CREATE ROLE storytree_agents/i.test(call.stdin)).length, 1, `the retry calls psql again: ${listed(retried.calls)}`);
+  assert.ok((await readFile(passwordFile, "utf8")) === generated, "the retry reuses rather than replaces the generated sign-in password");
+  noSecrets(failed);
+  noSecrets(retried);
+});
+
 test("40.3 · rerun preserves existing pool configuration and credentials and copies no owner engine, cloud or evidence credential", { skip }, async (t) => {
   const box = await sandbox(t, { poolExists: true });
   const settingsFolder = join(box.poolHome, ".storytree");
@@ -263,6 +297,14 @@ test("40.3 · rerun preserves existing pool configuration and credentials and co
   succeeded(done, "apply over existing pool configuration");
   assert.equal(await readFile(poolSettings, "utf8"), beforeSettings, "existing non-secret pool settings survive");
   assert.equal(await readFile(poolSecrets, "utf8"), beforeSecrets, "existing generated credentials survive");
+  const pgpass = join(box.poolHome, ".pgpass");
+  const beforePgpass = await readFile(pgpass, "utf8");
+  assert.equal(statSync(pgpass).mode & 0o777, 0o600, "the standard pgpass starts private");
+  const rerun = await box.run(["--apply"]);
+  succeeded(rerun, "rerun preserves the standard pgpass");
+  assert.ok((await readFile(pgpass, "utf8")) === beforePgpass, "the standard pgpass survives rerun unchanged");
+  assert.equal(statSync(pgpass).mode & 0o777, 0o600, "the standard pgpass remains private after rerun");
+  noSecrets(rerun);
   for (const call of done.calls) {
     const source = call.words.find((word) => word.startsWith(`${box.ownerHome}/`));
     assert.equal(Boolean(source && call.words.some((word) => /secrets\.json|credentials|uploader\.json|postgres-password|automation\.pem/.test(word))), false, `no existing credential is copied: ${call.words.join(" ")}`);
@@ -296,16 +338,20 @@ test("40.4 · apply invokes the fixed helper installer with --node after the poo
   }
 });
 
-test("40.4 · rootless Docker info runs as the pool user with that user's runtime, Docker socket and session bus", { skip }, async (t) => {
+test("40.4 · rootless Docker setup and info run as the pool user with that user's runtime, Docker socket and session bus", { skip }, async (t) => {
   const box = await sandbox(t);
   const done = await box.run(["--apply"]);
   succeeded(done, "rootless Docker setup");
+  const setup = named(done, "dockerd-rootless-setuptool.sh").find((call) => call.words.includes("install"));
   const docker = named(done, "docker").find((call) => call.words.includes("info"));
+  assert.ok(setup, `rootless Docker setup is invoked: ${listed(done.calls)}`);
   assert.ok(docker, `docker info is invoked: ${listed(done.calls)}`);
-  assert.equal(docker.runAs, POOL_USER, `Docker does not run as root: ${docker.words.join(" ")}`);
-  assert.equal(docker.environment.XDG_RUNTIME_DIR, "/run/user/42001", "the pool user's actual runtime directory is used");
-  assert.equal(docker.environment.DOCKER_HOST, "unix:///run/user/42001/docker.sock", "Docker uses the pool user's rootless socket");
-  assert.equal(docker.environment.DBUS_SESSION_BUS_ADDRESS, "unix:path=/run/user/42001/bus", "the rootless setup uses the pool user's session bus");
+  for (const call of [setup, docker]) {
+    assert.equal(call.runAs, POOL_USER, `Docker does not run as root: ${call.words.join(" ")}`);
+    assert.equal(call.environment.XDG_RUNTIME_DIR, "/run/user/42001", "the pool user's actual runtime directory is used");
+    assert.equal(call.environment.DOCKER_HOST, "unix:///run/user/42001/docker.sock", "Docker uses the pool user's rootless socket");
+    assert.equal(call.environment.DBUS_SESSION_BUS_ADDRESS, "unix:path=/run/user/42001/bus", "the rootless setup uses the pool user's session bus");
+  }
 });
 
 test("40.4 · lanes and repository unit configuration are written before any enabled receipt unit, while every old and new pool service, dispatcher, watcher and agent timer stays stopped", { skip }, async (t) => {

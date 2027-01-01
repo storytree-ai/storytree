@@ -16,7 +16,7 @@ export const PRIVATE_KEY = "synthetic-private-key-40-not-a-real-key";
 export const PUBLIC_KEY = "synthetic-public-key-40-not-a-real-key";
 export const OWNER_SECRET = "synthetic-owner-credential-40-not-a-real-secret";
 export const NEW_CLAUDE_TOKEN = "synthetic-new-claude-token-40-not-a-real-token";
-export const COMMANDS = ["useradd", "groupadd", "usermod", "userdel", "groupdel", "loginctl", "systemctl", "runuser", "sudo", "install", "mkdir", "chmod", "chown", "chgrp", "ln", "cp", "mv", "rm", "ssh-keygen", "git", "pnpm", "psql", "docker", "newuidmap", "newgidmap", "node", "claude", "helper-installer"];
+export const COMMANDS = ["useradd", "groupadd", "usermod", "userdel", "groupdel", "loginctl", "systemctl", "runuser", "sudo", "install", "mkdir", "chmod", "chown", "chgrp", "ln", "cp", "mv", "rm", "ssh-keygen", "git", "pnpm", "psql", "docker", "dockerd-rootless-setuptool.sh", "newuidmap", "newgidmap", "node", "claude", "helper-installer"];
 const FIXTURE = fileURLToPath(import.meta.url);
 const IDS = { root: 0, [OWNER]: 42000, [POOL_USER]: 42001, "storytree-github-token": 42002 };
 
@@ -202,6 +202,19 @@ function standIn(root, name, args, command = name) {
     console.log("10.34.7");
     return 0;
   }
+  if (name === "helper-installer" && args.includes("--apply")) {
+    const helperUnit = join(world.systemdDir, "storytree-github-token.service");
+    if (args.includes("--undo")) {
+      rmSync(helperUnit, { force: true });
+      rmSync(world.helperCopy, { recursive: true, force: true });
+    } else {
+      mkdirSync(world.systemdDir, { recursive: true });
+      writeFileSync(helperUnit, "synthetic token helper unit");
+      mkdirSync(world.helperCopy, { recursive: true });
+      writeFileSync(join(world.helperCopy, "install.json"), "synthetic fixed helper copy");
+    }
+    return 0;
+  }
   if (name === "claude") {
     if (process.env.STORYTREE_POOL_USER_REPORT) {
       writeFileSync(process.env.STORYTREE_POOL_USER_REPORT, JSON.stringify({
@@ -280,9 +293,11 @@ async function snapshot(folders) {
 export async function sandbox(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "pool-user-40-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const paths = Object.fromEntries(["ownerHome", "poolHome", "appFiles", "nodeDir", "backupSource", "exportDest", "bin"].map((name) => [name, join(root, name)]));
+  const paths = Object.fromEntries(["ownerHome", "poolHome", "appFiles", "nodeDir", "backupSource", "exportDest", "systemdDir", "bin"].map((name) => [name, join(root, name)]));
   for (const folder of Object.values(paths)) mkdirSync(folder, { recursive: true });
-  const { ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, bin } = paths;
+  const { ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, systemdDir, bin } = paths;
+  const helperCopy = join(root, "helperCopy");
+  const stateFolders = [ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, systemdDir, helperCopy];
   const claude = join(root, "claude");
   await symlink(process.execPath, join(nodeDir, "node"));
   await writeFile(join(nodeDir, "pnpm"), "synthetic pnpm launcher");
@@ -300,13 +315,17 @@ export async function sandbox(t, options = {}) {
     poolHome,
     backupSource,
     exportDest,
+    systemdDir,
+    helperCopy,
     linger: options.linger ?? false,
     failAt: 0
   };
   saveWorld(root, world);
   for (const name of [...COMMANDS, "getent", "id"]) {
     const command = name === "helper-installer" ? join(bin, name) : name;
-    await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2), ${JSON.stringify(command)});\n`);
+    const script = `const fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))}); process.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(${name.endsWith(".sh") ? 1 : 2}), ${JSON.stringify(command)});`;
+    const executable = name.endsWith(".sh") ? `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} --input-type=module -e ${JSON.stringify(script)} -- "$@"\n` : `#!${process.execPath}\n${script}`;
+    await writeFile(join(bin, name), executable);
     await chmod(join(bin, name), 0o755);
   }
   const args = ["--owner", OWNER, "--pool-user", POOL_USER, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
@@ -322,6 +341,8 @@ export async function sandbox(t, options = {}) {
         STORYTREE_TEST_UID: String(settings.uid ?? 0),
         STORYTREE_LIBRARY_BACKUPS: backupSource,
         STORYTREE_LIBRARY_BACKUP_RECEIPTS: exportDest,
+        STORYTREE_POOL_USER_SYSTEMD_DIR: systemdDir,
+        STORYTREE_POOL_USER_HELPER_COPY: helperCopy,
         STORYTREE_POOL_USER_REPORT: settings.report,
         ...(settings.realHelper ? {} : { STORYTREE_POOL_USER_HELPER_INSTALLER: join(bin, "helper-installer") }),
         ...settings.env
@@ -335,12 +356,12 @@ export async function sandbox(t, options = {}) {
     return { status: done.status, signal: done.signal, stdout: done.stdout, stderr: done.stderr, error: done.error, calls };
   };
   const dry = async (extra = [], settings = {}) => {
-    const before = await snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]);
+    const before = await snapshot(stateFolders);
     const done = await run(extra, settings);
-    const after = await snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]);
+    const after = await snapshot(stateFolders);
     return { ...done, unchanged: JSON.stringify(before) === JSON.stringify(after) };
   };
-  return { root, ...paths, claude, helperInstaller: join(bin, "helper-installer"), args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]), callsFile: join(root, "calls.jsonl") };
+  return { root, ...paths, helperCopy, claude, helperInstaller: join(bin, "helper-installer"), args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot(stateFolders), callsFile: join(root, "calls.jsonl") };
 }
 
 export async function backupFixture(t) {

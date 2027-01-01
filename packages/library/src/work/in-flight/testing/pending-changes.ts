@@ -1,13 +1,9 @@
-import { connect, LIBRARY_SCHEMA } from "../../../project/index.js";
-import { MemoryTransactions, SchemaRecords, type Transactions } from "../../../records/index.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";
-import { WorkModel } from "../../../map/index.js";
-import { WorkInFlight } from "../../index.js";
+import type { Transactions } from "../../../records/index.js";
+import { memory as planMemory, postgres as planPostgres, type Backend as PlanBackend, type Instance as PlanInstance } from "../../../testing/instances.js";
+import { flightOn, type WorkInFlight } from "../../index.js";
 
-export interface Instance {
-  readonly work: WorkModel;
+export interface Instance extends PlanInstance {
   readonly flight: WorkInFlight;
-  readonly records: SchemaRecords;
 }
 
 export interface Library extends Instance {
@@ -21,49 +17,19 @@ export interface Backend {
   open(): Promise<Library>;
 }
 
-export const memory: Backend = {
-  label: "memory",
-  async open() {
-    const transactions = new MemoryTransactions();
-    const instance = (): Instance => {
-      const records = new SchemaRecords(transactions, LIBRARY_SCHEMA);
-      const work = new WorkModel(records);
-      return { work, flight: new WorkInFlight(records, work), records };
-    };
-    return { ...instance(), transactions, another: async () => instance(), cleanup: async () => {} };
-  },
-};
+const flying = (instance: PlanInstance): Instance => ({ work: instance.work, records: instance.records, flight: flightOn(instance.records, instance.work) });
 
-export const postgres: Backend = {
-  label: "postgres",
+const withFlight = (backend: PlanBackend): Backend => ({
+  label: backend.label,
   async open() {
-    const name = uniqueProjectName();
-    const connections: Awaited<ReturnType<typeof connect>>[] = [];
-    const open = async () => {
-      const storytree = await connect({ url: testServerUrl() });
-      connections.push(storytree);
-      return storytree.openProject(name);
-    };
-    const cleanup = async (): Promise<void> => {
-      try {
-        await Promise.all(connections.map((storytree) => storytree.close()));
-      } finally {
-        await dropTestDatabases([`storytree_${name}`]);
-      }
-    };
-    try {
-      const project = await open();
-      const another = async (): Promise<Instance> => {
-        const { work, flight, records } = await open();
-        return { work, flight, records };
-      };
-      return { work: project.work, flight: project.flight, records: project.records, transactions: project.transactions, another, cleanup };
-    } catch (error) {
-      await cleanup();
-      throw error;
-    }
+    const library = await backend.open();
+    return { ...flying(library), transactions: library.transactions, another: async () => flying(await library.another()), cleanup: () => library.cleanup() };
   },
-};
+});
+
+export const memory: Backend = withFlight(planMemory);
+
+export const postgres: Backend = withFlight(planPostgres);
 
 export const ARC = { title: "Launch v1", intent: "Ship sign-up", endState: "Visitors can sign up" };
 export const WORK = { title: "Email form", objective: "Build the form", body: "Form, then its checks." };

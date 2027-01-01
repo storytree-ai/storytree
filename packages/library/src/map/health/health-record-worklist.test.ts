@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { MissingReferenceError } from "../../records/index.js";
-import { capabilityWhy, wordAndWhy, type HealthColumn } from "./index.js";
+import { capabilityWhy, HealthRecord, wordAndWhy, type HealthColumn, type VerdictReactions } from "./index.js";
 import { BACKENDS, later, NO_CONTRACT, OBSERVED, smallPlan } from "./testing/health-record.js";
 import { withLibrary } from "../../testing/with-library.js";
 
@@ -25,6 +25,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     await health.recordVerified(sibling.id, "passing");
     assert.equal(await whyOf(), undefined, "healthy: no reason");
   }));
+
   test("5.10 in a project whose health nothing verifies, a built capability carries no reason, is marked as shown by the agent's report, says so, and is off the worklist", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     const annotated = async () => {
@@ -50,7 +51,10 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(verified.capability.why, { reason: "no test names it", mover: "agent", contracts: [sibling.id] }, "once something verifies the project, today's reasons");
   }));
 
-  test("5.9 the health worklist lists each capability not healthy with its reason and since when, oldest first, leaving off one an open increment lists among its capabilities", () => withLibrary(backend, async ({ health, work, flight }) => {
+  test("5.9 the health worklist lists each capability not healthy with its reason and since when, oldest first, leaving off one its verdict reactions name as already routed", () => withLibrary(backend, async ({ records, work }) => {
+    const alreadyRouted = new Set<string>();
+    const reactions: VerdictReactions = { afterVerdict: async () => undefined, routed: async () => new Set(alreadyRouted), parked: async () => new Map(), openWork: async () => new Map() };
+    const health = new HealthRecord(records, work, reactions);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const untested = await work.addCapability({ title: "Thank-you page", story: story.id });
     const failing = await work.addCapability({ title: "Email form", story: story.id });
@@ -65,8 +69,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     await health.recordVerified(shown.id, "passing");
     await later();
     const failed = await health.recordVerified(check.id, "failing");
-    const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
-    const fix = await flight.addIncrement({ arc: arc.id, title: "Send the welcome email", objective: "Test it", body: "Red then green", capabilities: [routed.id] });
+    alreadyRouted.add(routed.id);
 
     const listed = await health.worklist();
     assert.deepEqual(listed.map(({ capability, title, story: of, status, why, since }) => ({ capability, title, story: of, status, reason: why.reason, mover: why.mover, since })), [
@@ -76,26 +79,11 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     ], "oldest first by since: a recorded reason's time, else the capability's own; the healthy one and the routed one left off");
     assert.deepEqual(listed[2]!.why.contracts, [check.id]);
 
-    await flight.closeIncrement(fix.id, { disposition: "landed", pr: "1" });
-    assert.deepEqual((await health.worklist()).map(({ capability }) => capability), [untested.id, proposed.id, routed.id, failing.id], "its route closed, it is offered again");
-  }));
-  test("5.30 a capability a settled owner question records its answer leaves unbuilt is routed by that question: off the health worklist while the question stands", () => withLibrary(backend, async ({ health, work, flight }) => {
-    const { capability } = await smallPlan(work);
-    const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state" });
-    const question = await flight.raiseQuestion({ arc: arc.id, title: "Build social sign-in?", stakes: "Sign-in", statement: "Build it now?", context: "It is retired", options: "A. Build it. B. Leave it unbuilt." });
-    const offered = async (): Promise<boolean> => (await health.worklist()).some((item) => item.capability === capability.id);
-    assert.equal(await offered(), true, "not built, and nothing routes it");
-
-    await flight.settleQuestion(question.id, { answer: "Just leave it as unbuilt" });
-    assert.equal(await offered(), true, "settled without recording what it leaves unbuilt, it routes nothing");
-    await flight.editQuestion(question.id, { unbuilt: [capability.id] });
-    assert.equal(await offered(), false, "its answer leaves it unbuilt, so the question routes it");
-
-    await flight.retireQuestion(question.id, "Asked in error");
-    assert.equal(await offered(), true, "the question gone, it is offered again");
+    alreadyRouted.clear();
+    assert.deepEqual((await health.worklist()).map(({ capability }) => capability), [untested.id, proposed.id, routed.id, failing.id], "no longer named as routed, it is offered again");
   }));
 
-  test("5.31 a live reading recorded for a contract proved by observability is its verified state: passing while within its freshness, not re-run once older, failing when it saw a fail", () => withLibrary(backend, async ({ health, work, records }) => {
+  test("5.31 a live reading recorded for a contract proved by observability is its verified state: passing while within its freshness, not re-run once older, failing when it saw a fail", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     await work.setProposed(capability.id, false);
     await health.recordVerified(sibling.id, "passing");
@@ -123,19 +111,12 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.equal((await verified(hours(23))).state, "passing");
     assert.match((await verified(hours(25))).note ?? "", /older than its freshness of 1 day: /, "one day, said in the singular");
     await work.editContract(contract.id, { proof: OBSERVED });
-    const told = async () => (await records.list("fyi")).filter(({ fields }) => fields.about === contract.id).map(({ fields }) => fields.title);
-    assert.deepEqual(await told(), [], "a passing reading tells nothing");
-
     await later();
     const failed = await health.recordObserved(contract.id, "failing", { machine: "laptop", evidence: "the box's lines did not reach the laptop" });
     const after = (count: number): Date => new Date(Date.parse(failed.at) + count * 3_600_000);
     assert.equal((await verified(after(1))).state, "failing", "a reading that saw it fail fails it");
     assert.equal((await verified(after(100))).state, "failing", "and it stays failing until a reading passes");
     assert.equal((await whyAt(after(1)))?.reason, "failing");
-    assert.deepEqual(await told(), ["Red: 1.1 · Rejects a bad email"], "a reading that turns red tells the owner, as a test run's verdict does");
-    await later();
-    await health.recordObserved(contract.id, "passing", { machine: "mint", evidence: "seen again" });
-    assert.deepEqual((await told()).toSorted(), ["Green again: 1.1 · Rejects a bad email", "Red: 1.1 · Rejects a bad email"], "and one that turns green again");
     await assert.rejects(health.recordObserved("contract_000000000000", "passing", { machine: "mint", evidence: "seen" }), MissingReferenceError, "a reading for no live contract is refused");
 
     await assert.rejects(health.recordObserved(sibling.id, "passing", { machine: "mint", evidence: "seen" }), /is not proved by observability as proof/, "a reading for a contract another proof proves is refused");
@@ -197,6 +178,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       { capability: page.id, reason: "failing", waits: undefined },
     ], "the run recorded them: the healthy one is off the list, the failing one offered");
   }));
+
   test("5.12 a capability whose story's code changed on main after its contracts carrying its reason were last verified waits on that commit's run; once they are verified after it, or the time is up, it is offered by what is recorded", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const other = await work.addStory({ title: "Visitor can sign in" });

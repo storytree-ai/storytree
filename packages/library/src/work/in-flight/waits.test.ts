@@ -5,7 +5,7 @@ import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, MissingReferenceError, SchemaRecords, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { WorkModel } from "../../map/index.js";
-import { WaitLoopError, WorkInFlight } from "../index.js";
+import { flightOn, WaitLoopError, WorkInFlight } from "../index.js";
 import { withLibrary } from "./testing/with-library.js";
 
 interface Library {
@@ -44,7 +44,7 @@ const postgres: Backend = {
     };
     try {
       const project = await storytree.openProject(name);
-      return { work: project.work, flight: project.flight, records: project.records, transactions: project.transactions, cleanup };
+      return { work: project.work, flight: flightOn(project.records, project.work), records: project.records, transactions: project.transactions, cleanup };
     } catch (error) {
       await cleanup();
       throw error;

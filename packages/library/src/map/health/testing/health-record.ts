@@ -6,13 +6,11 @@ import { connect, LIBRARY_SCHEMA } from "../../../project/index.js";
 import { MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type RecordEnvelope, type RecordType, type SchemaRecord, type Transactions } from "../../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";
 import { WorkModel, type ProjectTree } from "../../plan/index.js";
-import { WorkInFlight } from "../../../work/index.js";
 import { capabilityStatus, capabilityWhy, HealthRecord, type AnnotatedTree, type HealthEntry, type NodeHealth } from "../index.js";
 
 export interface Library {
   readonly health: HealthRecord;
   readonly work: WorkModel;
-  readonly flight: WorkInFlight;
   readonly records: SchemaRecords;
   readonly transactions: Transactions;
   cleanup(): Promise<void>;
@@ -29,8 +27,7 @@ const memory: Backend = {
     const transactions = new MemoryTransactions();
     const records = new SchemaRecords(transactions, LIBRARY_SCHEMA);
     const work = new WorkModel(records);
-    const flight = new WorkInFlight(records);
-    return { health: new HealthRecord(records, work, flight), work, flight, records, transactions, cleanup: async () => {} };
+    return { health: new HealthRecord(records, work), work, records, transactions, cleanup: async () => {} };
   },
 };
 
@@ -48,8 +45,8 @@ const postgres: Backend = {
     };
     try {
       const project = await storytree.openProject(name);
-      const { health, work, flight, records, transactions } = project;
-      return { health, work, flight, records, transactions, cleanup };
+      const { health, work, records, transactions } = project;
+      return { health, work, records, transactions, cleanup };
     } catch (error) {
       await cleanup();
       throw error;

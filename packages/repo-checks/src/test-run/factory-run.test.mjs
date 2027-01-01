@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -232,6 +233,42 @@ test("7.32 · a factory run in which one browser test file's runner dies leaving
     for (const number of numbers) assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get(number)), [], `nothing is recorded for ${number}`);
     assert.equal(await record(), 1, lines.join("\n"));
     assert.equal(runs.length, 2, "the commit is not taken as recorded, so its tests are run again");
+  });
+});
+
+test("7.32 · a factory run of a plugin whose Browser pictures is another copy, with its own Playwright, has its browser test pass", (t) => {
+  const factory = factoryOnAnotherCopy(t);
+  const out = path.join(factory, "run.json");
+  const record = `import { writeFileSync } from "node:fs";
+import { runFactoryTests } from ${JSON.stringify(new URL("./factory-run.mjs", import.meta.url).href)};
+writeFileSync(process.argv[1], JSON.stringify(await runFactoryTests(process.argv[2], "plugins/cli", process.env)));`;
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", record, out, factory], { cwd: fileURLToPath(new URL("../..", import.meta.url)), env, stdio: "inherit", timeout: 120_000 });
+  const { code, results } = JSON.parse(readFileSync(out, "utf8"));
+  assert.deepEqual(results?.map(({ name, status }) => [name, status]), [["1.1 it shows a", "passed"]], JSON.stringify(results));
+  assert.equal(code, 0);
+});
+
+test("7.32 · a plugin that cannot resolve Browser pictures' runner has its browser test file recorded as one that did not load, and its other tests recorded as they ran", async (t) => {
+  const factory = reportingFactory(t, [
+    'import { spawnSync } from "node:child_process";',
+    "process.exitCode = spawnSync(process.execPath, ['--test', ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1;",
+  ], {
+    "plugins/cli/src/node.test.mjs": ['import { test } from "node:test";', 'test("1.1 it does a", () => {});'],
+    "plugins/cli/src/page.browser.test.ts": ['import { test } from "@storytree/browser-pictures/runner";', 'test("1.2 it does b", () => {});'],
+  }, { pictures: false });
+
+  await withLibrary(async (lib) => {
+    await lib.importPluginPlan("cli", { story: { title: "The cli" }, capabilities: [{ title: "1 · Working", contracts: ["1.1", "1.2"].map((number) => ({ title: `${number} · It works` })) }] });
+    const { stories } = await lib.projectTree();
+    const { contractIds } = contractsOf(stories[0]);
+    const lines = [];
+    assert.equal(await recordFactory(lib, stories, factory, { log: (line) => lines.push(line), error: (line) => lines.push(line) }), 0, lines.join("\n"));
+    const verified = async (number) => (await contractHealth(lib).health(contractIds.get(number))).verified;
+    assert.equal((await verified("1.1")).state, "passing", lines.join("\n"));
+    const { state, note } = await verified("1.2");
+    assert.equal(state, "failing", lines.join("\n"));
+    assert.match(note, /page\.browser\.test\.ts/, "the note names the file that did not load");
   });
 });
 
@@ -484,12 +521,12 @@ function browserFactory(t) {
   return { factory, linked };
 }
 
-function reportingFactory(t, command, files) {
+function reportingFactory(t, command, files, { pictures = true } = {}) {
   const factory = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-no-report-")));
   t.after(() => removeTemp(factory));
   mkdirSync(path.join(factory, "node_modules", "@storytree"), { recursive: true });
   symlinkSync(tsx, path.join(factory, "node_modules", "tsx"), "junction");
-  symlinkSync(browserPictures, path.join(factory, "node_modules", "@storytree", "browser-pictures"), "junction");
+  if (pictures) symlinkSync(browserPictures, path.join(factory, "node_modules", "@storytree", "browser-pictures"), "junction");
   const written = { "scripts/test.mjs": command, "plugins/cli/package.json": ['{ "name": "cli", "type": "module" }'], ...files };
   for (const [file, lines] of Object.entries(written)) {
     mkdirSync(path.dirname(path.join(factory, file)), { recursive: true });
@@ -497,6 +534,35 @@ function reportingFactory(t, command, files) {
   }
   execFileSync("git", ["init", "-q"], { cwd: factory });
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "factory"], { cwd: factory });
+  return factory;
+}
+
+function factoryOnAnotherCopy(t) {
+  const made = (prefix) => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+    t.after(() => removeTemp(folder));
+    return folder;
+  };
+  const factory = made("factory-other-copy-");
+  const checkout = made("factory-other-checkout-");
+  const pictures = path.join(checkout, "packages", "browser-pictures");
+  for (const part of ["package.json", "src"]) cpSync(path.join(realpathSync(browserPictures), part), path.join(pictures, part), { recursive: true });
+  let from = path.join(realpathSync(browserPictures), "package.json");
+  for (const name of ["@playwright/test", "playwright", "playwright-core"]) {
+    from = createRequire(from).resolve(`${name}/package.json`);
+    cpSync(path.dirname(from), path.join(checkout, "node_modules", name), { recursive: true, dereference: true });
+  }
+  mkdirSync(path.join(factory, "plugins", "cli", "src"), { recursive: true });
+  mkdirSync(path.join(factory, "plugins", "cli", "node_modules", "@storytree"), { recursive: true });
+  symlinkSync(pictures, path.join(factory, "plugins", "cli", "node_modules", "@storytree", "browser-pictures"), "junction");
+  writeFileSync(path.join(factory, "plugins", "cli", "package.json"), '{ "name": "cli", "type": "module" }');
+  writeFileSync(path.join(factory, "plugins", "cli", "src", "page.browser.test.ts"), [
+    'import { expect, test } from "@storytree/browser-pictures/runner";',
+    'test("1.1 it shows a", async ({ page }) => {',
+    '  await page.setContent("<p>a</p>");',
+    '  expect(await page.locator("p").textContent()).toBe("a");',
+    "});",
+  ].join("\n"));
   return factory;
 }
 

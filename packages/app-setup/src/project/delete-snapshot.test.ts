@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { ProjectSnapshot, Storytree } from "@storytree/library";
+import type { ProjectSnapshot, SnapshotPage, Storytree } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { deleteProject } from "./index.js";
 
@@ -20,7 +20,7 @@ const snapshot: ProjectSnapshot = {
 const posix = { skip: process.platform === "win32" ? "platform:posix: POSIX modes do not prove Windows ACL privacy" : false };
 const mode = (file: string): number => fs.statSync(file).mode & 0o777;
 
-function inertLibrary(liveClaim = false) {
+function inertLibrary(liveClaim = false, onDrop: () => void = () => {}) {
   const calls = { snapshots: 0, drops: 0 };
   const query = async () => ({ rows: [], rowCount: 0 });
   const client = { query, release() {} };
@@ -36,7 +36,14 @@ function inertLibrary(liveClaim = false) {
     projectIdentities: async () => ({ another: "another-database", [project]: "synthetic-database" }),
     ownDatabase: async () => pool,
     snapshot: async () => { calls.snapshots++; return snapshot; },
-    dropProject: async () => { calls.drops++; },
+    snapshotPages: async function* (): AsyncGenerator<SnapshotPage> {
+      calls.snapshots++;
+      const { records, history, ...head } = snapshot;
+      yield { head };
+      yield { records };
+      yield { history };
+    },
+    dropProject: async () => { onDrop(); calls.drops++; },
   } as unknown as Storytree;
   return { library, calls };
 }
@@ -52,25 +59,32 @@ for (const existing of [false, true]) {
       fs.mkdirSync(folder, { recursive: true });
       for (const dir of [backups, folder]) fs.chmodSync(dir, 0o755);
     }
-    const { library, calls } = inertLibrary();
-    const write = fs.writeFileSync;
+    const partial = `${file}.partial`;
+    let atDrop: unknown;
+    const { library, calls } = inertLibrary(false, () => { atDrop = JSON.parse(fs.readFileSync(file, "utf8")); });
+    const write = fs.writeSync;
     let observed = false;
-    const observe: typeof write = (target, data, options) => {
-      write(target, data, options);
-      if (target !== file) return;
-      observed = true;
-      assert.equal(mode(file), 0o600, "snapshot bytes are private as soon as written");
-      for (const dir of [backups, folder]) assert.equal(mode(dir), 0o700, dir);
-      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), snapshot);
-      assert.equal(calls.drops, 0, "snapshot completes before deletion");
-    };
-    const mock = t.mock.method(fs, "writeFileSync", observe);
+    const observe = ((target: number, data: string) => {
+      if (!observed && fs.existsSync(partial)) {
+        observed = true;
+        assert.equal(fs.statSync(partial).size, 0, "nothing is in the partial before this first write");
+        assert.equal(mode(partial), 0o600, "snapshot bytes are private from the first one");
+        for (const dir of [backups, folder]) assert.equal(mode(dir), 0o700, dir);
+        assert.equal(fs.existsSync(file), false, "the final name is not published during the write");
+        assert.equal(calls.drops, 0, "nothing is deleted while the snapshot is being written");
+      }
+      return write(target, data);
+    }) as typeof write;
+    const mock = t.mock.method(fs, "writeSync", observe);
     syncBuiltinESMExports();
     t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
 
     assert.deepEqual(await deleteProject(project, { home, library, now, confirm: project, snapshot: true }), { status: "deleted", project, snapshot: file });
-    assert.equal(observed, true);
+    assert.equal(observed, true, "the snapshot is written through its .partial file");
     assert.deepEqual(calls, { snapshots: 1, drops: 1 });
+    assert.deepEqual(atDrop, snapshot, "snapshot completes before deletion");
+    assert.equal(mode(file), 0o600);
+    assert.equal(fs.existsSync(partial), false);
     assert.equal(mode(home), 0o755, "the rest of the home is left alone");
     assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), snapshot);
   });
@@ -94,6 +108,19 @@ test("3.6 · wrong confirmation, either in-use project and a live claim write no
   assert.deepEqual(await deleteProject(project, { home, library, now, snapshot: false, confirm: project }), { status: "deleted", project });
   assert.deepEqual(calls, { snapshots: 0, drops: 1 });
   assert.equal(fs.existsSync(path.join(home, "backups")), false);
+});
+
+test("3.6 · a deletion snapshot prunes no older snapshot: more than 14 already there all stay", async (t) => {
+  const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-unpruned-"));
+  t.after(() => removeTemp(home));
+  const folder = path.join(home, "backups", project);
+  fs.mkdirSync(folder, { recursive: true });
+  const older = Array.from({ length: 20 }, (_, day) => `2026-01-${String(day + 1).padStart(2, "0")}T00-00-00-000Z.json`);
+  for (const name of older) fs.writeFileSync(path.join(folder, name), "{}\n");
+  const { library, calls } = inertLibrary();
+  assert.deepEqual(await deleteProject(project, { home, library, now, snapshot: true, confirm: project }), { status: "deleted", project, snapshot: path.join(folder, stamp) });
+  assert.deepEqual(fs.readdirSync(folder).sort(), [...older, stamp]);
+  assert.equal(calls.drops, 1);
 });
 
 test("3.6 · a colliding snapshot is preserved and prevents deletion", async (t) => {
@@ -145,23 +172,27 @@ for (const existing of [false, true]) {
     for (const row of access(permissive)) assert.ok(row.stranger & 1, `control: unrelated user initially reads/lists ${row.file}`);
     const untouched = [home, outside, ...(existing ? [notes] : [])];
     const before = access(untouched);
-    const { library, calls } = inertLibrary();
-    const write = fs.writeFileSync;
+    const partial = `${file}.partial`;
+    let atDrop: unknown;
+    const { library, calls } = inertLibrary(false, () => { atDrop = JSON.parse(fs.readFileSync(file, "utf8")); });
+    const write = fs.writeSync;
     let observed = false;
-    const mock = t.mock.method(fs, "writeFileSync", ((target, data, options) => {
-      if (target === file) {
-        assert.equal(fs.statSync(file).size, 0, "the exclusive snapshot has its ACL before any bytes");
-        assertPrivate([backups, folder, file]);
-        assert.equal(calls.drops, 0);
+    const mock = t.mock.method(fs, "writeSync", ((target: number, data: string) => {
+      if (!observed && fs.existsSync(partial)) {
         observed = true;
+        assert.equal(fs.statSync(partial).size, 0, "the exclusive partial has its ACL before any bytes");
+        assertPrivate([backups, folder, partial]);
+        assert.equal(fs.existsSync(file), false, "publication waits for a complete snapshot");
+        assert.equal(calls.drops, 0);
       }
-      write(target, data, options);
+      return write(target, data);
     }) as typeof write);
     syncBuiltinESMExports();
     t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
     assert.deepEqual(await deleteProject(project, { home, library, now, confirm: project, snapshot: true }), { status: "deleted", project, snapshot: file });
-    assert.equal(observed, true);
+    assert.equal(observed, true, "the snapshot is written through its .partial file");
     assert.deepEqual(calls, { snapshots: 1, drops: 1 });
+    assert.deepEqual(atDrop, snapshot, "snapshot completes before deletion");
     assertPrivate([backups, folder, file]);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), snapshot, "same-user access preserves all records and history");
     assert.deepEqual(access(untouched), before, "unrelated home and child permissions stay untouched");
@@ -182,6 +213,7 @@ test("3.6 · a Windows ACL refusal prevents snapshot bytes and project removal",
   await assert.rejects(deleteProject(project, { home, library, now, confirm: project, snapshot: true }), /synthetic ACL refusal/);
   assert.equal(calls.drops, 0);
   assert.equal(fs.existsSync(path.join(home, "backups", project, stamp)), false);
+  assert.deepEqual(fs.readdirSync(path.join(home, "backups", project)), [], "no partial is left holding bytes either");
   assert.equal(fs.existsSync(path.join(home, "removed-projects.json")), false, "local project removal has not begun");
 });
 

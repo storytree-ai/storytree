@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/session-management";
 import { findProject, forgetTrunk, machineOf, markerIn, PROJECT_FILE, ProjectFolderError, projectOnShow, readLibrary, readProjectChoice, storytreeHome, trunksOn } from "@storytree/project-and-caller";
@@ -7,7 +7,6 @@ import type { Storytree } from "@storytree/library";
 import { folderLanguages } from "@storytree/map/folder-languages";
 import { unreadableOf } from "@storytree/map/languages";
 
-import { runPowerShell } from "../deliver/powershell.js";
 import { openStorytree } from "../setup/open-storytree.js";
 import { setUpProject, suggestProjectName, unusedName } from "./making.js";
 import { keepOnThisComputer, recordRemovedProjects, removedProjects } from "./removed-projects.js";
@@ -178,18 +177,8 @@ export async function deleteProject(project: string, options: DeleteProjectOptio
     }
     let snapshot: string | undefined;
     if (options.snapshot) {
-      const backups = path.join(home, "backups"), folder = path.join(backups, project);
-      for (const dir of [backups, folder]) {
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        if (!lstatSync(dir).isDirectory()) throw new Error(`Backup folder is not a directory: ${dir}`);
-        if (process.platform !== "win32") chmodSync(dir, 0o700);
-      }
-      snapshot = path.join(folder, `${(options.now ?? new Date()).toISOString().replace(/[:.]/g, "-")}.json`);
-      const contents = `${JSON.stringify(await storytree.snapshot(project))}\n`;
-      if (process.platform === "win32") {
-        windowsSnapshotPermissions([...[backups, folder].map(file => ({ file, kind: "directory" as const })), { file: snapshot, kind: "create" }]);
-      }
-      writeFileSync(snapshot, contents, { mode: 0o600, flag: process.platform === "win32" ? "r+" : "wx" });
+      const { backUp } = await import("@storytree/library");
+      [snapshot] = await backUp({ storytree, projects: [project], dir: path.join(home, "backups"), now: options.now ?? new Date(), keep: Infinity });
     }
     const { freed, kept } = await freeOnThisComputer(storytree, project, home);
     await storytree.dropProject(project);
@@ -199,53 +188,6 @@ export async function deleteProject(project: string, options: DeleteProjectOptio
     recordRemovedProjects(home, removedProjects(home).filter((each) => each.name !== project));
     return { status: "deleted", project, ...(snapshot === undefined ? {} : { snapshot }), ...(freed === undefined ? {} : { freed }), ...(kept === undefined ? {} : { kept }) };
   });
-}
-
-function windowsSnapshotPermissions(entries: { file: string; kind: "directory" | "create" }[]): void {
-  const script = `
-$ErrorActionPreference = 'Stop'
-[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
-$entries = ConvertFrom-Json ([Console]::In.ReadToEnd())
-$owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
-# SetAccessControl/SetNamedSecurityInfo propagate removal of inherited rules into unrelated files.
-# This supported legacy API changes only the named object (including its protected-DACL flag).
-# https://learn.microsoft.com/windows/win32/api/securitybaseapi/nf-securitybaseapi-setfilesecurityw
-# Bound in memory: Add-Type would start csc.exe, whose cold compile has run past 30 s on a loaded Windows CI runner.
-$type = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('DeletionSnapshotPermissions'), [Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('DeletionSnapshotPermissions').DefineType('DeletionSnapshotPermissions', 'Public, Class')
-$method = $type.DefineMethod('SetFileSecurityW', 'Public, Static, PinvokeImpl', [bool], [Type[]]@([string], [uint32], [byte[]]))
-$dllImport = [Runtime.InteropServices.DllImportAttribute]
-$fields = [Reflection.FieldInfo[]]@($dllImport.GetField('SetLastError'), $dllImport.GetField('CharSet'), $dllImport.GetField('EntryPoint'))
-$method.SetCustomAttribute([Reflection.Emit.CustomAttributeBuilder]::new($dllImport.GetConstructor([Type[]]@([string])), [object[]]@('advapi32.dll'), $fields, [object[]]@($true, [Runtime.InteropServices.CharSet]::Unicode, 'SetFileSecurityW')))
-$native = $type.CreateType()
-foreach ($entry in $entries) {
-  $acl = if ($entry.kind -eq 'directory') { [Security.AccessControl.DirectorySecurity]::new() } else { [Security.AccessControl.FileSecurity]::new() }
-  $acl.SetOwner($owner)
-  $acl.SetAccessRuleProtection($true, $false)
-  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow'))
-  if ($entry.kind -eq 'create') {
-    try {
-      $stream = [IO.FileStream]::new($entry.file, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::None, $acl)
-      $stream.Dispose()
-    } catch {
-      $code = $_.Exception.GetBaseException().HResult -band 0xffff
-      if ($code -eq 80 -or $code -eq 183) { exit 73 } # ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS
-      throw
-    }
-  } else {
-    # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION (0x80000005)
-    if (-not $native::SetFileSecurityW($entry.file, [uint32]2147483653, $acl.GetSecurityDescriptorBinaryForm())) {
-      throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())
-    }
-  }
-}`;
-  try {
-    runPowerShell(script, { timeoutMs: 120_000, input: JSON.stringify(entries) });
-  } catch (error) {
-    if ((error as { status?: number }).status === 73) {
-      throw Object.assign(new Error("The deletion snapshot already exists."), { code: "EEXIST" });
-    }
-    throw error;
-  }
 }
 
 export function markerNamed(folder: string): string {

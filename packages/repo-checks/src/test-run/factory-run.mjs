@@ -1,7 +1,9 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { isBrowserTest } from "@storytree/base-dev-loop/test-scope";
 
 import { checkStory } from "./record-run.mjs";
 import { parseJunit, packageOf } from "./test-run.mjs";
@@ -70,21 +72,36 @@ export function factoryCommit(factory) {
 
 export async function runFactoryTests(factory, folder, env) {
   const work = mkdtempSync(path.join(tmpdir(), "storytree-factory-health-"));
-  const report = path.join(work, "tests.xml");
   try {
     const { NODE_TEST_CONTEXT: _, ...own } = env;
-    const options = [env.NODE_OPTIONS, "--test-reporter=junit", `--test-reporter-destination="${report.replace(/[\\"]/g, "\\$&")}"`].filter(Boolean).join(" ");
-    const code = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ["--import", "tsx", path.join("scripts", "test.mjs"), folder], {
-        cwd: factory,
-        stdio: "inherit",
-        env: { ...own, NODE_OPTIONS: options },
+    const root = realpathSync(factory);
+    const files = globSync(`${folder}/**/*.test.{ts,mts,js,mjs}`, { cwd: root, exclude: (name) => path.basename(String(name)) === "node_modules" });
+    const browser = files.filter(isBrowserTest);
+    const named = browser.length === 0 ? [folder] : files.filter((file) => !isBrowserTest(file));
+    const runs = [];
+    const start = async (args, added, report) => {
+      const code = await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, args, { cwd: root, stdio: "inherit", env: { ...own, ...added } });
+        child.on("error", reject);
+        child.on("exit", (exitCode) => resolve(exitCode ?? 1));
       });
-      child.on("error", reject);
-      child.on("exit", (exitCode) => resolve(exitCode ?? 1));
-    });
-    const xml = existsSync(report) ? readFileSync(report, "utf8") : "";
-    return { code, results: xml.includes("<testsuites") ? parseJunit(xml) : undefined };
+      runs.push({ code, xml: existsSync(report) ? readFileSync(report, "utf8") : "" });
+    };
+    if (named.length > 0) {
+      const report = path.join(work, "tests.xml");
+      const options = [env.NODE_OPTIONS, "--test-reporter=junit", `--test-reporter-destination="${report.replace(/[\\"]/g, "\\$&")}"`].filter(Boolean).join(" ");
+      await start(["--import", "tsx", path.join("scripts", "test.mjs"), ...named], { NODE_OPTIONS: options }, report);
+    }
+    if (browser.length > 0) {
+      const { browserTestCommand } = await import("@storytree/browser-pictures/runner");
+      for (const [at, file] of browser.entries()) {
+        const results = path.join(work, `browser-${at}.xml`);
+        const command = browserTestCommand({ root, files: [file], output: path.join(work, `browser-${at}`), results });
+        await start(command.args, command.env, results);
+      }
+    }
+    const reports = runs.map(({ xml }) => xml).filter((xml) => xml.includes("<testsuites"));
+    return { code: runs.find(({ code }) => code !== 0)?.code ?? 0, results: reports.length === 0 ? undefined : reports.flatMap((xml) => parseJunit(xml)) };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

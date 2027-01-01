@@ -133,6 +133,8 @@ test("8.83 · an unfinished expression whose lines end in an operator or a comma
   readAlikeAtBothLengths("src/pending.test.ts", ["3.1 a rule holds"], {
     operators: (lines) => "const total =\n" + '  import("./lazy.js") +\n'.repeat(lines),
     commas: (lines) => "const first = 1,\n" + '  next = import("./lazy.js"),\n'.repeat(lines),
+    multiplications: (lines) => "const total =\n" + '  import("./lazy.js") *\n'.repeat(lines),
+    equalities: (lines) => "const total =\n" + '  import("./lazy.js") ===\n'.repeat(lines),
   });
 });
 
@@ -145,4 +147,25 @@ test("8.83 · a half-typed else or chained call keeps what is required in the pa
       imports: ["src/rules/rule.ts", "src/side.ts", "src/old.js", "src/lazy.ts", "src/draw.ts"],
     }, broken);
   }
+});
+
+test("8.83 · a type parameter list left open is read in as many parses for 200 lines inside it as for 20, keeping the titles and what is imported above the break", () => {
+  const member = '  at: typeof import("./lazy.js");\n';
+  readAlikeAtBothLengths("src/pending.test.ts", ["3.1 a rule holds"], {
+    "in a type alias": (lines) => "type A<B = {\n" + member.repeat(lines) + "};\n",
+    "in a generic arrow": (lines) => "const f = <T extends {\n" + member.repeat(lines),
+  });
+});
+
+test("8.83 · an unfinished end that cannot be completed in one go costs, for 200 lines, at most 60 parses more than one per line, keeping the titles and what is imported above the break", () => {
+  const { parses, read } = readingOf("src/pending.test.ts", header + "const x =\n" + "!\n".repeat(200));
+  assert.deepEqual(read, { specifiers: above.specifiers, titles: ["3.1 a rule holds"], imports: above.imports });
+  assert.ok(parses <= 200 + 60, `${parses} parses for 200 unfinished lines`);
+});
+
+test("8.83 · a half-typed file on which a guessed closing makes the parser throw undefined is read with nothing thrown, keeping the titles and what is imported above the break", () => {
+  const broken = "foo(() => {\n  a = f<new<\n  T>() => U>() +\n  )\n";
+  assert.doesNotThrow(() => {
+    assert.deepEqual(readingOf("src/pending.test.ts", header + broken).read, { specifiers: above.specifiers, titles: ["3.1 a rule holds"], imports: above.imports });
+  });
 });

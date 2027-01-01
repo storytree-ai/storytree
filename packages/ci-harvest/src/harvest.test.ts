@@ -663,8 +663,19 @@ test("1.10 · Only a pull request of the harvested repository is a landed fix, r
     investigated: cases.filter(({ fix }) => fix === undefined).map(({ test }) => test),
     recorded: cases.filter(({ fix }) => fix !== undefined).map(({ test }) => test),
   });
-  assert.deepEqual(await harvested({ failedRuns: source.failedRuns, facts: source.facts }), { asked: [], investigated: cases.map(({ test }) => test), recorded: [] },
-    "a source that names no repository has no landed fixes");
+});
+
+test("1.10 · A source that names no repository has no landed fixes, and the GitHub source names the repository it reads", async () => {
+  const source = flakingRuns({ 52423532401: logOf("packages/shop", [TOTALS]) });
+  const fix = fixOf("increment_222222222222", TOTALS, { disposition: "landed", pr: "https://github.com/acme/shop/pull/1984" });
+  const bare = fixOf("increment_333333333333", TOTALS, { disposition: "landed", pr: "#2272" });
+  const { library, flakes } = libraryOf([fix, bare]);
+  const asked: number[] = [];
+  const contains = async (_run: FailedRun, pr: number) => (asked.push(pr), false);
+
+  await harvest({ library, source: { failedRuns: source.failedRuns, facts: source.facts, contains }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual({ asked, investigated: flakes.map(({ test }) => test), added: [fix, bare].flatMap(evidenceAdded) }, { asked: [], investigated: [TOTALS], added: [] });
   assert.equal(gitHubSource(gitHub({}), REPO, watcherOf(), scope).repository, REPO);
 });
 

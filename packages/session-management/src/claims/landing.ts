@@ -59,7 +59,7 @@ export async function landingReply<Call>(landing: Landing<Call> | undefined, cal
       `This checkout cannot see the tests of its story: it holds no package of that story's (no code here yet, or a story imported from a folder of its own), so ${unchecked.length === 1 ? "this planned contract was" : `these ${unchecked.length} planned contracts were`} not checked against them.`,
       ...unchecked.map((title) => `- ${title}`),
     ];
-    const proposed = (await capabilityNode(library, capability))?.proposed === true;
+    const proposed = (await capabilityNode(library, capability))?.status === "proposed";
     const unbuilt = proposed ? [`Its card still reads proposed ("not built yet"): once you consider it built, call mark_built with capability ${capability}.`] : [];
     return {
       text: [`Landed ${await titleOf(library, capability)}. Your claim on it has ended.`, ...gaps, ...unseen, ...unbuilt, ...next.map((line) => `Next: ${line}`)].join("\n"),

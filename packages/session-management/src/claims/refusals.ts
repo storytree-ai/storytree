@@ -34,7 +34,7 @@ export function holderOf(claim: Claim, heldFor: readonly string[] = []): string 
   return `${claim.label} session ${claim.session}${heldFor.length === 0 ? "" : ` for ${heldFor.join(", ")}`} (${claim.reason})${claim.binds === undefined ? "" : `; binds: ${claim.binds}`}`;
 }
 
-export async function capabilityNode(library: Library, id: string): Promise<{ readonly title: string; readonly proposed: boolean } | undefined> {
+export async function capabilityNode(library: Library, id: string): Promise<{ readonly title: string; readonly status: string } | undefined> {
   for (const story of (await library.projectTree()).stories) {
     const found = story.capabilities.find((node) => node.id === id);
     if (found !== undefined) return found;

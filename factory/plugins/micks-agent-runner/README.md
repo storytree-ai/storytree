@@ -76,7 +76,7 @@ The apply installs a complete fixed Node/pnpm runtime and fixed Claude under `/o
 - `~storytree-agents/.ssh/storytree-bench-slopcode_deploy.pub` for `storytree-ai/storytree-bench-slopcode`
 - `~storytree-agents/.ssh/storytree-bench-lhtb_deploy.pub` for `storytree-ai/storytree-bench-lhtb`
 
-`--upload-deploy-keys` adds a dry-run/apply registration pass for the six private clones, using root's GitHub CLI configuration at `/root/.config/gh`:
+`--upload-deploy-keys` adds a dry-run/apply registration pass for the six private clones, using the selected owner's existing GitHub CLI configuration in that owner's `.config/gh`:
 
     sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --upload-deploy-keys
     sudo factory/plugins/micks-agent-runner/box/pool-user/install.sh --upload-deploy-keys --apply

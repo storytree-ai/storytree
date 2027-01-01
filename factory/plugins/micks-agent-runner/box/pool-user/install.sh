@@ -178,7 +178,7 @@ upload_deploy_keys() {
     for spec in storytree-ai/storytree\|storytree_deploy storytree-ai/storytree-website\|website_deploy storytree-ai/docflow\|docflow_deploy storytree-ai/little-forest\|little_forest_deploy storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy HuaMick/storytree-factory\|factory_deploy; do
       repo=${spec%%|*}
       key=${spec#*|}
-      run env GH_CONFIG_DIR=/root/.config/gh gh repo deploy-key add "$key.pub" --repo "$repo"
+      run env GH_CONFIG_DIR="$owner_home/.config/gh" gh repo deploy-key add "$key.pub" --repo "$repo"
     done
     return 0
   fi
@@ -191,13 +191,13 @@ upload_deploy_keys() {
     spec=${spec#*|}
     key=${spec%%|*}
     pub="$actual_pool_home/.ssh/$key.pub"
-    if listed="$(GH_CONFIG_DIR=/root/.config/gh gh repo deploy-key list --repo "$repo" --json key)"; then
+    if listed="$(GH_CONFIG_DIR="$owner_home/.config/gh" gh repo deploy-key list --repo "$repo" --json key)"; then
       if printf '%s' "$listed" | "$node_dir/node" -e 'const fs=require("node:fs"); let text=""; process.stdin.on("data",(chunk)=>text+=chunk); process.stdin.on("end",()=>{ const identity=fs.readFileSync(process.argv[1],"utf8").trim().split(/\s+/).slice(0,2).join(" "); const matches=JSON.parse(text).some(({key})=>typeof key==="string" && key.trim().split(/\s+/).slice(0,2).join(" ")===identity); process.exitCode=matches?0:1; });' "$pub"; then
         authorized_repos="${authorized_repos}${repo}|"
         continue
       fi
     fi
-    if run env GH_CONFIG_DIR=/root/.config/gh gh repo deploy-key add "$pub" --repo "$repo"; then
+    if run env GH_CONFIG_DIR="$owner_home/.config/gh" gh repo deploy-key add "$pub" --repo "$repo"; then
       authorized_repos="${authorized_repos}${repo}|"
     fi
   done

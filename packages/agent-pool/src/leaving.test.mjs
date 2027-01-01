@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -215,8 +215,8 @@ test("3.70 · with no bound given it is 3 minutes, and an ending that finishes i
 });
 
 for (const [name, drain] of [
-  ["pool-stop", async ({ b }) => writeFile(join(b.lanesDir, "pool-stop"), "")],
-  ["a restart on new code", async ({ changeCode }) => changeCode()],
+  ["pool-stop", ({ b }) => writeFileSync(join(b.lanesDir, "pool-stop"), "")],
+  ["a restart on new code", ({ changeCode }) => changeCode()],
 ]) {
   test(`3.70 · a dispatcher already waiting for its lanes for ${name}, told to leave, stops waiting for a running engine and exits 0`, async (t) => {
     let version = "tree-a", up = false, draining = false, looks = 0;
@@ -233,7 +233,7 @@ for (const [name, drain] of [
     const run = stand.start();
     await waitUntil(() => up, 3_000, "the lane to start");
     const returned = settling(run);
-    await drain({ b: stand.b, changeCode: () => { version = "tree-b"; } });
+    drain({ b: stand.b, changeCode: () => { version = "tree-b"; } });
     draining = true;
     await waitUntil(() => looks, 3_000, "the dispatcher to see why it is ending");
     await turn();

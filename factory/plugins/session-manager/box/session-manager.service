@@ -1,5 +1,5 @@
 # One scheduled session manager run (factory/plugins/session-manager): writes its brief from SKILL.md and runs it to its end
-# through ~/storytree-lanes/run-lane.sh, as the owner's account. session-manager.timer starts it; a oneshot service is
+# through run-lane.sh in the pool's lanes folder, as the user it is installed for. session-manager.timer starts it; a oneshot service is
 # never started again while a run still goes, so two scheduled runs never overlap. Install as the owner (README.md).
 [Unit]
 Description=storytree: one scheduled session manager run on the Mint box

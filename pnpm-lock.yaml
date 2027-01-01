@@ -1163,6 +1163,9 @@ importers:
 
   packages/library-host:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/friction':
         specifier: workspace:*
         version: link:../friction

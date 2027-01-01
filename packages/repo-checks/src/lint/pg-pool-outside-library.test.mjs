@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -99,4 +99,21 @@ test("14.18 · pnpm lint's pg-pool-outside-library rule reports a breach in a tr
 
   const opens = (file) => `${file}:1 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)`;
   assert.deepEqual((await pgPoolOutsideLibraryRepoProblems(root)).sort(), [opens("factory/plugins/voice/src/held.mjs"), opens("packages/x/src/held.mjs")]);
+});
+
+test("14.21 · pgPoolOutsideLibraryRepoProblems returns exactly the kept source's problem when another tracked offending source is deleted from disk and the deletion is not staged", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "pg-pool-deleted-"));
+  t.after(() => removeTemp(root));
+  const offending = "const pool = new pg.Pool(config);\n";
+  for (const file of ["apps/desktop/src/gone.ts", "packages/kept/src/pool.ts"]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), offending);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["add", "-A"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  rmSync(path.join(root, "apps/desktop/src/gone.ts"));
+
+  assert.deepEqual(await pgPoolOutsideLibraryRepoProblems(root), [
+    "packages/kept/src/pool.ts:1 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+  ]);
 });

@@ -577,6 +577,41 @@ test("17.2 · heartbeats with no written_at are timed from the log's modified ti
   assert.ok(concernsOf(lines)[0]?.startsWith("concern: increment_a hung: running 3h20m, in one command for 2h44m"), lines.join("\n"));
 });
 
+test("17.5 · pool health's line for a hand-off reads by the watcher's replaced runs: a red only a replaced run holds reads pending, the newer run's own failure reads red naming the check, and a newer run of another workflow or event replaces nothing", { skip: process.platform === "win32" && "platform:posix: the fake gh is a bash script" }, async (t) => {
+  const check = (name, workflow, runNumber, conclusion, event = "pull_request") => ({ __typename: "CheckRun", name, status: "COMPLETED", conclusion,
+    detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${80_175_000_000 + runNumber}/job/${80_175_000_000 + runNumber}${name.length}`,
+    checkSuite: { workflowRun: { event, runNumber, workflow: { id: workflow } } } });
+  const answer = (...nodes) => green({ commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } } } }] } });
+  const replaced = check("capability list", "W_list", 4909, "FAILURE");
+  const answers = {
+    51: answer(replaced, check("capability list", "W_list", 4910, "SUCCESS")),
+    52: answer(replaced, check("lint", "W_list", 4910, "FAILURE")),
+    53: answer(replaced, check("verify", "W_ci", 7606, "SUCCESS"), check("capability list", "W_list", 4910, "SUCCESS", "push")),
+  };
+  const { lanesDir, lines, b } = await box(t);
+  delete b.pull;
+  const bin = join(lanesDir, "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "gh.mjs"), `import { askedGh } from ${JSON.stringify(new URL("./fixtures/asked-gh.mjs", import.meta.url).href)};
+const args = process.argv.slice(2);
+const answers = ${JSON.stringify(answers)};
+process.stdout.write((await askedGh(answers[args.find((one) => one.startsWith("pr=")).slice(3)])(args)).stdout);
+`);
+  await writeFile(join(bin, "gh"), `#!/usr/bin/env bash
+exec "${process.execPath}" "$(dirname "$0")/gh.mjs" "$@"
+`);
+  await chmod(join(bin, "gh"), 0o755);
+  await mkdir(join(lanesDir, ".storytree"));
+  await writeFile(join(lanesDir, ".storytree", "agent-pool.json"), JSON.stringify({ machineOnly: true }));
+  for (const [pr, increment] of [[51, "increment_a"], [52, "increment_b"], [53, "increment_c"]]) await hand(lanesDir, pr, increment);
+  await main(["--all"], { ...b, home: lanesDir, env: { HOME: lanesDir, PATH: [bin, "/usr/bin", "/bin"].join(delimiter) } });
+  assert.deepEqual(lines.filter((line) => /^(concern|hand-off)/.test(line)), [
+    "hand-off PR #51 increment_a: handed 30m ago, pending, 0 fix sessions",
+    "hand-off PR #52 increment_b: handed 30m ago, red (lint failed), 0 fix sessions",
+    "hand-off PR #53 increment_c: handed 30m ago, red (capability list failed), 0 fix sessions",
+  ], lines.join("\n"));
+});
+
 test("18.1 · a lag-box tick that failed, at any step, is a concern until a tick succeeds", async (t) => {
   const sick = await box(t, { lagBox: unit({ ActiveState: "failed", Result: "exit-code", InactiveEnterTimestamp: `@${(NOW - 7 * 60_000) / 1000}` }) });
   assert.equal(await main([], sick.b), 1);

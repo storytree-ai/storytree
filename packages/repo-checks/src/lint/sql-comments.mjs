@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { addedLines, onAddedLine } from "./oxlint.mjs";
+import { gitFiles } from "./workflow-env.mjs";
 
 const SQL_TOKEN = /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g;
 
@@ -10,7 +10,7 @@ const MESSAGE = "SQL comment: put the text in a decision, the library or the pac
 
 export async function sqlCommentProblems(root) {
   const added = addedLines(root);
-  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0");
+  const tracked = await gitFiles(root);
   const problems = [];
   for (const file of tracked) {
     if (!file.endsWith(".sql") || (added !== null && !added.has(file))) continue;

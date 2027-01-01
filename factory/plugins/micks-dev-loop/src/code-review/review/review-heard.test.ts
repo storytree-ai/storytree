@@ -278,7 +278,8 @@ test("15.106 · a brief given as a diff, of a change to the factory's voice plug
     execFileSync("git", ["add", "--", "plugins/voice/src/door.ts"], { cwd: worktree });
 
     const read = await readBrief("read");
-    const named = /--factory "?([^\s"]+)"?/.exec(read.line)?.[1];
+    const [, quoted, bare] = /--factory (?:"([^"]+)"|(\S+))/.exec(read.line) ?? [];
+    const named = quoted ?? bare;
     assert.ok(named !== undefined, `the factory worktree is named: ${read.line}`);
     assert.equal(realpathSync.native(named), realpathSync.native(worktree));
   });

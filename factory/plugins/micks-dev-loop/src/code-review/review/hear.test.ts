@@ -4,6 +4,7 @@ import http from "node:http";
 import type net from "node:net";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { standInFactory, voiceDoorIn } from "../testing/hear-factory.js";
 import { hear } from "../testing/hear-verb.js";
@@ -287,7 +288,7 @@ test("15.102 · a second `quality hear` run for an increment, from a folder insi
 
   await withEnv(env, () => hear({ increment, ask }, ROOT));
   const first = readdirSync(pictures);
-  const output = await withEnv(env, () => hear({ increment, ask }, join(ROOT, "packages")));
+  const output = await withEnv(env, () => hear({ increment, ask }, dirname(fileURLToPath(import.meta.url))));
 
   const names = readdirSync(pictures);
   assert.equal(names.length, 2, names.join(", "));

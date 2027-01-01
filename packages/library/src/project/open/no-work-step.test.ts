@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 
 import { connect, type Library } from "../../index.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
+import { mounted, type DoorWords, type Verb, type VerbInputs } from "../../door/commands/verbs.js";
 import { declareOwnSteps } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 
@@ -90,4 +93,57 @@ test("1.68 · with no work step registered, a project opens, plans, searches, re
   assert.deepEqual(await listed(again), [closing], "control: and the increment routes its capability again");
   await again.recordVerified(rejects.id, "passing", { by: "run 2" });
   assert.deepEqual((await again.list("fyi")).filter(({ fields }) => fields.about === rejects.id).map(({ fields }) => fields.title), ["Green again: 1.1 · Rejects a bad email"], "control: and a turned verdict is told again");
+});
+
+test("1.68 · with no plan-hold step registered, library edit writes story, capability, contract and edge edits live for a session holding a branch increment", async (t) => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  });
+
+  const working = await storytree.openProject(name);
+  const story = await working.addStory({ title: "Visitor can sign up" });
+  const form = await working.addCapability({ title: "Email form", story: story.id });
+  const mail = await working.addCapability({ title: "Welcome email", story: story.id });
+  const contract = await working.addContract({ title: "Rejects a bad email", capability: form.id });
+  const edge = await working.addEdge({ from: form.id, to: mail.id });
+  const arc = await working.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await working.addIncrement({ arc: arc.id, title: "Tighten the form", objective: "Trim addresses", body: "Red then green", capabilities: [form.id] });
+  await working.advanceIncrement(increment.id, "active");
+
+  const restore = declareOwnSteps([]);
+  try {
+    const library = await storytree.openProject(name);
+    const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")! as Verb<VerbInputs, LibraryVerbContext>;
+    const context: LibraryVerbContext = {
+      library, project: name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+      claims: async () => [{ session: "lane", increment: increment.id, since: "2027-01-02T00:00:00.000Z", branch: "claude/tighten-form" }],
+      testedNumbers: async () => ({ tested: [], untested: [] }),
+    };
+    const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+    const changes = [
+      [story.id, "Visitor can join"],
+      [form.id, "The address form"],
+      [contract.id, "The address checks"],
+      [edge.id, "The form sends the welcome email"],
+    ] as const;
+    const answers = [];
+    for (const [id, description] of changes) answers.push((await edit.act({ "<id>": id, "<fields>": { description } }, context, words)).text);
+
+    assert.deepEqual(answers, [
+      `Edited story ${story.id}: description.`,
+      `Edited capability ${form.id}: description.`,
+      `Edited contract ${contract.id}: description.`,
+      `Edited edge ${edge.id}: description.`,
+    ]);
+    assert.deepEqual(await Promise.all(changes.map(async ([id]) => ((await library.get(id))?.fields as { description?: string } | undefined)?.description)), changes.map(([, description]) => description));
+    assert.equal(((await library.get(increment.id))?.fields as { pending?: unknown[] }).pending, undefined, "the held increment gains no pending edit");
+  } finally {
+    restore();
+  }
 });

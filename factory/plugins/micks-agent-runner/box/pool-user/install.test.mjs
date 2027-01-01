@@ -1,0 +1,319 @@
+import assert from "node:assert/strict";
+import { statSync } from "node:fs";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { test } from "node:test";
+
+import { COMMANDS, NEW_CLAUDE_TOKEN, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
+
+const skip = process.platform !== "linux" && "platform:linux: box/pool-user/install.sh is the Mint box's bash script";
+const listed = (calls) => calls.map((call) => call.words.join(" ")).join("\n");
+const topLevel = (done) => done.calls.filter((call) => call.runAs === "root");
+const named = (done, name) => done.calls.filter((call) => basename(call.words[0]) === name);
+
+function shellWords(line) {
+  const words = [];
+  let word = "";
+  let quote = "";
+  let started = false;
+  for (let at = 0; at < line.length; at++) {
+    const char = line[at];
+    if (quote === "'") {
+      if (char === "'") quote = "";
+      else word += char;
+      started = true;
+    } else if (quote === '"') {
+      if (char === '"') quote = "";
+      else if (char === "\\" && at + 1 < line.length) word += line[++at];
+      else word += char;
+      started = true;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      started = true;
+    } else if (char === "\\" && at + 1 < line.length) {
+      word += line[++at];
+      started = true;
+    } else if (/\s/.test(char)) {
+      if (started) words.push(word);
+      word = "";
+      started = false;
+    } else {
+      word += char;
+      started = true;
+    }
+  }
+  if (started) words.push(word);
+  return words;
+}
+
+function printedPlan(stdout) {
+  return stdout.split("\n").flatMap((original) => {
+    const line = original.trim().replace(/^(?:would run:|dry run:|\+)\s*/, "");
+    const words = shellWords(line);
+    return COMMANDS.includes(basename(words[0] ?? "")) ? [words] : [];
+  });
+}
+
+function succeeded(done, what) {
+  assert.equal(done.status, 0, `${what}: ${done.stderr}\n${done.stdout}`);
+  assert.equal(done.error, undefined, `${what}: the command started`);
+}
+
+function noSecrets(done) {
+  const exposed = `${done.stdout}\n${done.stderr}\n${listed(done.calls)}`;
+  for (const secret of [OWNER_SECRET, NEW_CLAUDE_TOKEN, PRIVATE_KEY, PUBLIC_KEY]) assert.equal(exposed.includes(secret), false, `output and argv omit ${secret}`);
+  for (const call of done.calls) for (const word of call.words) assert.equal(/PASSWORD\s*=/i.test(word), false, `no password reaches argv: ${call.words.join(" ")}`);
+}
+
+test("40.1 · without --apply the installer prints a non-empty ordered plan, runs no mutating command and changes no fixture file", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.dry();
+  succeeded(done, "the default dry run");
+  assert.equal(done.calls.length, 0, `no mutating command ran: ${listed(done.calls)}`);
+  assert.equal(done.unchanged, true, "the owner, pool, App, runtime and backup fixture files are unchanged");
+  assert.ok(printedPlan(done.stdout).length > 0, `the ordered plan is printed: ${done.stdout}`);
+  noSecrets(done);
+});
+
+test("40.1 · malformed arguments, a non-root caller, an absent owner and each missing runtime or App prerequisite are refused before any mutation in dry-run and apply modes", { skip }, async (t) => {
+  const control = await sandbox(t);
+  succeeded(await control.dry(), "the valid dry-run control");
+  const cases = [
+    ["an unknown option", ["--aply"], {}],
+    ["a duplicated apply mode", ["--apply", "--apply"], {}],
+    ["undo and apply in one sitting", ["--undo", "--apply"], {}],
+    ["a missing option value", ["--owner"], {}],
+    ["a non-root caller", [], { uid: 42000 }],
+    ["no non-root owner", [], { env: { SUDO_USER: "" } }],
+    ["an unknown owner", ["--owner", "no-such-owner-40"], {}],
+    ["a missing Node directory", ["--node-dir", "/no-such-node-dir-40"], {}],
+    ["a missing Claude executable", ["--claude", "/no-such-claude-40"], {}],
+    ["a missing App folder", ["--app-files", "/no-such-app-files-40"], {}]
+  ];
+  for (const [what, extra, settings] of cases) {
+    for (const apply of [false, true]) {
+      const box = await sandbox(t, settings);
+      const done = await box.run([...extra, ...(apply && !extra.includes("--apply") ? ["--apply"] : [])], settings);
+      assert.notEqual(done.status, 0, `${what} is refused (${[...extra, ...(apply ? ["--apply"] : [])].join(" ")}): ${done.stdout}`);
+      assert.equal(done.calls.length, 0, `${what}: no mutation command ran: ${listed(done.calls)}`);
+      assert.ok(done.stderr.trim(), `${what}: the refusal says why`);
+      noSecrets(done);
+    }
+  }
+});
+
+test("40.1 · --apply performs exactly the printed top-level command plan in order", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const dry = await box.dry();
+  succeeded(dry, "the dry run whose plan is applied");
+  const applied = await box.run(["--apply"]);
+  succeeded(applied, "apply");
+  assert.deepEqual(topLevel(applied).map((call) => call.words), printedPlan(dry.stdout));
+  noSecrets(applied);
+});
+
+test("40.1 · --apply stops at the first failed command and runs nothing after it", { skip }, async (t) => {
+  for (const failAt of [1, 2, 3]) {
+    const box = await sandbox(t);
+    const done = await box.run(["--apply"], { failAt });
+    assert.notEqual(done.status, 0, `command ${failAt} fails the sitting: ${done.stdout}`);
+    assert.equal(done.calls.length, failAt, `only commands through the failure ran: ${listed(done.calls)}\n${done.stderr}`);
+    assert.match(done.stderr, /synthetic failure/);
+    noSecrets(done);
+  }
+});
+
+test("40.1 · newly generated public and private key contents, an existing owner credential and a new Claude token never reach output or command arguments", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"], { input: NEW_CLAUDE_TOKEN });
+  succeeded(done, "an apply with synthetic secrets");
+  noSecrets(done);
+  const keyCalls = named(done, "ssh-keygen");
+  assert.equal(keyCalls.length, 7, `seven deploy-key pairs are generated: ${listed(done.calls)}`);
+  for (const call of keyCalls) {
+    const at = call.words.indexOf("-f");
+    assert.ok(at > 0 && call.words[at + 1], `the key is identified by its path: ${call.words.join(" ")}`);
+  }
+  assert.match(done.stdout, /\.pub/);
+});
+
+test("40.2 · a repeated --apply leaves the prepared filesystem and generated sign-ins unchanged and creates neither the user nor its keys again", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const first = await box.run(["--apply"], { input: NEW_CLAUDE_TOKEN });
+  succeeded(first, "the first apply");
+  const before = await box.snapshot();
+  const second = await box.run(["--apply"], { input: NEW_CLAUDE_TOKEN });
+  succeeded(second, "the repeated apply");
+  assert.deepEqual(await box.snapshot(), before, "the prepared state is unchanged");
+  assert.equal(named(second, "useradd").length, 0, `the existing pool user is kept: ${listed(second.calls)}`);
+  assert.equal(named(second, "ssh-keygen").length, 0, `the existing deploy keys are kept: ${listed(second.calls)}`);
+  noSecrets(second);
+});
+
+test("40.2 · --undo is dry-run-first, applies only its printed bounded removal plan and can be repeated", { skip }, async (t) => {
+  const box = await sandbox(t);
+  succeeded(await box.run(["--apply"]), "setup before undo");
+  const before = await box.snapshot();
+  const dry = await box.dry(["--undo"]);
+  succeeded(dry, "dry-run undo");
+  assert.equal(dry.calls.length, 0, `dry-run undo runs nothing: ${listed(dry.calls)}`);
+  assert.deepEqual(await box.snapshot(), before, "dry-run undo changes nothing");
+  const undone = await box.run(["--undo", "--apply"]);
+  succeeded(undone, "applied undo");
+  assert.deepEqual(topLevel(undone).map((call) => call.words), printedPlan(dry.stdout));
+  const again = await box.run(["--undo", "--apply"]);
+  succeeded(again, "repeated undo");
+  noSecrets(undone);
+  noSecrets(again);
+});
+
+test("40.2 · undo preserves both users, clones, deploy keys, database roles and credentials, and no failure reopens the owner's home", { skip }, async (t) => {
+  const box = await sandbox(t);
+  succeeded(await box.run(["--apply"]), "setup before bounded undo");
+  const keptSecrets = await readFile(join(box.ownerHome, ".storytree", "secrets.json"), "utf8");
+  const undone = await box.run(["--undo", "--apply"]);
+  succeeded(undone, "bounded undo");
+  const text = listed(undone.calls);
+  assert.equal(/(^|\s)(?:userdel|groupdel|dropuser|dropdb)(\s|$)/m.test(text), false, `undo deletes no user or database role: ${text}`);
+  for (const kept of [join(box.poolHome, "code"), join(box.poolHome, ".ssh"), join(box.poolHome, ".storytree", "secrets.json"), box.appFiles]) {
+    for (const call of named(undone, "rm")) assert.equal(call.words.some((word) => word === kept || word.startsWith(`${kept}/`)), false, `undo preserves ${kept}: ${call.words.join(" ")}`);
+  }
+  assert.equal(await readFile(join(box.ownerHome, ".storytree", "secrets.json"), "utf8"), keptSecrets);
+  await chmod(box.ownerHome, 0o700);
+  const failed = await box.run(["--undo", "--apply"], { failAt: 1 });
+  assert.notEqual(failed.status, 0, "the synthetic undo failure is not hidden");
+  assert.equal(statSync(box.ownerHome).mode & 0o777, 0o700, "the owner's home stays closed after failure");
+  for (const call of [...undone.calls, ...failed.calls]) {
+    if (call.words.includes(box.ownerHome) && basename(call.words[0]) === "chmod") assert.ok(call.words.includes("700"), `undo never reopens the owner's home: ${call.words.join(" ")}`);
+  }
+});
+
+test("40.3 · apply prepares the confined account, subordinate ids, own runtime, seven deploy keys, six project clones plus voice, and the library and study sign-ins", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"], { input: NEW_CLAUDE_TOKEN });
+  succeeded(done, "the confined working environment");
+  const text = listed(done.calls);
+  assert.ok(named(done, "useradd").some((call) => call.words.includes(POOL_USER) && call.words.some((word) => word === "--system" || /^-[a-zA-Z]*r/.test(word))), `a system pool user: ${text}`);
+  assert.match(text, /subuid|subgid|add-subuids|add-subgids/);
+  assert.ok(text.includes(join(box.nodeDir, "node")), `the discovered Node is installed for the pool: ${text}`);
+  assert.ok(text.includes(box.claude), `the discovered Claude executable is installed for the pool: ${text}`);
+  assert.match(text, /pnpm/);
+  const keys = named(done, "ssh-keygen");
+  assert.equal(new Set(keys.map((call) => call.words[call.words.indexOf("-f") + 1])).size, 7, `seven distinct deploy keys: ${text}`);
+  const clones = named(done, "git").filter((call) => call.words[1] === "clone");
+  assert.equal(clones.length, 7, `six projects and the voice factory are cloned: ${text}`);
+  assert.equal(new Set(clones.map((call) => call.words.at(-1))).size, 7, "each clone has its own destination");
+  assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, "code", "storytree03")), `the storytree checkout is the pool user's: ${text}`);
+  assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, ".storytree", "your-factory")), `the voice factory has its fixed clone: ${text}`);
+  const sql = done.calls.filter((call) => basename(call.words[0]) === "psql").map((call) => call.stdin).join("\n");
+  assert.match(sql, /SET ROLE storytree_library/i);
+  assert.match(sql, /GRANT storytree_library TO storytree_agents/i);
+  assert.match(sql, /ALTER ROLE storytree_agents SET ROLE storytree_library/i);
+  assert.ok(text.includes("study-role.mjs"), `the new login makes its own study sign-in: ${text}`);
+  assert.equal(statSync(join(box.poolHome, ".ssh")).mode & 0o777, 0o700, "the pool ssh folder is private");
+  for (const call of keys) {
+    const key = call.words[call.words.indexOf("-f") + 1];
+    if (key.startsWith(box.root)) assert.equal(statSync(key).mode & 0o777, 0o600, `${key} is private`);
+  }
+  noSecrets(done);
+});
+
+test("40.3 · rerun preserves existing pool configuration and credentials and copies no owner engine, cloud or evidence credential", { skip }, async (t) => {
+  const box = await sandbox(t, { poolExists: true });
+  const settingsFolder = join(box.poolHome, ".storytree");
+  const poolSettings = join(settingsFolder, "agent-pool.json");
+  const poolSecrets = join(settingsFolder, "secrets.json");
+  await mkdir(settingsFolder, { recursive: true });
+  await writeFile(poolSettings, JSON.stringify({ lanes: "keep-synthetic-lanes-setting", custom: "keep-me" }));
+  await writeFile(poolSecrets, JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: "keep-synthetic-claude-token", cloud: "keep-synthetic-cloud-token" }));
+  const beforeSettings = await readFile(poolSettings, "utf8");
+  const beforeSecrets = await readFile(poolSecrets, "utf8");
+  const done = await box.run(["--apply"]);
+  succeeded(done, "apply over existing pool configuration");
+  assert.equal(await readFile(poolSettings, "utf8"), beforeSettings, "existing non-secret pool settings survive");
+  assert.equal(await readFile(poolSecrets, "utf8"), beforeSecrets, "existing generated credentials survive");
+  for (const call of done.calls) {
+    const source = call.words.find((word) => word.startsWith(`${box.ownerHome}/`));
+    assert.equal(Boolean(source && call.words.some((word) => /secrets\.json|credentials|uploader\.json|postgres-password|automation\.pem/.test(word))), false, `no existing credential is copied: ${call.words.join(" ")}`);
+  }
+  noSecrets(done);
+});
+
+test("40.4 · apply invokes the fixed helper installer with --node after the pool user exists and before linger, or restarts only that user's manager when linger already ran", { skip }, async (t) => {
+  for (const alreadyLingering of [false, true]) {
+    const box = await sandbox(t, { poolExists: alreadyLingering, linger: alreadyLingering });
+    const done = await box.run(["--apply"]);
+    succeeded(done, alreadyLingering ? "apply with linger already enabled" : "apply before enabling linger");
+    const calls = done.calls;
+    const userAt = calls.findIndex((call) => basename(call.words[0]) === "useradd" && call.words.includes(POOL_USER));
+    const helperAt = calls.findIndex((call) => basename(call.words[0]) === "helper-installer");
+    assert.ok(helperAt >= 0, `the token helper installer is called: ${listed(calls)}`);
+    const helper = calls[helperAt].words;
+    for (const [flag, value] of [["--agents", POOL_USER], ["--app-files", box.appFiles]]) assert.ok(helper.includes(flag) && helper.includes(value), `${flag} ${value}: ${helper.join(" ")}`);
+    const nodeAt = helper.indexOf("--node");
+    assert.ok(nodeAt > 0 && helper[nodeAt + 1].endsWith("/node"), `the helper gets the pool user's installed node: ${helper.join(" ")}`);
+    assert.ok(helper.includes("--apply"), `the helper is applied in this sitting: ${helper.join(" ")}`);
+    if (!alreadyLingering) {
+      assert.ok(userAt >= 0 && userAt < helperAt, `the pool user exists before the helper: ${listed(calls)}`);
+      const lingerAt = calls.findIndex((call) => basename(call.words[0]) === "loginctl" && call.words.includes("enable-linger"));
+      assert.ok(helperAt < lingerAt, `the helper's group is in place before linger: ${listed(calls)}`);
+    } else {
+      const restart = calls.find((call) => basename(call.words[0]) === "systemctl" && call.words.some((word) => word === "restart" || word === "try-restart") && call.words.some((word) => /^user@\d+\.service$/.test(word)));
+      assert.ok(restart, `an already-running user manager is restarted to see the helper group: ${listed(calls)}`);
+      assert.ok(!restart.words.some((word) => word.startsWith("user@") && word !== "user@42001.service"), `only the pool user's manager restarts: ${restart.words.join(" ")}`);
+    }
+  }
+});
+
+test("40.4 · lanes and repository unit configuration are written before any enabled receipt unit, while every old and new pool service, dispatcher, watcher and agent timer stays stopped", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const dry = await box.dry([], { realHelper: true });
+  succeeded(dry, "the default fixed-helper dry run");
+  assert.ok(dry.stdout.includes(join(PLUGIN, "box", "token-helper", "install.sh")), `with no recording override the fixed helper installer is named: ${dry.stdout}`);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "apply with repository units installed disabled");
+  const text = listed(done.calls);
+  assert.ok(text.includes("agent-pool.json") && text.includes("lanes"), `the pool configuration including lanes is written: ${text}\n${done.stdout}`);
+  const configAt = done.calls.findIndex((call) => call.words.some((word) => word.includes("agent-pool.json")));
+  const firstStartAt = done.calls.findIndex((call) => basename(call.words[0]) === "systemctl" && call.words.some((word) => ["start", "restart", "reload-or-restart", "enable"].includes(word)));
+  assert.ok(configAt >= 0, `the settings command is recorded: ${text}`);
+  assert.ok(firstStartAt >= 0, `a fixed helper or receipt unit is started: ${text}`);
+  assert.ok(configAt < firstStartAt, `all pool configuration exists before the first unit starts: ${text}`);
+  for (const unit of ["factory-health", "session-manager", "bench-sweep"]) assert.ok(text.includes(unit), `${unit} is installed: ${text}`);
+  for (const call of named(done, "systemctl")) {
+    const words = call.words.join(" ");
+    if (/dispatcher|watcher|service-host|storytree-agent|factory-health|session-manager|bench-sweep/.test(words)) {
+      assert.equal(/(^|\s)(start|restart|reload-or-restart|enable)(\s|$)/.test(words) && !/user@\d+\.service/.test(words), false, `no repository pool unit is started or enabled in sitting one: ${words}`);
+    }
+  }
+  const forbidden = done.stdout + text;
+  assert.equal(/storytree\s+services\s+install/.test(forbidden), false, "the generated service installer is not called");
+  assert.ok(!/systemctl[^\n]*(?:start|enable)[^\n]*(?:postgresql|micks-agent-runner|dispatcher|watcher)/.test(forbidden), `neither postgres nor the running pool is reconfigured: ${forbidden}`);
+});
+
+test("40.5 · setup exports the fixed backup receipts before closing the owner's home and gives factory-health the receipt folder through STORYTREE_LIBRARY_BACKUPS", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "receipt export and confinement");
+  const exportAt = done.calls.findIndex((call) => call.words.some((word) => word.includes("library-backup-status.mjs")));
+  const closeAt = done.calls.findIndex((call) => basename(call.words[0]) === "chmod" && call.words.includes(box.ownerHome) && call.words.includes("700"));
+  assert.ok(exportAt >= 0, `the fixed exporter runs: ${listed(done.calls)}`);
+  assert.ok(closeAt > exportAt, `the export is proved before the owner's home closes: ${listed(done.calls)}`);
+  const configuration = `${done.stdout}\n${listed(done.calls)}`;
+  assert.ok(configuration.includes("STORYTREE_LIBRARY_BACKUPS"), `factory-health gets the receipt setting: ${configuration}`);
+  assert.ok(configuration.includes("factory-health"), `the setting belongs to factory-health: ${configuration}`);
+});
+
+test("40.6 · setup installs the owner launcher root-owned and not agent-writable at /usr/local/bin/storytree-agent", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "owner launcher installation");
+  const installed = named(done, "install").find((call) => call.words.includes("/usr/local/bin/storytree-agent"));
+  assert.ok(installed, `the simple command is installed: ${listed(done.calls)}`);
+  assert.ok(installed.words.some((word) => word === "-o" || word === "-oroot") && installed.words.includes("root"), `the launcher is root-owned: ${installed.words.join(" ")}`);
+  const modeAt = installed.words.findIndex((word) => word === "-m" || /^-m[0-7]{3,4}$/.test(word));
+  assert.ok(modeAt >= 0, `the launcher has an explicit mode: ${installed.words.join(" ")}`);
+  const mode = installed.words[modeAt] === "-m" ? installed.words[modeAt + 1] : installed.words[modeAt].slice(2);
+  assert.equal(Number.parseInt(mode, 8) & 0o022, 0, "neither the group nor others can change the root-owned launcher");
+  for (const call of done.calls) if (call.words.includes("/usr/local/bin/storytree-agent")) assert.equal(/(?:^|\s)(?:777|766|757|666|646|636)(?:\s|$)/.test(call.words.join(" ")), false, `no later command makes the launcher writable: ${call.words.join(" ")}`);
+});

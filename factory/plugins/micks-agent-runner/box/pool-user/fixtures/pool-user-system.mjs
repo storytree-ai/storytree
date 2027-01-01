@@ -1,0 +1,383 @@
+import { spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const FOLDER = resolve(fileURLToPath(new URL("../", import.meta.url)));
+export const PLUGIN = resolve(FOLDER, "..", "..");
+export const INSTALLER = join(FOLDER, "install.sh");
+export const EXPORTER = join(FOLDER, "library-backup-status.mjs");
+export const LAUNCHER = join(FOLDER, "storytree-agent");
+export const OWNER = "mickh";
+export const POOL_USER = "storytree-agents";
+export const PRIVATE_KEY = "synthetic-private-key-40-not-a-real-key";
+export const PUBLIC_KEY = "synthetic-public-key-40-not-a-real-key";
+export const OWNER_SECRET = "synthetic-owner-credential-40-not-a-real-secret";
+export const NEW_CLAUDE_TOKEN = "synthetic-new-claude-token-40-not-a-real-token";
+export const COMMANDS = ["useradd", "groupadd", "usermod", "userdel", "groupdel", "loginctl", "systemctl", "runuser", "sudo", "install", "mkdir", "chmod", "chown", "chgrp", "ln", "cp", "mv", "rm", "ssh-keygen", "git", "pnpm", "psql", "docker", "newuidmap", "newgidmap", "node", "claude", "helper-installer"];
+const FIXTURE = fileURLToPath(import.meta.url);
+const IDS = { root: 0, [OWNER]: 42000, [POOL_USER]: 42001, "storytree-github-token": 42002 };
+
+function loadWorld(root) {
+  return JSON.parse(readFileSync(join(root, "world.json"), "utf8"));
+}
+
+function saveWorld(root, world) {
+  writeFileSync(join(root, "world.json"), JSON.stringify(world));
+}
+
+function record(root, entry) {
+  appendFileSync(join(root, "calls.jsonl"), `${JSON.stringify(entry)}\n`);
+}
+
+function callCount(root) {
+  const file = join(root, "calls.jsonl");
+  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).length : 0;
+}
+
+function inside(root, path) {
+  const absolute = resolve(path);
+  return absolute === root || absolute.startsWith(`${root}${sep}`);
+}
+
+function operands(args, valued = "") {
+  const options = {};
+  const paths = [];
+  for (let at = 0; at < args.length; at++) {
+    const word = args[at];
+    if (word === "--") paths.push(...args.slice(at + 1));
+    else if (!word.startsWith("-")) paths.push(word);
+    else if (valued.includes(word[1]) && word.length === 2) options[word[1]] = args[++at];
+  }
+  return { options, paths };
+}
+
+function makeDirectory(root, path, mode) {
+  if (!inside(root, path)) return;
+  mkdirSync(path, { recursive: true });
+  if (mode) chmodSync(path, Number.parseInt(mode, 8));
+}
+
+function copyEntry(root, source, destination, mode) {
+  if (!inside(root, destination)) return;
+  if (!existsSync(source)) throw new Error(`stand-in source is missing: ${source}`);
+  mkdirSync(dirname(destination), { recursive: true });
+  cpSync(source, destination, { recursive: true });
+  if (mode) chmodSync(destination, Number.parseInt(mode, 8));
+}
+
+function installEffect(root, args) {
+  const { options, paths } = operands(args, "mogt");
+  if (args.includes("-d")) {
+    for (const path of paths) makeDirectory(root, path, options.m);
+    return;
+  }
+  const destination = paths.at(-1);
+  const sources = paths.slice(0, -1);
+  for (const source of sources) {
+    const target = options.t ? join(options.t, basename(source)) : destination;
+    copyEntry(root, source, target, options.m);
+  }
+}
+
+function gitEffect(root, args) {
+  if (args[0] !== "clone") return 0;
+  const destination = args.at(-1);
+  if (inside(root, destination)) mkdirSync(join(destination, ".git"), { recursive: true });
+  return 0;
+}
+
+function keyEffect(root, args) {
+  const at = args.indexOf("-f");
+  if (at < 0) return 0;
+  const base = args[at + 1];
+  if (existsSync(base)) return 1;
+  if (inside(root, base)) {
+    mkdirSync(dirname(base), { recursive: true });
+    writeFileSync(base, PRIVATE_KEY, { mode: 0o600 });
+    writeFileSync(`${base}.pub`, PUBLIC_KEY, { mode: 0o644 });
+  }
+  return 0;
+}
+
+function redacted(input) {
+  return input.replace(/(PASSWORD\s+)'[^']*'/gi, "$1'<synthetic-password-redacted>'")
+    .replaceAll(OWNER_SECRET, "<synthetic-owner-secret-redacted>")
+    .replaceAll(NEW_CLAUDE_TOKEN, "<synthetic-claude-token-redacted>")
+    .replaceAll(PRIVATE_KEY, "<synthetic-private-key-redacted>")
+    .replaceAll(PUBLIC_KEY, "<synthetic-public-key-redacted>");
+}
+
+function readInput() {
+  try {
+    return readFileSync(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function runAs(root, name, args, world) {
+  const userAt = args.findIndex((word) => word === "-u" || word === "--user");
+  const user = userAt >= 0 ? args[userAt + 1] : POOL_USER;
+  const separator = args.indexOf("--");
+  if (separator < 0 || separator === args.length - 1) return 0;
+  let inner = args.slice(separator + 1);
+  const extra = {};
+  if (inner[0] === "env") {
+    inner = inner.slice(1);
+    while (inner[0]?.includes("=")) {
+      const [key, value] = inner.shift().split(/=(.*)/s);
+      extra[key] = value;
+    }
+  }
+  if (!inner.length) return 0;
+  const home = user === POOL_USER ? world.poolHome : world.ownerHome;
+  const done = spawnSync(inner[0], inner.slice(1), {
+    cwd: process.cwd(),
+    env: { ...process.env, ...extra, HOME: home, USER: user, LOGNAME: user, STORYTREE_TEST_RUNUSER: user },
+    encoding: "utf8",
+    timeout: 10_000
+  });
+  if (done.stdout) process.stdout.write(done.stdout);
+  if (done.stderr) process.stderr.write(done.stderr);
+  return done.status ?? 1;
+}
+
+function standIn(root, name, args) {
+  const world = loadWorld(root);
+  if (name === "getent") {
+    const [kind, user] = args;
+    const known = user === "root" || user === OWNER || world.users.includes(user);
+    if (!known) return 2;
+    if (kind === "passwd") console.log(`${user}:x:${IDS[user] ?? 42001}:42001::${user === POOL_USER ? world.poolHome : world.ownerHome}:/bin/bash`);
+    else console.log(`${user}:x:42001:`);
+    return 0;
+  }
+  if (name === "id") {
+    const user = args.at(-1)?.startsWith("-") || args.length === 0 ? process.env.STORYTREE_TEST_RUNUSER : args.at(-1);
+    const uid = user ? IDS[user] ?? 42001 : Number(process.env.STORYTREE_TEST_UID ?? 0);
+    if (args.includes("-u") || args.length === 0) console.log(uid);
+    else if (args.includes("-n")) console.log(user ?? "root");
+    else console.log(`uid=${uid}(${user ?? "root"}) gid=42001 groups=42001`);
+    return 0;
+  }
+  const stdin = name === "psql" ? readInput() : "";
+  record(root, { words: [name, ...args], stdin: redacted(stdin), cwd: process.cwd(), runAs: process.env.STORYTREE_TEST_RUNUSER ?? "root" });
+  if (callCount(root) === world.failAt) {
+    console.error(`synthetic failure at ${name}`);
+    return 74;
+  }
+  if (name === "useradd" || name === "groupadd") {
+    const user = args.at(-1);
+    if (!world.users.includes(user)) world.users.push(user);
+    saveWorld(root, world);
+    return 0;
+  }
+  if (name === "loginctl" && args.includes("enable-linger")) {
+    world.linger = true;
+    saveWorld(root, world);
+    return 0;
+  }
+  if (name === "loginctl" && args[0] === "show-user") {
+    console.log(`Linger=${world.linger ? "yes" : "no"}`);
+    return 0;
+  }
+  if (name === "node" && args.includes("--version")) {
+    console.log("v24.24.0");
+    return 0;
+  }
+  if (name === "pnpm" && args.includes("--version")) {
+    console.log("10.34.7");
+    return 0;
+  }
+  if (name === "claude") {
+    if (process.env.STORYTREE_POOL_USER_REPORT) {
+      writeFileSync(process.env.STORYTREE_POOL_USER_REPORT, JSON.stringify({
+        args,
+        uid: IDS[process.env.STORYTREE_TEST_RUNUSER] ?? IDS.root,
+        callerUid: Number(process.env.STORYTREE_TEST_UID ?? 0),
+        user: process.env.STORYTREE_TEST_RUNUSER ?? "root",
+        home: process.env.HOME,
+        runtime: process.env.XDG_RUNTIME_DIR,
+        cwd: process.cwd(),
+        path: process.env.PATH
+      }));
+    }
+    return Number(process.env.STORYTREE_TEST_CLAUDE_EXIT ?? 0);
+  }
+  if (name === "runuser" || name === "sudo") return runAs(root, name, args, world);
+  if (name === "install") {
+    installEffect(root, args);
+    return 0;
+  }
+  if (name === "mkdir") {
+    const { options, paths } = operands(args, "m");
+    for (const path of paths) makeDirectory(root, path, options.m);
+    return 0;
+  }
+  if (name === "cp") {
+    const { paths } = operands(args);
+    const destination = paths.at(-1);
+    for (const source of paths.slice(0, -1)) copyEntry(root, source, destination);
+    return 0;
+  }
+  if (name === "mv") {
+    const [source, destination] = args.filter((word) => !word.startsWith("-"));
+    if (inside(root, destination)) renameSync(source, destination);
+    return 0;
+  }
+  if (name === "rm") {
+    for (const path of args.filter((word) => !word.startsWith("-"))) if (inside(root, path)) rmSync(path, { recursive: true, force: true });
+    return 0;
+  }
+  if (name === "ln") {
+    const paths = args.filter((word) => !word.startsWith("-"));
+    const [target, link] = paths.slice(-2);
+    if (link && inside(root, link)) {
+      if (args.includes("-f")) rmSync(link, { force: true });
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(target, link);
+    }
+    return 0;
+  }
+  if (name === "chmod") {
+    const mode = args.find((word) => /^[0-7]{3,4}$/.test(word));
+    for (const path of args.filter((word) => !word.startsWith("-") && word !== mode)) if (inside(root, path)) chmodSync(path, Number.parseInt(mode ?? "700", 8));
+    return 0;
+  }
+  if (name === "git") return gitEffect(root, args);
+  if (name === "ssh-keygen") return keyEffect(root, args);
+  return 0;
+}
+
+async function snapshot(folders) {
+  const entries = [];
+  const visit = async (path) => {
+    if (!existsSync(path)) return;
+    const stat = statSync(path);
+    if (stat.isSymbolicLink()) entries.push(`${path} -> ${readlinkSync(path)}`);
+    else if (stat.isDirectory()) {
+      entries.push(`${path} ${stat.mode.toString(8)}`);
+      for (const name of readdirSync(path).sort()) await visit(join(path, name));
+    } else entries.push(`${path} ${stat.mode.toString(8)} ${readFileSync(path).toString("base64")}`);
+  };
+  for (const folder of folders) await visit(folder);
+  return entries.sort();
+}
+
+export async function sandbox(t, options = {}) {
+  const root = await mkdtemp(join(tmpdir(), "pool-user-40-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const paths = Object.fromEntries(["ownerHome", "poolHome", "appFiles", "nodeDir", "backupSource", "exportDest", "bin"].map((name) => [name, join(root, name)]));
+  for (const folder of Object.values(paths)) mkdirSync(folder, { recursive: true });
+  const { ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, bin } = paths;
+  const claude = join(root, "claude");
+  await symlink(process.execPath, join(nodeDir, "node"));
+  await writeFile(join(nodeDir, "pnpm"), "synthetic pnpm launcher");
+  await writeFile(claude, "synthetic claude launcher");
+  await chmod(claude, 0o755);
+  await writeFile(join(appFiles, "automation.json"), JSON.stringify({ appId: "4040", installationId: "404040", name: "synthetic-automation" }));
+  await writeFile(join(appFiles, "automation.pem"), PRIVATE_KEY, { mode: 0o600 });
+  await mkdir(join(ownerHome, ".storytree"), { recursive: true });
+  await writeFile(join(ownerHome, ".storytree", "secrets.json"), JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: OWNER_SECRET }));
+  await mkdir(join(ownerHome, ".config", "gcloud"), { recursive: true });
+  await writeFile(join(ownerHome, ".config", "gcloud", "application_default_credentials.json"), OWNER_SECRET);
+  const world = {
+    users: [OWNER, "root", ...(options.poolExists ? [POOL_USER] : [])],
+    ownerHome,
+    poolHome,
+    backupSource,
+    exportDest,
+    linger: options.linger ?? false,
+    failAt: 0
+  };
+  saveWorld(root, world);
+  for (const name of [...COMMANDS, "getent", "id"]) {
+    await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2));\n`);
+    await chmod(join(bin, name), 0o755);
+  }
+  const args = ["--owner", OWNER, "--pool-user", POOL_USER, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
+  const run = async (extra = [], settings = {}) => {
+    saveWorld(root, { ...loadWorld(root), failAt: settings.failAt ?? 0 });
+    rmSync(join(root, "calls.jsonl"), { force: true });
+    const done = spawnSync("/bin/bash", [INSTALLER, ...args, ...extra], {
+      cwd: root,
+      env: {
+        PATH: [bin, "/usr/bin", "/bin"].join(delimiter),
+        HOME: ownerHome,
+        SUDO_USER: OWNER,
+        STORYTREE_TEST_UID: String(settings.uid ?? 0),
+        STORYTREE_LIBRARY_BACKUPS: backupSource,
+        STORYTREE_LIBRARY_BACKUP_RECEIPTS: exportDest,
+        STORYTREE_POOL_USER_REPORT: settings.report,
+        ...(settings.realHelper ? {} : { STORYTREE_POOL_USER_HELPER_INSTALLER: join(bin, "helper-installer") }),
+        ...settings.env
+      },
+      encoding: "utf8",
+      input: settings.input ?? "",
+      timeout: 15_000
+    });
+    const callFile = join(root, "calls.jsonl");
+    const calls = existsSync(callFile) ? readFileSync(callFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+    return { status: done.status, signal: done.signal, stdout: done.stdout, stderr: done.stderr, error: done.error, calls };
+  };
+  const dry = async (extra = [], settings = {}) => {
+    const before = await snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]);
+    const done = await run(extra, settings);
+    const after = await snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]);
+    return { ...done, unchanged: JSON.stringify(before) === JSON.stringify(after) };
+  };
+  return { root, ...paths, claude, args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot([ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest]), callsFile: join(root, "calls.jsonl") };
+}
+
+export async function backupFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "backup-receipts-40-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "source");
+  const destination = join(root, "destination");
+  await mkdir(source);
+  await mkdir(destination);
+  const id = (day, sequence) => `202701${String(day).padStart(2, "0")}T01020300${sequence}Z-${"deadbeef"}`;
+  const receipt = async (folder, { uploaded = true, activity = true } = {}) => {
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "manifest.json"), JSON.stringify({ databases: [{ name: activity ? "storytree-activity" : "storytree" }], byteCount: 40 }));
+    if (uploaded) await writeFile(join(folder, "uploaded.json"), JSON.stringify({ at: "2027-01-01T01:02:03.004Z" }));
+    await writeFile(join(folder, "activity.dump"), OWNER_SECRET);
+  };
+  const run = (sourceArgs = [source, destination]) => spawnSync(process.execPath, [EXPORTER, ...sourceArgs], { encoding: "utf8", timeout: 10_000 });
+  return { root, source, destination, id, receipt, run };
+}
+
+export async function launcherFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "storytree-agent-40-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const poolHome = join(root, "pool-home");
+  const checkout = join(poolHome, "code", "storytree03");
+  const bin = join(root, "bin");
+  const report = join(root, "claude-report.json");
+  mkdirSync(checkout, { recursive: true });
+  mkdirSync(bin);
+  saveWorld(root, { users: [OWNER, POOL_USER], ownerHome: join(root, "owner"), poolHome, linger: true, failAt: 0 });
+  for (const name of ["runuser", "claude", "id"]) {
+    await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2));\n`);
+    await chmod(join(bin, name), 0o755);
+  }
+  const run = (args = [], settings = {}) => spawnSync("/bin/bash", [LAUNCHER, ...args], {
+    cwd: root,
+    env: { PATH: [bin, "/usr/bin", "/bin"].join(delimiter), HOME: join(root, "owner"), SUDO_USER: OWNER, STORYTREE_TEST_UID: String(settings.uid ?? 0), STORYTREE_POOL_USER_REPORT: report, ...settings.env },
+    encoding: "utf8",
+    timeout: 10_000
+  });
+  return { root, poolHome, checkout, bin, report, run };
+}
+
+export function standInEntry(root, name, args) {
+  try {
+    return standIn(root, name, args);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 75;
+  }
+}

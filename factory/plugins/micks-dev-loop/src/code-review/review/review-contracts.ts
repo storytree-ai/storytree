@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { changedFiles } from "@storytree/base-dev-loop/test-scope";
+import { contractHealth } from "@storytree/contract-health";
 import type { HistoryEntry, Library, PluginPlan, PluginPlanHeld } from "@storytree/library";
 import { capabilitiesOfFiles } from "@storytree/map/code-survey";
 import { workRecords } from "@storytree/work-records";
@@ -100,7 +101,7 @@ export async function refuseUnlisted(library: Library, increment: string, { root
 }
 
 export async function crossedFields(library: Library, fields: unknown, root: string, files: readonly string[]): Promise<unknown> {
-  const owners = await capabilitiesOfFiles(root, files, await library.projectTree());
+  const owners = await capabilitiesOfFiles(root, files, await contractHealth(library).projectTree());
   const named = (fields as { capabilities?: string[] }).capabilities ?? [];
   return { ...(fields as object), capabilities: [...new Set([...named, ...[...owners.values()].map(({ capability }) => capability)])] };
 }
@@ -109,7 +110,7 @@ export async function crossedPluginFields(library: Library, fields: unknown, rea
   const named = (fields as { capabilities?: string[] }).capabilities ?? [];
   if (reads.length === 0) return fields;
   if (named.length > 0) return planFields(library, fields, named, edits);
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   const crossed = new Set<string>();
   for (const { root, files } of reads) {
     for (const { capability } of (await capabilitiesOfFiles(root, files, tree)).values()) crossed.add(capability);

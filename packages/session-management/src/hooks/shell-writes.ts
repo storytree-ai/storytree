@@ -16,6 +16,7 @@ export const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
+const SOURCED = ".";
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)(##\*\/)?\})/;
 const QUIETED = /(?<=[^\\][ \t])2>[ \t]*\/dev\/null[ \t]*$/;
 
@@ -297,15 +298,15 @@ export function script(args: readonly string[]): string | undefined {
   return flag < 0 ? undefined : args.slice(flag + 1).find((arg) => !arg.startsWith("-"));
 }
 
-function unsetIn({ live }: Word, known: Known): string[] {
-  return live.flatMap(({ name }) => (name === undefined || known.has(name) ? [] : [name]));
+function unsetIn({ live }: Word, known: Known, had: ReadonlySet<string>): string[] {
+  return live.flatMap(({ name }) => (name === undefined || known.has(name) || had.has(name) || had.has(SOURCED) ? [] : [name]));
 }
 
 function landing(folder: string, target: string, unset: readonly string[], moved: readonly string[]): Write {
   return { file: path.resolve(folder, target), unset: path.isAbsolute(target) ? [...unset] : [...moved, ...unset] };
 }
 
-function written(argv: readonly string[], landed: readonly string[], unset: readonly string[][], folder: string, moved: readonly string[]): NamedWrites {
+function written(argv: readonly string[], landed: readonly string[], unset: readonly string[][], folder: string, moved: readonly string[], had: ReadonlySet<string>): NamedWrites {
   const none = { files: [], interpreters: [] };
   const [first, ...args] = argv;
   if (first === undefined) return none;
@@ -319,7 +320,7 @@ function written(argv: readonly string[], landed: readonly string[], unset: read
     interpreters: [],
   });
   if (oneLiner(name, args)) return { files: [], interpreters: [name] };
-  if ((name === "sh" || name === "bash") && script(args) !== undefined) return namedWrites(script(args)!, folder, moved);
+  if ((name === "sh" || name === "bash") && script(args) !== undefined) return namedWrites(script(args)!, folder, moved, new Map(), had);
   if (name === "tee") return files(operands(args, []));
   if (name === "touch") return files(operands(args, ["-d", "-r", "-t"]));
   if (name === "sed") return files(inPlace(args, ["-e", "-f"]));
@@ -338,19 +339,20 @@ export function shellWrites(command: string, folder: string): ShellWrites {
   return { files: files.map(({ file }) => file), interpreters };
 }
 
-export function namedWrites(command: string, folder: string, from: readonly string[] = [], given: Known = new Map()): NamedWrites {
+export function namedWrites(command: string, folder: string, from: readonly string[] = [], given: Known = new Map(), earlier: ReadonlySet<string> = new Set()): NamedWrites {
   const found: NamedWrites = { files: [], interpreters: [] };
-  const outer: { here: string; moved: readonly string[]; known: Known }[] = [];
+  const outer: { here: string; moved: readonly string[]; known: Known; had: ReadonlySet<string> }[] = [];
   let here = folder;
   let moved = from;
   let known = given;
+  let had = earlier;
   let argv: Word[] = [];
   const all = [...tokens(command, "bare"), { op: ";" }];
   const readWithin = ({ word, live }: Word) => {
     for (const { at, name, length, bare } of live) {
       if (!bare || name !== undefined || length === 0) continue;
       const inner = new Map(known);
-      const { files, interpreters } = namedWrites(substitutionText(word, at, at + length), here, moved, inner);
+      const { files, interpreters } = namedWrites(substitutionText(word, at, at + length), here, moved, inner, had);
       unsettle(known, inner);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
@@ -367,26 +369,30 @@ export function namedWrites(command: string, folder: string, from: readonly stri
       readWithin(next);
       const target = expanded(next, known, true) ?? next.word;
       i += 1;
-      if (WRITES.has(token.op) && !(token.op === ">&" && /^(\d+|-)$/.test(target)) && !target.startsWith("/dev/")) found.files.push(landing(here, target, unsetIn(next, known), moved));
+      if (WRITES.has(token.op) && !(token.op === ">&" && /^(\d+|-)$/.test(target)) && !target.startsWith("/dev/")) found.files.push(landing(here, target, unsetIn(next, known, had), moved));
     } else {
       const last = argv.at(-1);
       if (token.op === "(" && last?.word.endsWith("=")) last.live.push({ at: last.word.length, name: undefined, length: 0, bare: true });
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
-      const unset = argv.map((each) => unsetIn(each, known));
+      const unset = argv.map((each) => unsetIn(each, known, had));
       const { at, external } = commandAt(words);
       const run = words.slice(at);
-      const { files, interpreters } = written(run, landed.slice(at), unset.slice(at), here, moved);
+      const prefixed = argv.slice(0, at).flatMap(({ word }) => ASSIGNMENT.exec(word)?.[1] ?? []);
+      const { files, interpreters } = written(run, landed.slice(at), unset.slice(at), here, moved, new Set([...had, ...known.keys(), ...prefixed]));
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);
-      if (SOURCES.test(run[0] ?? "")) for (const name of known.keys()) known.set(name, null);
+      if (SOURCES.test(run[0] ?? "")) {
+        for (const name of known.keys()) known.set(name, null);
+        had = new Set([...had, SOURCED]);
+      }
       const into = !external && (run[0] === "cd" || run[0] === "pushd") ? operands(run.slice(1), [])[0] : undefined;
       if (into !== undefined && into !== "-") ({ file: here, unset: moved } = landing(here, into, unset[words.indexOf(into, at)]!, moved));
-      if (token.op === "(") outer.push({ here, moved, known: new Map(known) });
+      if (token.op === "(") outer.push({ here, moved, known: new Map(known), had });
       if (token.op === ")") {
         const inner = known;
-        ({ here, moved, known } = outer.pop() ?? { here, moved, known });
+        ({ here, moved, known, had } = outer.pop() ?? { here, moved, known, had });
         unsettle(known, inner);
       }
       argv = [];

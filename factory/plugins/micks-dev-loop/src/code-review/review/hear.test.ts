@@ -1,224 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import net from "node:net";
-import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
-import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import type net from "node:net";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
 
-import { connect } from "@storytree/library";
-import { inMainCheckout } from "@storytree/project-and-caller";
-import { openActivityLog } from "@storytree/session-management";
-import { removeTemp, waitUntil } from "@storytree/test-waits";
-
-import { alive } from "../mutation/test-postgres.js";
 import { standInFactory, voiceDoorIn } from "../testing/hear-factory.js";
 import { hear } from "../testing/hear-verb.js";
-
-const ROOT = realpathSync(fileURLToPath(new URL("../../../../../../", import.meta.url)));
-const RUNNER = fileURLToPath(new URL("../testing/hear-run.ts", import.meta.url));
-const PG = "/usr/lib/postgresql/16/bin";
-const PASSWORD = "source-secret";
-const BESIDE_THE_SANDBOX = "/var/tmp";
-const SCRATCH = "st-hear-test-";
-
-const CAN_HEAR = process.platform === "linux"
-  && [`${PG}/initdb`, `${PG}/pg_dump`].every((tool) => existsSync(tool))
-  && spawnSync("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "--die-with-parent", "true"]).status === 0;
-const ON_THE_BOX = { timeout: 180_000, skip: CAN_HEAR ? false : "other: hearing needs bubblewrap able to make a sandbox, and Postgres 16's tools, as the Mint box has" };
-
-const FIRST = "FIRST-the-merge-queue-is-on";
-const SECOND = "SECOND-the-box-was-renamed";
-const HEARD = "HEARD-last-week-already";
-const PLANTED = "PLANTED-the-open-question-again";
-
-const cleanups: (() => unknown)[] = [];
-after(async () => {
-  for (const clean of cleanups.reverse()) await clean();
-});
-
-before(async () => {
-  for (const base of [tmpdir(), BESIDE_THE_SANDBOX].filter((one) => existsSync(one))) {
-    for (const name of readdirSync(base).filter((one) => one.startsWith(SCRATCH))) {
-      if (!alive(Number.parseInt(name.slice(SCRATCH.length), 10))) await removeTemp(join(base, name)).catch(() => undefined);
-    }
-  }
-});
-
-function scratch(prefix: string, base = tmpdir()): string {
-  const folder = realpathSync(mkdtempSync(join(base, `${SCRATCH}${process.pid}-${prefix}`)));
-  cleanups.push(() => removeTemp(folder));
-  return folder;
-}
-
-function newIncrement(): { increment: string; pictures: string } {
-  const increment = `increment_${randomBytes(6).toString("hex")}`;
-  const pictures = `/tmp/qa-${increment}-pictures`;
-  cleanups.push(() => removeTemp(pictures));
-  return { increment, pictures };
-}
-
-async function withEnv<T>(env: Readonly<Record<string, string | undefined>>, body: () => Promise<T>): Promise<T> {
-  const before = new Map(Object.keys(env).map((name) => [name, process.env[name]]));
-  const set = (name: string, value: string | undefined) => {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  };
-  try {
-    for (const [name, value] of Object.entries(env)) set(name, value);
-    return await body();
-  } finally {
-    for (const [name, value] of before) set(name, value);
-  }
-}
-
-function filesUnder(folder: string): string[] {
-  if (!existsSync(folder)) return [];
-  return readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => !statSync(join(folder, name)).isDirectory());
-}
-
-function unsetPostgres(): Record<string, undefined> {
-  return Object.fromEntries([...Object.keys(process.env).filter((name) => /^PG[A-Z]+$/.test(name)), "STORYTREE_TEST_PG_URL", "STORYTREE_TEST_PG_ADMIN_URL"].map((name) => [name, undefined]));
-}
-
-interface Proc {
-  readonly pid: number;
-  readonly parent: number;
-  readonly born: string;
-  readonly state: string;
-  readonly argv: string;
-  readonly env: string;
-}
-
-function read(file: string): string {
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-function processes(): Proc[] {
-  return readdirSync("/proc").filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
-    const stat = read(`/proc/${pid}/stat`);
-    if (stat === "") return [];
-    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    return [{ pid: Number(pid), parent: Number(rest[1]), born: rest[19]!, state: rest[0]!, argv: read(`/proc/${pid}/cmdline`).split("\0").join(" ").trim(), env: read(`/proc/${pid}/environ`) }];
-  });
-}
-
-function ofRun(mark: string, factory: string): Proc[] {
-  return processes().filter((one) => one.pid !== process.pid && one.state !== "Z" && (one.env.split("\0").includes(`HEAR_TEST_RUN=${mark}`) || one.argv.includes(factory)));
-}
-
-function under(root: number): Proc[] {
-  const all = processes();
-  const found: Proc[] = [];
-  for (let parents = [root]; parents.length > 0;) {
-    const children = all.filter((one) => parents.includes(one.parent));
-    found.push(...children);
-    parents = children.map(({ pid }) => pid);
-  }
-  return found;
-}
-
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
-interface Source {
-  readonly env: Readonly<Record<string, string | undefined>>;
-  readonly socket: string;
-  readonly port: number;
-  snapshot(): string;
-}
-
-let source: Promise<Source> | undefined;
-
-async function startSource(): Promise<Source> {
-  const dir = scratch("hear-src-", BESIDE_THE_SANDBOX);
-  const data = join(dir, "data");
-  const port = await freePort();
-  execFileSync(`${PG}/initdb`, ["-D", data, "-U", "hear_source", "--auth-local=trust", "--auth-host=scram-sha-256", "-E", "UTF8"], { stdio: "ignore" });
-  const log = openSync(join(dir, "log"), "a");
-  const server = spawn("setpriv", ["--pdeathsig", "QUIT", `${PG}/postgres`, "-D", data, "-p", String(port), "-k", dir, "-c", "listen_addresses=127.0.0.1", "-c", "fsync=off"], { stdio: ["ignore", log, log] });
-  closeSync(log);
-  server.unref();
-  cleanups.push(async () => {
-    if (server.exitCode !== null || server.signalCode !== null) return;
-    server.ref();
-    const gone = new Promise((done) => server.once("exit", done));
-    server.kill("SIGQUIT");
-    await gone;
-  });
-  await waitUntil(() => {
-    if (server.exitCode !== null) throw new Error(`the source cluster did not start:\n${readFileSync(join(dir, "log"), "utf8")}`);
-    return spawnSync(`${PG}/pg_isready`, ["-q", "-h", dir, "-p", String(port)]).status === 0;
-  }, 60_000, "the source cluster to accept connections");
-  const psql = (database: string, command: string) => execFileSync(`${PG}/psql`, ["-X", "-w", "-At", "-v", "ON_ERROR_STOP=1", "-h", dir, "-p", String(port), "-U", "hear_source", "-d", database, "-c", command], { encoding: "utf8" }).trim();
-  psql("postgres", `create role storytree_library login createdb password '${PASSWORD}'`);
-  psql("postgres", `create role storytree_voice login password '${PASSWORD}'`);
-
-  const url = `postgres://storytree_library:${PASSWORD}@127.0.0.1:${port}/postgres`;
-  const home = scratch("hear-home-", BESIDE_THE_SANDBOX);
-  await withEnv({ STORYTREE_HOME: home }, async () => {
-    const storytree = await connect({ url });
-    try {
-      await (await storytree.openProject("storytree")).close();
-    } finally {
-      await storytree.close();
-    }
-    await (await openActivityLog(url)).close();
-  });
-  for (const [index, title] of [FIRST, SECOND, HEARD].entries()) {
-    const fields = JSON.stringify({ title, what: "what happened", about: "PR 1", at: `2026-12-0${index + 1}T00:00:00.000Z`, by: "session:test" });
-    psql("storytree_storytree", `insert into record (id, type, version, fields, created_at, updated_at) values ('fyi_00000000000${index + 1}', 'fyi', 1, '${fields}', now(), now())`);
-  }
-  psql("postgres", `create database "storytree-voice" owner storytree_library`);
-  psql("storytree-voice", "create table heard (item text primary key); alter table heard owner to storytree_library; grant select, insert on heard to storytree_voice");
-  psql("storytree-voice", `insert into heard values ('${HEARD}')`);
-  psql("postgres", `create database "storytree-quality" owner storytree_library`);
-  psql("storytree-quality", "create table hit (found text); insert into hit values ('a reviewer hit')");
-  psql("storytree_storytree", "insert into media (record_id, name, type, size, sha256, bytes) values ('fyi_000000000001', 'shot.png', 'image/png', 3, 'abc', '\\x010203')");
-  psql("storytree_storytree", "insert into feedback_screenshot (record_id, jpeg) values ('fyi_000000000001', '\\x010203')");
-  psql("storytree-activity", `insert into transcript_records (project, session, part, start, finish, record) values ('storytree', 'hear-recent', 'main', 0, 24, '{"said":"a private line"}')`);
-  psql("storytree-activity", "insert into transcript_readings (project, session, reading) values ('storytree', 'hear-recent', '{}')");
-  for (const [session, days] of [["hear-old", 10], ["hear-recent", 8]] as const) psql("storytree-activity", `insert into activity (project, at, session, source, kind, detail) values ('storytree', now() - interval '${days} days', '${session}', 'hear-test', 'note', '{}')`);
-  for (const database of ["storytree_storytree", "storytree-activity"]) psql(database, "grant usage on schema public to storytree_voice; grant select on all tables in schema public to storytree_voice");
-
-  writeFileSync(join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: `postgres://storytree_library@127.0.0.1:${port}/postgres` } }));
-  writeFileSync(join(home, "auth.json"), JSON.stringify({ postgres: { key: PASSWORD } }));
-  writeFileSync(join(home, "machine.json"), JSON.stringify({ id: "hear-test-machine", name: "hear-test" }));
-  writeFileSync(join(home, "approved-trunks.json"), JSON.stringify({ machine: "hear-test-machine", trunks: [{ project: "storytree", folder: inMainCheckout(ROOT) }] }));
-
-  const snapshot = () => {
-    const databases = psql("postgres", "select datname from pg_database where not datistemplate order by 1").split("\n");
-    const rows = databases.flatMap((database) => {
-      const tables = psql(database, "select format('%I.%I', schemaname, tablename) from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1").split("\n").filter((name) => name !== "");
-      return [database, ...tables.flatMap((table) => [`${database} ${table}`, psql(database, `select t::text from ${table} t order by 1`)])];
-    });
-    return [psql("postgres", "select rolname, rolpassword from pg_authid order by 1"), ...rows].join("\n");
-  };
-  return { env: { ...unsetPostgres(), PGHOST: dir, PGPORT: String(port), PGUSER: "hear_source", STORYTREE_HOME: home }, socket: join(dir, `.s.PGSQL.${port}`), port, snapshot };
-}
-
-async function hearing(factory: string): Promise<{ source: Source; env: Record<string, string | undefined>; mark: string; temp: string }> {
-  source ??= startSource();
-  const started = await source;
-  const mark = randomBytes(8).toString("hex");
-  const temp = scratch("hear-tmp-");
-  cleanups.push(() => {
-    for (const { pid } of ofRun(mark, factory)) process.kill(pid, "SIGKILL");
-  });
-  return { source: started, mark, temp, env: { ...started.env, STORYTREE_FACTORY: factory, TMPDIR: temp, HEAR_TEST_RUN: mark, TSX_DISABLE_CACHE: "1" } };
-}
+import { answersVersion, BESIDE_THE_SANDBOX, FIRST, filesUnder, HEARD, hearing, newIncrement, ofRun, ON_THE_BOX, PG, PLANTED, ROOT, scratch, SECOND, shims, withEnv } from "../testing/hear-world.js";
 
 async function mainRun() {
   const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
@@ -281,6 +70,7 @@ test("15.102 · `quality hear` starts the voice door of the box's configured fac
   const run = await (ran ??= mainRun());
   const saved = answers(run);
 
+  assert.ok(run.output.startsWith(`Heard 10 steps through the voice door of ${run.factory}, on storytree at ${ROOT}, on a copy of 3 databases that ended with the run (`), `the run says what it heard, through which door, on which storytree and on how many databases:\n${run.output}`);
   assert.match(saved.before.text, /To hear: 2/);
   assert.ok(saved.before.text.includes(`FYI: ${FIRST}\nFYI: ${SECOND}`), `both unheard items, in order: ${saved.before.text}`);
   assert.ok(saved.before.text.indexOf("To hear: 2") < saved.before.text.indexOf(`FYI: ${FIRST}`), "every part of an answer is saved, in its order");
@@ -369,15 +159,6 @@ test("15.102 · `quality hear` refuses a pictures path that is a link, writing n
   assert.equal((statSync(pointed).mode & 0o777).toString(8), "755");
 });
 
-test("15.102 · `quality hear` refuses when the databases it would copy cannot be read, saying so, and saves nothing", ON_THE_BOX, async () => {
-  const { increment, pictures } = newIncrement();
-
-  const said = await refusal(nowhere(process.env["PATH"]!), { increment, ask: JSON.stringify([{ tool: "catch_up" }]), factory: doorFactory() });
-
-  assert.match(said, /databases[^\n]*could not be read/i);
-  assert.deepEqual(filesUnder(pictures), []);
-});
-
 test("15.102 · `quality hear` saves the whole answer a door sends as an event stream, past a notice sent ahead of it, and saves a JSON-RPC error reply's message as an error, going on to the next step", ON_THE_BOX, async () => {
   const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
   const { increment, pictures } = newIncrement();
@@ -422,34 +203,6 @@ test("15.102 · `quality hear` saves a storytree step that exits non-zero and ma
   assert.doesNotMatch(saved("-2-pictured.txt").line, /\(error\)/);
 });
 
-async function refusedRun(factory: string, steps: readonly object[], path?: string): Promise<{ said: string; saved: string[] }> {
-  const { env, mark, temp } = await hearing(factory);
-  const { increment, pictures } = newIncrement();
-  const PATH = path === undefined ? process.env["PATH"] : `${path}${delimiter}${process.env["PATH"]}`;
-
-  const said = await refusal({ ...env, PATH }, { increment, ask: JSON.stringify(steps) });
-
-  await waitUntil(() => ofRun(mark, factory).length === 0, 20_000, "every process of the failed run to end");
-  assert.deepEqual(filesUnder(temp), []);
-  return { said, saved: filesUnder(pictures).map((name) => readFileSync(join(pictures, name), "utf8")) };
-}
-
-async function failedRun(factory: string, path?: string): Promise<string> {
-  const { said, saved } = await refusedRun(factory, [{ tool: "who" }], path);
-  assert.deepEqual(saved, [], `nothing is saved: ${said}`);
-  return said;
-}
-
-test("15.103 · a `quality hear` run whose door exits before it listens fails, saying the voice door did not start with what it printed, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
-  const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
-  writeFileSync(join(factory, "plugins", "voice", "src", "bins", "voice.ts"), `process.stdout.write("HEAR-DOOR-PRINTED\\n");\nprocess.stderr.write("HEAR-DOOR-COMPLAINED\\n");\nprocess.exit(1);\n`);
-
-  const said = await failedRun(factory);
-
-  assert.match(said, /voice door did not start/);
-  assert.ok(said.includes("HEAR-DOOR-PRINTED") && said.includes("HEAR-DOOR-COMPLAINED"), `what it printed is said: ${said}`);
-});
-
 function checkoutWithDoor(base = BESIDE_THE_SANDBOX): string {
   const checkout = scratch("hear-checkout-", base);
   voiceDoorIn(join(checkout, "factory"));
@@ -474,6 +227,9 @@ test("15.102 · `quality hear` starts the door of `--factory`, over the checkout
 
   assert.equal(await heardBy(), join(checkout, "factory"));
   assert.equal(await heardBy(named), named);
+  const linked = join(scratch("hear-link-", "/tmp"), "factory");
+  symlinkSync(named, linked);
+  assert.equal(await heardBy(linked), named, "a folder given as a link is the folder it points at");
 });
 
 test("15.102 · `quality hear` starts the door of a factory folder lying under /tmp, given as `--factory` or as that of a checkout lying there, though the sandbox has a /tmp of its own", ON_THE_BOX, async () => {
@@ -492,253 +248,91 @@ test("15.102 · `quality hear` starts the door of a factory folder lying under /
   assert.deepEqual(await heardFrom(checkout), { factory: join(checkout, "factory"), repo: checkout });
 });
 
-test("15.103 · a `quality hear` run whose door dies part way fails, saying the door ended before answering that step, with the step before answered and saved, and leaves no process and no temp file", ON_THE_BOX, async () => {
-  const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
-  const { env, mark, temp } = await hearing(factory);
+test("15.102 · `quality hear` saves the answer of a step whose tool's name holds slashes, dots and spaces and runs long inside the pictures folder, under that name with each run of unsafe characters made a hyphen and cut to 60 characters", ON_THE_BOX, async () => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment, pictures } = newIncrement();
+  const tool = `../../hear no.such/tool-${"y".repeat(60)}`;
+
+  await withEnv(env, () => hear({ increment, ask: JSON.stringify([{ tool }]) }, ROOT));
+
+  const files = filesUnder(pictures);
+  assert.equal(files.length, 1, files.join(", "));
+  assert.match(files[0]!, new RegExp(`^heard-[0-9a-f]+-1--hear-no-such-tool-${"y".repeat(41)}\\.txt$`));
+  assert.equal(readFileSync(join(pictures, files[0]!), "utf8"), `Unknown tool: ${tool}`);
+});
+
+test("15.102 · `quality hear` asks a tool of a step that gives no arguments with an empty object of them, and saves an answer with no content as an empty file that is not named an error", ON_THE_BOX, async () => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
   const { increment, pictures } = newIncrement();
 
-  await withEnv(env, () => assert.rejects(hear({ increment, ask: JSON.stringify([{ tool: "who" }, { tool: "die" }, { tool: "who" }]) }, ROOT), /door ended[^\n]*before answering step 2\b/));
-  const saved = readdirSync(pictures).map((name) => JSON.parse(readFileSync(join(pictures, name), "utf8")) as { factory: string });
-  assert.deepEqual(saved.map((answer) => answer.factory), [factory], "the step before was answered");
+  const output = await withEnv(env, () => hear({ increment, ask: JSON.stringify([{ tool: "given" }, { tool: "bare" }]) }, ROOT));
 
-  await waitUntil(() => ofRun(mark, factory).length === 0, 20_000, "every process of the failed run to end");
-  assert.deepEqual(filesUnder(temp), []);
-});
-
-test("15.103 · a `quality hear` run killed while its door answers leaves no process of the sandbox, no copy and no temp file", ON_THE_BOX, async () => {
-  const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
-  const { env, mark, temp } = await hearing(factory);
-  const { increment } = newIncrement();
-  const asked = join(scratch("hear-ask-"), "run.json");
-  writeFileSync(asked, JSON.stringify({ input: { increment, ask: JSON.stringify([{ tool: "hang" }]) }, folder: ROOT }));
-
-  const running = await withEnv(env, async () => spawn("setpriv", ["--pdeathsig", "KILL", process.execPath, "--import", import.meta.resolve("tsx"), RUNNER, asked], { cwd: ROOT, env: { ...process.env }, stdio: ["ignore", "ignore", "pipe"] }));
-  let errors = "";
-  running.stderr.on("data", (chunk) => { errors += String(chunk); });
-  let seen: Proc[] = [];
-  try {
-    const hanging = await waitUntil(() => {
-      if (running.exitCode !== null) throw new Error(`the run ended before its door was asked:\n${errors}`);
-      return under(running.pid!).find(({ argv }) => argv.startsWith("hear-hang "));
-    }, 90_000, "the door to be asked its step");
-    const copies = hanging.argv.slice("hear-hang ".length).split(",").filter((folder) => folder !== "");
-    seen = [...new Map([...under(running.pid!), ...ofRun(mark, factory)].map((one) => [one.pid, one])).values()];
-    assert.ok(seen.some(({ argv }) => /postgres/.test(argv)), `the run holds a copy in a postgres of its own: ${seen.map(({ argv }) => argv).join("\n")}`);
-
-    running.kill("SIGKILL");
-
-    const alive = () => {
-      const now = processes();
-      return seen.filter((was) => now.some((one) => one.pid === was.pid && one.born === was.born && one.state !== "Z"));
-    };
-    await waitUntil(() => alive().length === 0 && ofRun(mark, factory).length === 0, 20_000, "every process of the killed run to end");
-    assert.ok(copies.length > 0, "the door found the data folder of the copy it read");
-    assert.deepEqual(copies.filter((folder) => existsSync(folder)), [], "no copy is left");
-    assert.deepEqual(filesUnder(temp), []);
-  } finally {
-    running.kill("SIGKILL");
-    for (const { pid, born } of seen) {
-      if (processes().some((one) => one.pid === pid && one.born === born)) process.kill(pid, "SIGKILL");
-    }
-  }
-});
-
-function fakeTools(names: readonly string[], major = 16): { path: string; used: () => string[] } {
-  const folder = scratch("hear-path-");
-  const log = join(folder, "used.log");
-  for (const name of names) {
-    const version = name === "bwrap" ? "bubblewrap 0.9.0" : `${name} (PostgreSQL) ${major}.8`;
-    writeFileSync(join(folder, name), `#!/bin/sh\ncase "$1" in --version|-V) echo '${version}'; exit 0;; esac\necho "${name} $*" >> '${log}'\nexit 1\n`);
-    chmodSync(join(folder, name), 0o755);
-  }
-  return { path: folder, used: () => read(log).split("\n").filter((line) => line !== "") };
-}
-
-const POSTGRES_TOOLS = ["pg_dump", "pg_dumpall", "pg_restore", "psql", "initdb", "pg_ctl", "postgres", "createdb"];
-
-function nowhere(path: string): Record<string, string | undefined> {
-  const none = scratch("hear-none-");
-  return { ...unsetPostgres(), PGHOST: none, PGPORT: "1", STORYTREE_HOME: none, STORYTREE_FACTORY: none, PATH: path };
-}
-
-function emptyFactory(): string {
-  return scratch("hear-empty-");
-}
-
-function doorFactory(): string {
-  return standInFactory(scratch("hear-base-"));
-}
-
-async function refusal(env: Record<string, string | undefined>, input: { increment: string; ask: string; factory?: string }, folder = ROOT): Promise<string> {
-  let message: string | undefined;
-  await withEnv(env, async () => {
-    try {
-      await hear(input, folder);
-    } catch (error) {
-      message = (error as Error).message;
-    }
-  });
-  assert.ok(message !== undefined, "quality hear refuses");
-  return message;
-}
-
-test("15.104 · `quality hear` refuses a step file that is not JSON, not a list or an empty list, and one with faulty steps naming each of them and no sound one, starting nothing", async () => {
-  const tools = fakeTools(["bwrap", ...POSTGRES_TOOLS]);
-  const factory = doorFactory();
-  const { increment, pictures } = newIncrement();
-  const ask = (text: string) => refusal(nowhere(tools.path), { increment, ask: text, factory });
-
-  assert.match(await ask("catch_up, then the FYIs"), /JSON/i);
-  assert.match(await ask(JSON.stringify({ tool: "catch_up" })), /list of steps/i);
-  assert.match(await ask("[]"), /list of steps/i);
-  const said = await ask(JSON.stringify([
-    { tool: "catch_up", arguments: { open: true } },
-    {},
-    { tool: 7 },
-    { storytree: "fyi list" },
-    { storytree: ["fyi", 3] },
-    { storytree: ["fyi", "list"] },
-    { tool: "catch_up", arguments: "all" },
-    "catch_up",
-    { tool: "catch_up", storytree: ["fyi", "list"] },
-    { tool: "who" },
-  ]));
-  for (const step of [2, 3, 4, 5, 7, 8, 9]) assert.match(said, new RegExp(`step ${step}\\b`, "i"), `step ${step} is at fault:\n${said}`);
-  for (const step of [1, 6, 10]) assert.doesNotMatch(said, new RegExp(`step ${step}\\b`, "i"), `step ${step} is sound:\n${said}`);
-  assert.deepEqual(tools.used(), []);
-  assert.ok(!existsSync(pictures));
-});
-
-test("15.104 · `quality hear` refuses an increment id that is not an increment's, one going on into a path and one ending in an increment's id alike, naming it, starting nothing and writing nothing where it points", async () => {
-  const tools = fakeTools(["bwrap", ...POSTGRES_TOOLS]);
-  const factory = doorFactory();
-  const escaped = `qa-hear-escaped-${randomBytes(6).toString("hex")}`;
-
-  for (const increment of [`increment_0123456789ab/../${escaped}`, `../${escaped}/increment_0123456789ab`]) {
-    const pointed = resolve("/tmp", `qa-${increment}-pictures`);
-    cleanups.push(() => removeTemp(pointed));
-    const said = await refusal(nowhere(tools.path), { increment, ask: JSON.stringify([{ tool: "catch_up" }]), factory });
-    assert.ok(said.includes(`${increment} is no increment's id`), said);
-    assert.ok(!existsSync(pointed), pointed);
-  }
-  assert.deepEqual(tools.used(), []);
-});
-
-test("15.104 · `quality hear` refuses a factory folder with no voice door, naming it, whether given as `--factory` or the box's configured one, starting nothing", async () => {
-  const tools = fakeTools(["bwrap", ...POSTGRES_TOOLS]);
-  const ask = JSON.stringify([{ tool: "catch_up" }]);
-  const { increment, pictures } = newIncrement();
-
-  const given = emptyFactory();
-  const flagged = await refusal(nowhere(tools.path), { increment, ask, factory: given }, checkoutWithDoorFiles());
-  assert.ok(flagged.includes(given) && /voice/i.test(flagged), `the folder given is named, over the checkout's own: ${flagged}`);
-
-  const configured = emptyFactory();
-  const fallen = await refusal({ ...nowhere(tools.path), STORYTREE_FACTORY: configured }, { increment, ask });
-  assert.ok(fallen.includes(configured) && /voice/i.test(fallen), `the box's configured folder is named: ${fallen}`);
-  assert.deepEqual(tools.used(), []);
-  assert.ok(!existsSync(pictures));
-});
-
-function checkoutWithDoorFiles(): string {
-  const checkout = scratch("hear-checkout-");
-  voiceDoorIn(join(checkout, "factory"));
-  return checkout;
-}
-
-test("15.104 · `quality hear` on a computer with neither bubblewrap nor Postgres 16's tools on its path refuses, naming both", async () => {
-  const { increment, pictures } = newIncrement();
-  const said = await refusal(nowhere(scratch("hear-path-")), { increment, ask: JSON.stringify([{ tool: "catch_up" }]), factory: doorFactory() });
-  assert.match(said, /bubblewrap|bwrap/i);
-  assert.match(said, /Postgres(QL)? 16/i);
-  assert.ok(!existsSync(pictures));
-});
-
-test("15.104 · `quality hear` names only what is missing: bubblewrap, or Postgres 16's tools where there are none or another version's, starting nothing", { skip: process.platform === "win32" ? "platform:posix: the stand-in tools are shell scripts" : false }, async () => {
-  const ask = JSON.stringify([{ tool: "catch_up" }]);
-  const factory = doorFactory();
-  const said = async (tools: ReturnType<typeof fakeTools>) => {
-    const { increment, pictures } = newIncrement();
-    const message = await refusal(nowhere(tools.path), { increment, ask, factory });
-    assert.deepEqual(tools.used(), []);
-    assert.ok(!existsSync(pictures));
-    return message;
+  const names = readdirSync(pictures);
+  const saved = (ending: string) => {
+    const name = names.find((one) => one.endsWith(ending));
+    assert.ok(name, `a file ending ${ending} is saved; the folder holds ${names.join(", ")}\n${output}`);
+    return { text: readFileSync(join(pictures, name), "utf8"), line: output.split("\n").find((one) => one.includes(name))! };
   };
-
-  const noSandbox = await said(fakeTools(POSTGRES_TOOLS));
-  assert.match(noSandbox, /bubblewrap|bwrap/i);
-  assert.doesNotMatch(noSandbox, /Postgres(QL)? 16/i);
-  for (const tools of [fakeTools(["bwrap"]), fakeTools(["bwrap", ...POSTGRES_TOOLS], 15)]) {
-    const noPostgres = await said(tools);
-    assert.match(noPostgres, /Postgres(QL)? 16/i);
-    assert.doesNotMatch(noPostgres, /bubblewrap|bwrap/i);
-  }
+  assert.equal(saved("-1-given.txt").text, "{}");
+  assert.equal(saved("-2-bare.txt").text, "");
+  assert.doesNotMatch(saved("-2-bare.txt").line, /\(error\)/);
+  assert.match(output, /^Heard 2 steps /);
 });
 
-test("15.103 · a `quality hear` run in which the dump of one database fails after it has written fails, naming that database and what the dump said, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
-  const shim = scratch("hear-shim-");
-  writeFileSync(join(shim, "pg_dump"), `#!/bin/sh\ncase " $* " in *" -d storytree-voice "*) ${PG}/pg_dump "$@"; echo 'pg_dump: error: HEAR-DUMP-BROKE part way' >&2; exit 1;; esac\nexec ${PG}/pg_dump "$@"\n`);
-  chmodSync(join(shim, "pg_dump"), 0o755);
-
-  const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), shim);
-
-  assert.match(said, /storytree-voice[^\n]*HEAR-DUMP-BROKE part way/);
-});
-
-function shims(scripts: Readonly<Record<string, string>>): string {
-  const folder = scratch("hear-shim-");
-  for (const [name, script] of Object.entries(scripts)) {
-    writeFileSync(join(folder, name), `#!/bin/sh\n${script}\n`);
-    chmodSync(join(folder, name), 0o755);
-  }
-  return folder;
-}
-
-const answersVersion = (name: string) => `case "$1" in --version) exec ${PG}/${name} --version;; esac`;
-
-async function endedAtStepTwo(tool: string): Promise<{ factory: string; said: string; saved: string[] }> {
+test("15.102 · a second `quality hear` run for an increment, from a folder inside the checkout, hears on the checkout's storytree, says it heard 1 step and keeps the first run's saved answer beside its own", ON_THE_BOX, async () => {
   const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
-  return { factory, ...await refusedRun(factory, [{ tool: "who" }, { tool }]) };
-}
+  const { env } = await hearing(factory);
+  const { increment, pictures } = newIncrement();
+  const ask = JSON.stringify([{ tool: "who" }]);
 
-test("15.103 · a `quality hear` run whose door drops the connection and stays alive fails, saying the door gave no answer to that step, with the step before saved, and leaves no process and no temp file", ON_THE_BOX, async () => {
-  const { factory, said, saved } = await endedAtStepTwo("dropped");
+  await withEnv(env, () => hear({ increment, ask }, ROOT));
+  const first = readdirSync(pictures);
+  const output = await withEnv(env, () => hear({ increment, ask }, join(ROOT, "packages")));
 
-  assert.match(said, /voice door gave no answer to step 2\b/);
-  assert.deepEqual(saved.map((text) => (JSON.parse(text) as { factory: string }).factory), [factory]);
+  const names = readdirSync(pictures);
+  assert.equal(names.length, 2, names.join(", "));
+  assert.ok(first.every((name) => names.includes(name)), `the first run's file is kept: ${names.join(", ")}`);
+  assert.deepEqual(names.map((name) => (JSON.parse(readFileSync(join(pictures, name), "utf8")) as { repo: string }).repo), [ROOT, ROOT]);
+  assert.match(output, /^Heard 1 step through /);
 });
 
-test("15.103 · a `quality hear` run whose door replies with neither a result nor an error fails, naming the step and the HTTP status, with the step before saved, and leaves no process and no temp file", ON_THE_BOX, async () => {
-  const { factory, said, saved } = await endedAtStepTwo("garbled");
+test("15.102 · `quality hear` refuses a pictures folder that is not this account's, saving nothing in it and leaving it as it was", ON_THE_BOX, async (t) => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment, pictures } = newIncrement();
+  mkdirSync(pictures);
+  chmodSync(pictures, 0o755);
+  const owner = process.getuid!();
+  t.mock.method(process as { getuid: () => number }, "getuid", () => owner + 1);
 
-  assert.match(said, /step 2 with HTTP 502\b/);
-  assert.deepEqual(saved.map((text) => (JSON.parse(text) as { factory: string }).factory), [factory]);
+  await withEnv(env, () => assert.rejects(hear({ increment, ask: JSON.stringify([{ tool: "who" }]) }, ROOT), (error: Error) => error.message.includes(`${pictures} is not a folder of yours`)));
+
+  assert.deepEqual(readdirSync(pictures), []);
+  assert.equal((statSync(pictures).mode & 0o777).toString(8), "755");
 });
 
-test("15.103 · a `quality hear` run in which restoring the roles reports an error other than a role that already exists fails, saying restoring the roles failed with that error alone, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
-  const path = shims({ pg_dumpall: `${answersVersion("pg_dumpall")}\n${PG}/pg_dumpall "$@" || exit\necho 'create role hear_twice;'\necho 'create role hear_twice;'\necho 'grant hear_no_such_role to hear_twice;'` });
+test("15.103 · every session `quality hear` opens on the databases it copies is read only, with the PGOPTIONS it was given kept", ON_THE_BOX, async () => {
+  const log = join(scratch("hear-log-"), "sessions.log");
+  const noted = (name: string) => `${answersVersion(name)}\n${PG}/psql -X -At -d postgres -c "select current_setting('default_transaction_read_only') || ' ' || current_setting('statement_timeout')" >> '${log}'\nexec ${PG}/${name} "$@"`;
+  const path = shims({ psql: noted("psql"), pg_dump: noted("pg_dump"), pg_dumpall: noted("pg_dumpall") });
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment } = newIncrement();
 
-  const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), path);
+  await withEnv({ ...env, PATH: `${path}:${process.env["PATH"]}`, PGOPTIONS: "-c statement_timeout=123456ms" }, () => hear({ increment, ask: JSON.stringify([{ tool: "who" }]) }, ROOT));
 
-  assert.match(said, /restoring the roles into the copy it reads failed: [^\n]*ERROR:[^\n]*hear_no_such_role/);
-  assert.doesNotMatch(said, /already exists/);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), Array<string>(6).fill("on 123456ms"));
 });
 
-test("15.103 · a `quality hear` run whose sandbox ends non-zero without an answer fails, saying how it ended and the line bwrap printed, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
-  const path = shims({ bwrap: "echo 'bwrap: HEAR-no-new-namespace: Operation not permitted' >&2\nexit 1" });
+test("15.103 · with PGHOST naming a folder that is not there and then a link to the databases' socket folder, `quality hear` copies through it and its door cannot reach that socket", ON_THE_BOX, async () => {
+  const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
+  const { source: from, env } = await hearing(factory);
+  const { increment, pictures } = newIncrement();
+  const links = scratch("hear-link-", BESIDE_THE_SANDBOX);
+  const link = join(links, "sockets");
+  symlinkSync(dirname(from.socket), link);
+  const steps = [{ tool: "reach", arguments: { socket: from.socket, source: from.port, web: from.port, disk: join(factory, "kept-by-the-door.txt") } }];
 
-  const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), path);
+  await withEnv({ ...env, PGHOST: `${join(links, "not-there")},${link}` }, () => hear({ increment, ask: JSON.stringify(steps) }, ROOT));
 
-  assert.match(said, /sandbox ended \(1\): bwrap: HEAR-no-new-namespace: Operation not permitted/);
-});
-
-test("15.103 · a `quality hear` run in which the dump of the roles and of one database each write everything and then exit 1 saying nothing fails, naming the roles and that database and no other, and leaves no process and no temp file", ON_THE_BOX, async () => {
-  const path = shims({
-    pg_dumpall: `${answersVersion("pg_dumpall")}\n${PG}/pg_dumpall "$@"\nexit 1`,
-    pg_dump: `${answersVersion("pg_dump")}\ncase " $* " in *" -d storytree-voice "*) ${PG}/pg_dump "$@"; exit 1;; esac\nexec ${PG}/pg_dump "$@"`,
-  });
-
-  const { said } = await refusedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), [{ tool: "who" }], path);
-
-  assert.equal(said, "the voice door run failed: copying: the roles: ended 1\ncopying: storytree-voice: ended 1");
+  const [name] = readdirSync(pictures);
+  assert.equal((JSON.parse(readFileSync(join(pictures, name!), "utf8")) as { socket: string }).socket, "refused");
 });

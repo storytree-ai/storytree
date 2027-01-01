@@ -178,6 +178,8 @@ const server = http.createServer((request, response) => {
         return response.end("<html>HEAR-BAD-GATEWAY</html>");
       }
       if (params?.name === "pictured") return answer({ content: [{ type: "text", text: "PICTURED-before" }, { type: "image", data: "aGVhcg==", mimeType: "image/png" }, { type: "text", text: "PICTURED-after" }] });
+      if (params?.name === "bare") return answer({});
+      if (params?.name === "given") return answer(said(JSON.stringify(params.arguments ?? null)));
       if (params?.name === "locked") return reply(200, { jsonrpc: "2.0", id, error: { code: -32603, message: "LOCKED-the-drafts-would-not-open" } });
       if (params?.name === "streamed") {
         const events = [{ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "STREAMED-NOTICE" } }, { jsonrpc: "2.0", id, result: said(`STREAMED-START\n${"s".repeat(512 * 1024)}`, "STREAMED-END") }];

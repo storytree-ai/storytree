@@ -3125,6 +3125,14 @@
             "by": "test-criterion",
             "reason": "A test can give the report a planted run that names no passing tests, and one its time runs out on, and read each break's reason."
           }
+        },
+        {
+          "title": "20.79 · The mutation report plants no break in a changed file the edit hook counts as test code, such as a shared suite file, a fixture or a file in a test folder, and still plants them in the production code of the same change",
+          "description": "The report kept its own narrower rule, so it broke the test bodies in the library's behaviour-suite-*.ts files, where no test could notice (friction_f96fe1a3e56d, increment_ccb7873e393b). It now asks the edit hook's rule, isTestCode in session-management. Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/planned-breaks.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
+          }
         }
       ]
     },

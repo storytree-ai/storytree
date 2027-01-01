@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { judgeAgainst, ownRoles, syncGuidance } from "./build-guidance.mjs";
 import { BUDGETS, driftOf, expectedFiles, judgeDrift, orphanSources, overBudget, ownView, readRoles, REGION_END, REGION_START, rolesChangedSince, sourcesOf } from "./guidance.mjs";
@@ -1481,27 +1480,32 @@ async function midMerge(t, { ownEdit }) {
   const before = new Map(ROLE_FILES.map((file) => [file, ownEdit ? base.get(file).replace("Outcome of Story author", MINE) : base.get(file)]));
   if (ownEdit) {
     await library.editNote(role.id, { outcome: MINE }, { actor: "session:me" });
-    for (const edited = Math.floor(Date.now() / 1000); Math.floor(Date.now() / 1000) === edited; ) await delay(20);
     for (const [file, text] of before) write(file, text);
   } else write("README.md", "the branch's own work\n");
-  commit(ahead(0), "the branch's work");
+  commit(ahead(2), "the branch's work");
 
   const merge = () => {
     git(ahead(0), "merge", "-q", "--no-commit", "--no-ff", "origin/main");
     git(ahead(0), "rev-parse", "-q", "--verify", "MERGE_HEAD");
   };
-  const putBack = () => {
-    const later = new Date(Date.now() + 60_000);
-    for (const [file, text] of before) {
+  const putBack = (texts = before) => {
+    const written = new Date(Date.now() + 5_000);
+    for (const [file, text] of texts) {
       write(file, text);
-      utimesSync(path.join(root, file), later, later);
+      utimesSync(path.join(root, file), written, written);
     }
+  };
+  const thirdEdits = async () => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 10_000 });
+    await library.editNote(role.id, { role: "Role of Story author, the third's" }, { actor: "session:third" });
+    t.mock.timers.reset();
   };
   const stageOurs = () => {
     git(ahead(0), "checkout", "HEAD", "--", ...ROLE_FILES);
     assert.equal(git(ahead(0), "status", "--porcelain", "--", ...ROLE_FILES), "", "git status is empty for the role files");
   };
-  return { root, library, role, merge, putBack, stageOurs };
+  const atOldBase = new Map(ROLE_FILES.map((file) => [file, base.get(file)]));
+  return { root, atOldBase, merge, putBack, stageOurs, thirdEdits };
 }
 
 function assertCheckFails(root) {
@@ -1532,18 +1536,26 @@ test("4.14 · with a merge of origin/main uncommitted, the check fails role file
 });
 
 test("4.14 · with a merge of origin/main uncommitted, the check fails role files put back word for word to their text from before the merge, although a third session's unlanded edit is to the same role", async (t) => {
-  const { root, library, role, merge, putBack } = await midMerge(t, { ownEdit: false });
-  await library.editNote(role.id, { role: "Role of Story author, the third's" }, { actor: "session:third" });
+  const { root, merge, putBack, thirdEdits } = await midMerge(t, { ownEdit: false });
+  await thirdEdits();
   merge();
   putBack();
   assertCheckFails(root);
 });
 
 test("4.14 · with a merge of origin/main uncommitted, the check fails role files resolved to this branch's own committed text and staged, which lacks the edit landed on main, although a third session has since made an unlanded edit to the same role", async (t) => {
-  const { root, library, role, merge, stageOurs } = await midMerge(t, { ownEdit: true });
+  const { root, merge, stageOurs, thirdEdits } = await midMerge(t, { ownEdit: true });
   merge();
   stageOurs();
-  await library.editNote(role.id, { role: "Role of Story author, the third's" }, { actor: "session:third" });
+  await thirdEdits();
+  assertCheckFails(root);
+});
+
+test("4.14 · with a merge of origin/main uncommitted, the check fails role files put back to their text at the old merge base, before this branch's own committed edit, although a third session has since made an unlanded edit to the same role", async (t) => {
+  const { root, atOldBase, merge, putBack, thirdEdits } = await midMerge(t, { ownEdit: true });
+  merge();
+  putBack(atOldBase);
+  await thirdEdits();
   assertCheckFails(root);
 });
 

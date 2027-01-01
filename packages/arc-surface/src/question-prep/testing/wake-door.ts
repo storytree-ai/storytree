@@ -119,7 +119,9 @@ export async function withFakeSystemdRun(script: string, body: (box: { dir: stri
   }
   await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\n${script}\n`);
   await chmod(path.join(bin, "systemd-run"), 0o755);
-  const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME, AGENT_POOL_CONFIG: process.env.AGENT_POOL_CONFIG, LANES_DIR: process.env.LANES_DIR };
+  delete process.env.AGENT_POOL_CONFIG;
+  delete process.env.LANES_DIR;
   process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ""}`;
   process.env.HOME = root;
   try {
@@ -129,6 +131,10 @@ export async function withFakeSystemdRun(script: string, body: (box: { dir: stri
     else process.env.PATH = saved.PATH;
     if (saved.HOME === undefined) delete process.env.HOME;
     else process.env.HOME = saved.HOME;
+    if (saved.AGENT_POOL_CONFIG === undefined) delete process.env.AGENT_POOL_CONFIG;
+    else process.env.AGENT_POOL_CONFIG = saved.AGENT_POOL_CONFIG;
+    if (saved.LANES_DIR === undefined) delete process.env.LANES_DIR;
+    else process.env.LANES_DIR = saved.LANES_DIR;
     await removeTemp(root);
   }
 }

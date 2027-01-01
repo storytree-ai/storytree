@@ -20,7 +20,10 @@ function sandbox(t, commands = {}) {
     writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(path.join(bin, name), 0o755);
   }
-  const run = (args, env = {}) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: dir, USERPROFILE: dir, ...env } });
+  const inherited = { ...process.env };
+  delete inherited.AGENT_POOL_CONFIG;
+  delete inherited.LANES_DIR;
+  const run = (args, env = {}) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...inherited, PATH: `${bin}:${process.env.PATH}`, HOME: dir, USERPROFILE: dir, ...env } });
   return { dir, run };
 }
 
@@ -100,4 +103,21 @@ test("8.38 the sampler's install writes a 5-minute systemd user timer that runs 
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /Linger is off.*sudo loginctl enable-linger/);
   assert.equal(existsSync(path.join(off.dir, ".config")), false, "nothing is written while lingering is off");
+});
+
+test("8.62 a Tailscale byte sample is kept in the lanes folder the pool configuration names, ~/storytree-lanes on a machine with no pool configuration", { skip: process.platform === "win32" && "platform:posix: a stand-in tailscale is a shell script" }, (t) => {
+  for (const configured of [true, false]) {
+    const { dir, run } = sandbox(t, { tailscale: `echo '{"Peer":{}}'` });
+    if (configured) {
+      mkdirSync(path.join(dir, ".storytree"));
+      writeFileSync(path.join(dir, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/pool-elsewhere" }));
+    }
+    const done = run(["sample"]);
+    assert.equal(done.status, 0, done.stderr);
+    const lanes = configured ? "pool-elsewhere" : "storytree-lanes";
+    const log = path.join(dir, lanes, "tailscale-bytes", "samples.jsonl");
+    assert.ok(existsSync(log), `the sample is in ${log}`);
+    assert.equal(ticksOf(readFileSync(log, "utf8")).length, 1);
+    assert.equal(existsSync(path.join(dir, "storytree-lanes")), !configured, "nothing is written to ~/storytree-lanes when another folder is named");
+  }
 });

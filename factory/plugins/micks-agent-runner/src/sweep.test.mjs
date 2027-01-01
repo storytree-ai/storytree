@@ -308,3 +308,23 @@ test("27.6 · install and install --dry-run are still accepted, and the service 
   assert.match(await real.called(), /^systemctl --user enable --now storytree-lanes-sweep\.timer$/m, installed.said);
   assert.deepEqual((await listing(real.lanes)).filter((entry) => !entry.startsWith("sweep/")), kept, installed.said);
 });
+
+test("27.7 · with no --lanes the sweep sweeps the lanes folder the pool configuration names, and the timer it installs logs there", { skip: process.platform === "win32" && "platform:posix: the stand-in loginctl and systemctl are shell scripts" }, async (t) => {
+  const other = "increment_ffffffffffff-2026-11-01T10-00-00Z";
+  const box = await sandbox(t);
+  const elsewhere = join(box.home, "pool-elsewhere");
+  await sweepable(elsewhere, other);
+  await mkdir(join(box.home, ".storytree"));
+  await writeFile(join(box.home, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/pool-elsewhere" }));
+
+  const swept = await box.run([]);
+  assert.equal(swept.status, 0, swept.said);
+  assert.deepEqual(await files(elsewhere), [`gate-${other}.log.gz`], swept.said);
+  assert.deepEqual(await files(box.lanes), [`gate-${STAMP}.log`, `pool-${STAMP}.err`], swept.said);
+
+  const installed = await box.run(["install"]);
+  assert.equal(installed.status, 0, installed.said);
+  const service = await readFile(join(box.home, ".config", "systemd", "user", "storytree-lanes-sweep.service"), "utf8");
+  const log = join(elsewhere, "sweep", "sweep.log");
+  assert.deepEqual(service.split("\n").filter((line) => line.startsWith("Standard")), [`StandardOutput=append:${log}`, `StandardError=append:${log}`]);
+});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,20 @@ import { fileURLToPath } from "node:url";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 const script = fileURLToPath(new URL("../../box/factory-health.sh", import.meta.url));
+const service = fileURLToPath(new URL("../../box/factory-health.service", import.meta.url));
+const runnerPlugin = fileURLToPath(new URL("../../../../factory/plugins/micks-agent-runner", import.meta.url));
+
+const pluginIn = (checkout) => {
+  mkdirSync(path.join(checkout, "factory", "plugins"), { recursive: true });
+  symlinkSync(runnerPlugin, path.join(checkout, "factory", "plugins", "micks-agent-runner"), "junction");
+};
+
+const ownSettings = () => {
+  const env = { ...process.env };
+  delete env.AGENT_POOL_CONFIG;
+  delete env.LANES_DIR;
+  return env;
+};
 
 test("7.18 · the factory-health tick tells the verdict turns from the box's approved storytree checkout, never its own runner; with none there it says so and the tick goes on", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-tick-")));
@@ -17,6 +31,7 @@ test("7.18 · the factory-health tick tells the verdict turns from the box's app
   const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tick), { recursive: true });
   copyFileSync(script, tick);
+  pluginIn(runner);
   const checkout = path.join(root, "storytree");
   mkdirSync(checkout);
   const bin = path.join(root, "bin");
@@ -28,7 +43,7 @@ test("7.18 · the factory-health tick tells the verdict turns from the box's app
     writeFileSync(calls, "");
     const out = execFileSync("bash", [tick], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
+      env: { ...ownSettings(), HOME: root, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
     });
     return { out, tells: readFileSync(calls, "utf8").split("\n").filter((line) => line.endsWith("storytree health tell")) };
   };
@@ -50,6 +65,7 @@ test("7.22 · the factory-health tick runs the transcript retention pass from th
   const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tick), { recursive: true });
   copyFileSync(script, tick);
+  pluginIn(runner);
   const checkout = path.join(root, "storytree");
   mkdirSync(checkout);
   const bin = path.join(root, "bin");
@@ -61,7 +77,7 @@ test("7.22 · the factory-health tick runs the transcript retention pass from th
     writeFileSync(calls, "");
     const out = execFileSync("bash", [tick], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log"), ...extra },
+      env: { ...ownSettings(), HOME: root, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log"), ...extra },
     });
     return { out, prunes: readFileSync(calls, "utf8").split("\n").filter((line) => line.endsWith("storytree session prune-transcripts")) };
   };
@@ -88,6 +104,7 @@ test("7.23 · the factory-health tick runs the activity log's prune from the box
   const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tick), { recursive: true });
   copyFileSync(script, tick);
+  pluginIn(runner);
   const checkout = path.join(root, "storytree");
   mkdirSync(checkout);
   const bin = path.join(root, "bin");
@@ -109,7 +126,7 @@ test("7.23 · the factory-health tick runs the activity log's prune from the box
     writeFileSync(calls, "");
     const out = execFileSync("bash", [tick], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "health-last"), STORYTREE_TELL_FROM: checkout, STORYTREE_LIBRARY_BACKUPS: backups, STORYTREE_ACTIVITY_PRUNE_LAST: last, STORYTREE_ACTIVITY_PRUNE_LOG: log, ...extra },
+      env: { ...ownSettings(), HOME: root, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "health-last"), STORYTREE_TELL_FROM: checkout, STORYTREE_LIBRARY_BACKUPS: backups, STORYTREE_ACTIVITY_PRUNE_LAST: last, STORYTREE_ACTIVITY_PRUNE_LOG: log, ...extra },
     });
     return { out, prunes: readFileSync(calls, "utf8").split("\n").filter((line) => line.includes("activity prune")) };
   };
@@ -238,6 +255,7 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
   const tickScript = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tickScript), { recursive: true });
   copyFileSync(script, tickScript);
+  pluginIn(runner);
 
   const factory = path.join(root, "factory");
   emptyFactory(factory);
@@ -271,7 +289,7 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
   tick = spawn("bash", [tickScript], {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOLDER_DIR: root, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_FACTORY_HEALTH_LIMIT: "2s", STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
+    env: { ...ownSettings(), HOME: root, PATH: `${bin}:${process.env.PATH}`, HOLDER_DIR: root, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_FACTORY_HEALTH_LIMIT: "2s", STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
   });
   tick.stdout.on("data", (chunk) => (output += chunk));
   tick.stderr.on("data", (chunk) => (output += chunk));
@@ -298,6 +316,7 @@ test("7.24 · the factory-health tick runs pnpm through the corepack beside its 
   const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tick), { recursive: true });
   copyFileSync(script, tick);
+  pluginIn(runner);
   const checkout = path.join(root, "storytree");
   mkdirSync(checkout);
 
@@ -338,6 +357,7 @@ test("7.18 · the factory-health tick with STORYTREE_TELL_FROM unset tells and r
   const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tick), { recursive: true });
   copyFileSync(script, tick);
+  pluginIn(runner);
   const bin = path.join(root, "bin");
   mkdirSync(bin);
   const calls = path.join(root, "calls.log");
@@ -359,7 +379,7 @@ test("7.18 · the factory-health tick with STORYTREE_TELL_FROM unset tells and r
     const approved = path.join(home, "code", "storytree03");
     mkdirSync(checkout ? approved : home, { recursive: true });
     writeFileSync(calls, "");
-    const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: path.join(home, "last"), STORYTREE_LIBRARY_BACKUPS: path.join(root, "backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(home, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(home, "activity-prune.log") };
+    const env = { ...ownSettings(), HOME: home, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: path.join(home, "last"), STORYTREE_LIBRARY_BACKUPS: path.join(root, "backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(home, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(home, "activity-prune.log") };
     delete env.STORYTREE_TELL_FROM;
     const out = execFileSync("bash", [tick], { encoding: "utf8", env });
     return { out, approved, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
@@ -391,6 +411,7 @@ test("7.31 · the factory-health tick records under the heavy-run lock of its ow
   const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
   mkdirSync(path.dirname(tick), { recursive: true });
   copyFileSync(script, tick);
+  pluginIn(runner);
   writePassingHolder(runnerLock(runner));
   const factory = path.join(root, "factory");
   emptyFactory(factory);
@@ -405,7 +426,7 @@ test("7.31 · the factory-health tick records under the heavy-run lock of its ow
   const run = () => {
     writeFileSync(calls, "");
     rmSync(last, { force: true });
-    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_TELL_FROM: path.join(root, "no-checkout") };
+    const env = { ...ownSettings(), HOME: root, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_TELL_FROM: path.join(root, "no-checkout") };
     delete env.STAND_IN_LOCK;
     const done = spawnSync("bash", [tick], { encoding: "utf8", env });
     assert.equal(done.status, 0, `${done.stdout}\n${done.stderr}`);
@@ -418,4 +439,134 @@ test("7.31 · the factory-health tick records under the heavy-run lock of its ow
 
   writePassingHolder(path.join(factory, "plugins", "micks-dev-loop", "src", "heavy-lock.mjs"));
   assert.deepEqual(run(), recordedUnderRunnerLock);
+});
+
+const underEachConfiguration = (t, prefix, body) => {
+  for (const configured of [true, false]) {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+    t.after(() => removeTemp(root));
+    const home = path.join(root, "home");
+    mkdirSync(home);
+    if (configured) {
+      mkdirSync(path.join(home, ".storytree"));
+      writeFileSync(path.join(home, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/pool-elsewhere" }));
+    }
+    body({ root, home, configured, usual: path.join(home, "storytree-lanes"), lanes: path.join(home, configured ? "pool-elsewhere" : "storytree-lanes") });
+  }
+};
+
+test("7.33 · the factory-health tick keeps the last commit recorded and the activity prune's last-run and log in the lanes folder the pool configuration names, ~/storytree-lanes on a machine with none; it looks for the library's backups in ~/storytree-lanes/library-backups either way, and the override paths still win where set", { skip: process.platform !== "linux" ? "platform:linux: the tick is the Mint box's bash" : false }, (t) => {
+  underEachConfiguration(t, "factory-health-lanes-", ({ root, home, configured, usual, lanes }) => {
+    const runner = path.join(root, "runner");
+    const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
+    mkdirSync(path.dirname(tick), { recursive: true });
+    copyFileSync(script, tick);
+    pluginIn(runner);
+    writePassingHolder(runnerLock(runner));
+    const factory = path.join(root, "factory");
+    emptyFactory(factory);
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: factory, encoding: "utf8" }).trim();
+    const checkout = path.join(root, "storytree");
+    mkdirSync(checkout);
+    const bin = path.join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "pnpm"), `#!/usr/bin/env bash\ncase "$*" in *"activity prune"*) echo "pruned 42 activity rows" ;; esac\n`);
+    chmodSync(path.join(bin, "pnpm"), 0o755);
+    const backup = "20261208T000035290Z-d2659451";
+    const backupDir = path.join(usual, "library-backups", backup);
+    mkdirSync(backupDir, { recursive: true });
+    writeFileSync(path.join(backupDir, "manifest.json"), JSON.stringify({ format: 1, databases: [{ name: "storytree-activity" }] }));
+    writeFileSync(path.join(backupDir, "uploaded.json"), JSON.stringify({ at: new Date(Date.now() - 3600 * 1000).toISOString() }));
+
+    const env = { ...ownSettings(), HOME: home, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: factory, STORYTREE_TELL_FROM: checkout };
+    for (const name of ["STORYTREE_FACTORY_HEALTH_LAST", "STORYTREE_ACTIVITY_PRUNE_LAST", "STORYTREE_ACTIVITY_PRUNE_LOG", "STORYTREE_LIBRARY_BACKUPS", "STORYTREE_FACTORY_HEALTH_LIMIT"]) delete env[name];
+    const run = (extra = {}) => {
+      const done = spawnSync("bash", [tick], { encoding: "utf8", env: { ...env, ...extra } });
+      assert.equal(done.status, 0, `${done.stdout}\n${done.stderr}`);
+      return done.stdout;
+    };
+    const records = (folder) => ({
+      last: path.join(folder, "factory-health.last"),
+      pruneLast: path.join(folder, "activity-prune.last"),
+      pruneLog: path.join(folder, "activity-prune.log"),
+    });
+    const holds = ({ last, pruneLast, pruneLog }, out) => {
+      assert.ok(existsSync(last), `the commit recorded is kept in ${last}: ${out}`);
+      assert.equal(readFileSync(last, "utf8"), `${commit}\n`);
+      assert.ok(existsSync(pruneLast), `the prune's last run is in ${pruneLast}: ${out}`);
+      assert.ok(readFileSync(pruneLast, "utf8").endsWith(` ${backup}\n`), out);
+      assert.ok(readFileSync(pruneLog, "utf8").includes("pruned 42 activity rows"), out);
+    };
+
+    const kept = path.join(lanes, "factory-health");
+    holds(records(kept), run());
+    if (configured) assert.deepEqual(readdirSync(usual), ["library-backups"], "only the backups are in ~/storytree-lanes");
+
+    rmSync(kept, { recursive: true });
+    const named = records(path.join(root, "named"));
+    holds(named, run({ STORYTREE_FACTORY_HEALTH_LAST: named.last, STORYTREE_ACTIVITY_PRUNE_LAST: named.pruneLast, STORYTREE_ACTIVITY_PRUNE_LOG: named.pruneLog }));
+    assert.equal(existsSync(kept), false, "nothing is recorded in the lanes folder when every path is named");
+  });
+});
+
+const runUnit = (unit, home, searchPath) => {
+  const entries = readFileSync(unit, "utf8").split("\n").filter((line) => !line.startsWith("#") && line.includes("=")).map((line) => {
+    const at = line.indexOf("=");
+    return [line.slice(0, at), line.slice(at + 1).replace(/%%|%h/g, (specifier) => (specifier === "%%" ? "%" : home))];
+  });
+  const all = (key) => entries.filter(([name]) => name === key).map(([, value]) => value);
+  const env = { HOME: home, PATH: searchPath, ...Object.fromEntries(all("Environment").map((one) => [one.slice(0, one.indexOf("=")), one.slice(one.indexOf("=") + 1)])) };
+  const words = (line) => [...line.matchAll(/'([^']*)'|"((?:\\.|[^"\\])*)"|(\S+)/g)].map((found) => found[1] ?? found[2]?.replace(/\\(.)/g, "$1") ?? found[3]);
+  const expand = (word) => (/^\$[A-Za-z_]\w*$/.test(word) ? (env[word.slice(1)] ?? "").split(/\s+/).filter(Boolean) : [word.replace(/\$\$|\$\{(\w+)\}/g, (_, name) => (name === undefined ? "$" : (env[name] ?? "")))]);
+  let said = "";
+  for (const line of [...all("ExecStartPre"), ...all("ExecStart")]) {
+    const prefix = /^[-@:+!]*/.exec(line)[0];
+    const [command, ...args] = words(line.slice(prefix.length)).flatMap(expand);
+    const opened = ["StandardOutput", "StandardError"].map((stream) => {
+      const file = all(stream).at(-1)?.replace(/^(append|file|truncate):/, "");
+      return file?.startsWith("/") ? openSync(file, "a") : "pipe";
+    });
+    try {
+      const ran = spawnSync(command, args, { cwd: all("WorkingDirectory").at(-1)?.replace(/^-/, "") ?? home, env, encoding: "utf8", stdio: ["ignore", ...opened], timeout: 60_000 });
+      said += `${ran.stdout ?? ""}${ran.stderr ?? ""}`;
+      if (!prefix.includes("-")) assert.equal(ran.status, 0, `${line}\n${said}`);
+    } finally {
+      for (const one of opened) if (one !== "pipe") closeSync(one);
+    }
+  }
+  return said;
+};
+
+test("7.33 · factory-health.service clones and refreshes its runner, runs that runner's tick and logs its output and errors in the lanes folder the pool configuration names, ~/storytree-lanes on a machine with none", { skip: process.platform !== "linux" ? "platform:linux: the unit is the Mint box's systemd service" : false }, (t) => {
+  underEachConfiguration(t, "factory-health-unit-", ({ root, home, configured, usual, lanes }) => {
+    pluginIn(path.join(home, "code", "storytree03"));
+    for (const folder of [usual, lanes]) mkdirSync(path.join(folder, "factory-health"), { recursive: true });
+    const bin = path.join(root, "bin");
+    mkdirSync(bin);
+    const calls = path.join(root, "calls.log");
+    writeFileSync(path.join(bin, "git"), [
+      "#!/bin/sh",
+      `echo "$*" >> "${calls}"`,
+      'if [ "$1" = clone ]; then',
+      '  for dest in "$@"; do :; done',
+      '  mkdir -p "$dest/.git" "$dest/packages/repo-checks/box"',
+      `  printf '%s\\n' 'echo "tick ran from $0"' 'echo "tick error" >&2' > "$dest/packages/repo-checks/box/factory-health.sh"`,
+      "fi",
+      "",
+    ].join("\n"));
+    chmodSync(path.join(bin, "git"), 0o755);
+
+    const said = runUnit(service, home, [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"));
+
+    const runner = path.join(lanes, "factory-health", "runner");
+    assert.deepEqual(readFileSync(calls, "utf8").split("\n").filter(Boolean), [
+      `clone -q https://github.com/storytree-ai/storytree.git ${runner}`,
+      `-C ${runner} fetch -q origin main`,
+      `-C ${runner} checkout -q --detach FETCH_HEAD`,
+    ], said);
+    const log = path.join(lanes, "factory-health", "timer.log");
+    assert.ok(existsSync(log), `the log is ${log}: ${said}`);
+    assert.equal(readFileSync(log, "utf8"), `tick ran from ${runner}/packages/repo-checks/box/factory-health.sh\ntick error\n`);
+    if (configured) assert.deepEqual(readdirSync(path.join(usual, "factory-health")), [], "nothing is written to ~/storytree-lanes");
+  });
 });

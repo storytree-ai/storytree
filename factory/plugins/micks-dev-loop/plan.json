@@ -1226,7 +1226,7 @@
       ],
       "contracts": [
         {
-          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives and the evidence links 15.99 names.",
+          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none; a folder the change records as copied from another repository is read as 15.100 says), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives and the evidence links 15.99 names.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the brief's sections: the diff, every contract, every live check, the arc's and increment's rules, and no increment body."
@@ -2019,6 +2019,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read which checks each slice's brief asks, the take's refusals, the hit standing until it is answered and the ledger's own count of it."
+          }
+        },
+        {
+          "title": "15.100 · A review of a change whose moved-tests.json records a folder copied from another repository (6.8) reads that folder against its files at the commit it was copied from: its brief's diff, new tests and touched contracts hold only what the change altered in them, and every other file is read against the default branch as before",
+          "description": "Of the copied folder, a line that came unchanged is no part of the diff, a line altered shows the old text beside the new, and a file left behind shows as deleted. The record counts only when the change itself adds it: one the default branch already holds, from a move that landed, is passed over, even when the change edits the list. The later briefs of the same change, its standing slices and its since-last-review diff read the same way. (friction_7606a4d9d8f1, increment_10b3224ed6a4)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy a folder from a second repository, alter one line, record the copy, and read the brief's diff, new tests and contracts to answer."
+          }
+        },
+        {
+          "title": "15.101 · A brief of a change that records a copied folder whose files this checkout does not hold is refused, naming the commit and folder and the command that brings them back, and never falls back to reading the whole folder as new",
+          "description": "The copied files are held in the checkout's object store and never pushed, so another machine, or git's clean-up after about two weeks, can lack them.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record a copy whose files the checkout lacks and read the refusal."
           }
         }
       ]
@@ -3141,6 +3157,13 @@
             "by": "test-criterion",
             "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
           }
+        },
+        {
+          "title": "20.76 · The mutation report of a change that records a copied folder (15.100) plants breaks only in the lines the change altered in it since the copy, never in a line copied unchanged",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy a module, alter one line of it and read which lines the report planted breaks in."
+          }
         }
       ]
     },
@@ -3290,6 +3313,13 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change holding a src/testing/ helper with a removal, a sleep and a loop, and each exemption, and read which lines trip with the helper each names."
+          }
+        },
+        {
+          "title": "22.20 · The graduated checks read a folder the change records as copied from another repository (15.100) against its files at that commit: a file copied unchanged is not checked, one the change altered is; when the checkout lacks the copied files the checks do not run, and say how to bring them back",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy two files that each trip a check, alter one, and read which of them trips, and the reason given when the copied files are gone."
           }
         }
       ]
@@ -3681,6 +3711,13 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can scan a test whose asserted call, alone or inside a larger subject, gains an argument at its end and read no weakening, and read it listed when an old argument, the function, the matcher or the expected value changed with it."
+          }
+        },
+        {
+          "title": "25.31 · The weakened-test report reads a test in a folder the change records as copied from another repository (15.100) against its version at that commit: an assertion removed since the copy is reported, and a test copied unchanged is not among the change's tests",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy two test files, drop an assertion from one, and read the report's weakenings and tests."
           }
         }
       ]

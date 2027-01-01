@@ -1998,6 +1998,38 @@ test("25.11 · a rejection marked no weakening is recorded with the report's con
   });
 });
 
+test("25.33 · of two weakenings the report lists for one file with the same kind and words in two tests, one confirmed replayed and one not, neither hit is recorded as no weakening, with nothing written, whichever is listed first, and once both are confirmed each is recorded with the confirmation", async () => {
+  await withLibrary(async (library, storytree) => {
+    const WORDS = "`assert.equal(five(), 5)` is gone";
+    const other = (confirms?: "replayed"): Weakening => ({ ...SHOWN(TO, WORDS, confirms), line: 2, test: "8.2 · other pair" });
+    const { increment, hits } = await weakened(library, storytree, [SHOWN(TO, WORDS, "replayed"), other()]);
+    assert.equal(hits.length, 2, JSON.stringify(hits));
+    const ledger = await openLedger(storytree);
+    const row = async (id: number) => (await ledger.rows(library.name)).hits.find((hit) => hit.id === id)!;
+    const claim = (id: number) => ledger.answer(library.name, id, { answer: "rejected", reason: "a move", noWeakening: true });
+    const listing = (iteration: number, weakenings: readonly Weakening[]) => keptAt(storytree, library.name, increment, iteration, { weakenings: { own: { ran: true, weakenings, tests: [TO], edited: 1, replayed: 1, notRun: [], ms: 1 }, outside: [] } });
+    const refusesBoth = async (why: string) => {
+      for (const { id } of hits) {
+        await assert.rejects(claim(id), (error: unknown) => /restore/.test((error as Error).message) && /real reason/.test((error as Error).message) && /owner/.test((error as Error).message), `${why}: hit ${id} was not refused`);
+        const refused = await row(id);
+        assert.deepEqual([refused.answer, refused.claim, refused.reason], ["unanswered", undefined, undefined], why);
+      }
+    };
+
+    await refusesBoth("the confirmed entry is listed first");
+    await listing(2, [other(), SHOWN(TO, WORDS, "replayed")]);
+    await refusesBoth("the unconfirmed entry is listed first");
+
+    await listing(3, [SHOWN(TO, WORDS, "replayed"), other("replayed")]);
+    for (const { id } of hits) {
+      await claim(id);
+      const recorded = await row(id);
+      assert.deepEqual([recorded.answer, recorded.claim, recorded.accepted], ["rejected", "no-weakening", false]);
+      assert.match(recorded.reason!, /^a move\. .*origin\/main version passes on the change's code/);
+    }
+  });
+});
+
 const passing = (weakenings: readonly Weakening[], tests: readonly string[], passed: readonly string[]): WeakeningReport => ({ ran: true, weakenings, tests, passed, edited: tests.length, replayed: tests.length, notRun: [], ms: 1 });
 
 test("25.11 · a fails-on-change hit rejected and not accepted is refused as no weakening, with nothing written, while the change's newest weakened-test report does not pass its file, and once it does is recorded with the confirmation, still standing and judged by the next review; a later pass clears no other kind of hit", async () => {

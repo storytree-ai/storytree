@@ -6,6 +6,8 @@ type Loaded = Record<string, unknown>;
 
 const DOOR_FILES: Readonly<Record<string, () => Promise<Loaded>>> = {
   "./src/door/index.ts": () => import("./index.js"),
+  "./src/door/errors.ts": () => import("./errors.js"),
+  "./src/door/errors-verbs.ts": () => import("./errors-verbs.js"),
   "./src/door/lifecycle-bridge.ts": () => import("./lifecycle-bridge.js"),
   "./src/door/lifecycle-open-where-set.ts": () => import("./lifecycle-open-where-set.js"),
   "./src/door/lifecycle-stopping.ts": () => import("./lifecycle-stopping.js"),
@@ -41,6 +43,8 @@ const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.me
 
 const NAMES: Readonly<Record<string, readonly string[]>> = {
   ".": ["pageReads", "readSurfaces", "setSurface", "surfaceOn", "ReleaseUpdater", "installation", "releaseChannel", "releaseChannelChoice", "stableBuild", "TRAY_MENU", "buildLabel", "keepLaunchRecord", "openAppLibrary"],
+  "./errors": ["MAIN_ERRORS_DATABASE", "openAppErrors"],
+  "./errors/verbs": ["ERRORS_FAMILIES"],
   "./lifecycle/bridge": ["LIFECYCLE_CHANNELS"],
   "./lifecycle/open-where-set": ["openAppLibrary", "libraryProblem"],
   "./lifecycle/stopping": ["appShutdown"],
@@ -74,7 +78,7 @@ test("11.1 · every export and every storytree manifest entry of the app's packa
   assert.deepEqual(outside, [], "every export lives in the door folder");
 
   const entries = Object.values(manifest.storytree).flat();
-  assert.equal(entries.length, 8, "verbs (4), guidance, pageChannels, pageAnswers and namedSurfaces each name one entry");
+  assert.equal(entries.length, 9, "verbs (5), guidance, pageChannels, pageAnswers and namedSurfaces each name one entry");
   for (const { from, export: name } of entries) {
     const file = manifest.exports[from];
     assert.ok(file?.startsWith("./src/door/"), `${from} is exported from ./src/door/, not ${file}`);

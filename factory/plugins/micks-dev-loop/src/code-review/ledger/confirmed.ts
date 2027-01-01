@@ -30,7 +30,7 @@ async function confirmedNoWeakening(client: LedgerClient, project: string, id: n
     const reports = reportsIn(weakenings);
     const listed = reports.flatMap((report) => (report.ran ? report.weakenings.filter((one) => one.file === hit.file && weakeningHead(one) === identity) : []));
     if (listed.length === 0) continue;
-    const confirms = listed.find((one) => one.confirms !== undefined)?.confirms;
+    const confirms = listed.every((one) => one.confirms !== undefined) ? listed[0]!.confirms : undefined;
     if (confirms !== undefined) return CONFIRMED[confirms];
     break;
   }

@@ -1,7 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 import { LANE_FAILURES, POOL_SESSION } from "./feed.mjs";
 import { kimiKeyQuestion } from "./kimi.mjs";
@@ -57,6 +59,40 @@ async function letGo({ session, reason, storytree, dated }) {
   if (left) for (const id of refused.keys()) if (!left.includes(id)) refused.delete(id);
   for (const [id, why] of refused) dated(`storytree workspace release ${id} refused: ${why}`);
   return { released: held.filter((id) => !refused.has(id)), refused: [...refused] };
+}
+
+const RECORDS = "running-lanes";
+
+export function laneRecord({ lanesDir, name, facts, dated }) {
+  const folder = join(lanesDir, RECORDS), file = join(folder, `${name}.json`);
+  try {
+    if (!facts) return rmSync(file, { force: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(`${file}.part`, JSON.stringify(facts));
+    renameIntoPlaceSync(`${file}.part`, file);
+  } catch (error) { dated(`lane record ${name} not ${facts ? "kept" : "removed"}: ${firstLine(error)}`); }
+}
+
+export async function endLeftLane({ lanesDir, name, facts, why, sessionOf, storytreeFor, exited, dated }) {
+  const { increment, project, cwd, log } = facts;
+  try {
+    const session = facts.session ?? (log && await sessionOf(log));
+    if (session) await Promise.resolve().then(() => exited({ session, source: "tool", kind: "turn-ended", background: 0, exits: true }, project))
+      .catch((error) => dated(`session ${session}'s exit not recorded: ${firstLine(error)}`));
+    const { released, unread } = await letGo({ session, reason: "the lane was left without a runner; released by the pool", storytree: storytreeFor(project, cwd), dated });
+    if (unread) return;
+    dated(`${why} ${increment}: session ${session ?? "unknown"}, released ${released.join(", ") || "no claims"}`);
+    laneRecord({ lanesDir, name, dated });
+  } catch (error) { dated(`the lane left on ${increment} not ended: ${firstLine(error)}`); }
+}
+
+export async function endLeftLanes({ lanesDir, mine, engineRuns, ...ending }) {
+  for (const file of await readdir(join(lanesDir, RECORDS)).catch(() => [])) {
+    const name = file.replace(/\.json$/, "");
+    if (name === file || mine.has(name)) continue;
+    const facts = await readFile(join(lanesDir, RECORDS, file), "utf8").then(JSON.parse).catch(() => undefined);
+    if (facts && !await engineRuns(facts.pid)) await endLeftLane({ lanesDir, name, facts, why: "ended the lane left on", ...ending });
+  }
 }
 
 export async function releaseClaims(lane) {

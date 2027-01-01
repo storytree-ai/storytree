@@ -4,7 +4,7 @@ export type ScheduleRule =
   | { readonly kind: "interval"; readonly minutes: number }
   | { readonly kind: "daily"; readonly times: readonly string[]; readonly graceMinutes?: number };
 
-export const PRECHECKS = ["feedback-waiting", "questions-to-prep"] as const;
+export const PRECHECKS = ["feedback-waiting", "questions-to-prep", "app-errors-waiting"] as const;
 export type Precheck = (typeof PRECHECKS)[number];
 
 export const OWNER_TIME_ZONE = "Australia/Sydney";

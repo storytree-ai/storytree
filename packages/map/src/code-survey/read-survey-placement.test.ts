@@ -399,3 +399,29 @@ test("8.81 · a type file no capability.json names is placed by the exception na
     ["packages/shop/src/plain.d.ts", { capability: "cap-cart", inferred: false }],
   ]);
 });
+
+test("8.82 asked to place from the top of the checkout, a relative path is placed against the top of the folder's checkout wherever below it the folder stands; not asked, it is placed against the folder", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-from-top-"));
+  const shop = { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "4 · Cart" }] };
+  const plan = { arcs: [], stories: [shop] } as unknown as AnnotatedTree;
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: folder });
+    const src = path.join(folder, "packages/shop/src");
+    const notes = path.join(folder, "docs/notes");
+    await mkdir(src, { recursive: true });
+    await mkdir(notes, { recursive: true });
+    await writeFile(path.join(src, "cart.ts"), "export const cart = 1;\n");
+    await writeFile(path.join(src, "capability.json"), JSON.stringify({ capability: "4 · Cart" }));
+    const file = "packages/shop/src/cart.ts";
+    const held = { story: { id: shop.id, title: shop.title }, package: "packages/shop", capability: "cap-cart", inferred: false };
+    const survey = async () => ({});
+
+    for (const from of [folder, src, notes]) {
+      assert.deepEqual(await placeFiles(from, [file], plan, { survey, from: "top" }), [{ file, path: file, ...held }], `from the top, asked in ${path.relative(folder, from) || "the top"}`);
+    }
+    assert.deepEqual(await placeFiles(notes, [file], plan, { survey }), [{ file, path: `docs/notes/${file}` }], "not asked, against the folder");
+    assert.deepEqual(await placeFiles(src, ["cart.ts"], plan, { survey }), [{ file: "cart.ts", path: file, ...held }], "not asked, a path relative to the folder is found there");
+  } finally {
+    await removeTemp(folder);
+  }
+});

@@ -125,14 +125,15 @@ test("4.49 · a hand-over of another project's increment records that project's 
   b.options.storytree = async (args, project) => { b.calls.push(args); where.push(project); return ""; };
   const lines = [];
   const handBox = { dir: b.dir, now: b.options.now, out: (line) => lines.push(line), storytree: b.options.storytree,
-    viewOf: async (pr, repo) => { viewed.push(repo); return { ...view(pr), headRepository: { name: repo.split("/")[1] } }; },
+    viewOf: async (pr, repo) => { viewed.push(repo); return { ...view(pr), headRefOid: "7".repeat(40), headRepository: { name: repo.split("/")[1] } }; },
     ownerOf: async (increment) => increment === "increment_web" ? web : undefined,
     project: async () => undefined, pidFile: join(b.dir, "pid"), argsOf: async () => "", startWatcher: async () => 1 };
   assert.equal(await main(["hand", "7", "increment_web", "--session", SESSION], handBox), 0, lines.join("\n"));
   assert.deepEqual(viewed, ["storytree-ai/storytree-website"], "its head is asked of its own repository");
   assert.deepEqual((await saved(b, 7)).project, web, "the hand-off records its project and repository");
-  assert.deepEqual(b.calls.map((args, i) => [args.slice(0, 3), where[i]]), [[["arc", "increment", "wait"], web], [["workspace", "hold", "7"], web]],
-    "its wait and held claims are written in its own library");
+  assert.deepEqual(b.calls[0], ["health", "contracts", "increment_web", "--commit", "7".repeat(40)], "its final health preflight uses the website pull request's head");
+  assert.deepEqual(b.calls.map((args, i) => [args.slice(0, 3), where[i]]), [[["health", "contracts", "increment_web"], web], [["arc", "increment", "wait"], web], [["workspace", "hold", "7"], web]],
+    "its health preflight, wait and held claims are written in its own library");
   assert.equal(await main(["hand", "8", "increment_web", "--session", SESSION], { ...handBox, viewOf: async (pr) => view(pr) }), 1,
     "a pull request whose head is on storytree's repository is no website hand-over");
   assert.match(lines.at(-1), /not on storytree-ai\/storytree-website/);

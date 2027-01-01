@@ -608,11 +608,14 @@ test("4.30 · a session ssh cannot reach the box from hands over through the lib
   assert.ok(!b.calls.some(([, , verb]) => verb === "close"), "kept open, as the session asked");
   assert.ok(b.calls.some(([, verb, pr]) => verb === "let-go" && pr === "41"));
 
+  const closedCalls = [];
   const closed = await handOver({ pr: 42, increment: "increment_two", session: SESSION, onBox: false, local: async () => {}, remote: noSsh,
-    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", now: () => at,
-      storytree: async () => { throw new Error("increment_two is closed, and waits for nothing"); } }) });
+    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", head: "42".repeat(20), now: () => at,
+      storytree: async (args) => { closedCalls.push(args); if (args[0] === "health") return ""; throw new Error("increment_two is closed, and waits for nothing"); } }) });
   assert.equal(closed.code, 1);
   assert.match(closed.lines.join("\n"), /waits for nothing.*wait for the merge yourself/is, "a request the library refuses falls back to landing it yourself");
+  assert.deepEqual(closedCalls.map((args) => args.slice(0, 4)), [["health", "contracts", "increment_two", "--commit"], ["arc", "increment", "wait", "increment_two"]]);
+  assert.equal(closedCalls[0][4], "42".repeat(20));
 });
 
 test("4.10 · a watcher whose code changes between two looks ends with the restart code, starting no fix session, and its keeper starts it again", async (t) => {

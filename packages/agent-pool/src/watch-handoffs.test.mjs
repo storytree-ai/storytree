@@ -131,11 +131,14 @@ test("4.30 · a session ssh cannot reach the box from hands over through the lib
   assert.ok(!b.calls.some(([, , verb]) => verb === "close"), "kept open, as the session asked");
   assert.ok(b.calls.some(([, verb, pr]) => verb === "let-go" && pr === "41"));
 
+  const closedCalls = [];
   const closed = await handOver({ pr: 42, increment: "increment_two", session: SESSION, onBox: false, local: async () => {}, remote: noSsh,
-    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", now: () => at,
-      storytree: async () => { throw new Error("increment_two is closed, and waits for nothing"); } }) });
+    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", head: "42".repeat(20), now: () => at,
+      storytree: async (args) => { closedCalls.push(args); if (args[0] === "health") return ""; throw new Error("increment_two is closed, and waits for nothing"); } }) });
   assert.equal(closed.code, 1);
   assert.match(closed.lines.join("\n"), /waits for nothing.*wait for the merge yourself/is, "a request the library refuses falls back to landing it yourself");
+  assert.deepEqual(closedCalls.map((args) => args.slice(0, 4)), [["health", "contracts", "increment_two", "--commit"], ["arc", "increment", "wait", "increment_two"]]);
+  assert.equal(closedCalls[0][4], "42".repeat(20));
 });
 
 test("4.45 · on MERGED the watcher lets go of a pull request's claims as a merge, keep-open or not, so its increment's pending plan changes are applied first; a pull request closed unmerged is let go as no merge", async (t) => {
@@ -513,7 +516,7 @@ test("4.67 · a hand-over off the box where GitHub's GraphQL is refused holds th
   t.after(() => removeTemp(home));
   const file = join(home, "agent-pool.json");
   await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
-  const pull = { number: 41, state: "open", head: { ref: "claude/pr-41", repo: { name: "storytree", full_name: "storytree-ai/storytree", owner: { login: "storytree-ai" } } },
+  const pull = { number: 41, state: "open", head: { ref: "claude/pr-41", sha: "41".repeat(20), repo: { name: "storytree", full_name: "storytree-ai/storytree", owner: { login: "storytree-ai" } } },
     base: { repo: { full_name: "storytree-ai/storytree" } } };
   const lines = [], stories = [];
   const exec = async (command, args) => {
@@ -526,6 +529,7 @@ test("4.67 · a hand-over off the box where GitHub's GraphQL is refused holds th
     return { stdout: "" };
   };
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "linux", exec, out: (line) => lines.push(line) }), 0, lines.join("\n"));
+  assert.deepEqual(stories[0], ["health", "contracts", "increment_one", "--commit", "41".repeat(20)], "the final health preflight reads the REST pull request's head");
   assert.deepEqual(stories.find((args) => args[0] === "workspace" && args[1] === "hold"),
     ["workspace", "hold", "41", "--holder", SESSION, "--branch", "claude/pr-41", "--increment", "increment_one"], lines.join("\n"));
 });

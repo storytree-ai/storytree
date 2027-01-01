@@ -13,6 +13,7 @@ import { at, SESSION, view } from "./testing/watch-box.mjs";
 const OWN = "increment_d1c0285bed2d";
 const OTHER = "increment_4e8a6fe2b805";
 const CLOUD = "claude/compassionate-babbage-f577bu";
+const HEAD = "d1c0285bed2d".repeat(3) + "d1c0";
 const STORYTREE = "storytree-ai/storytree";
 const WEBSITE = "storytree-ai/storytree-website";
 const TAKEN = "PR #41 handed to the watcher";
@@ -23,7 +24,7 @@ async function handedOver(t, { route = "ssh", increment = OWN, head = CLOUD, bod
   const file = join(home, "agent-pool.json");
   await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
   const [login, name] = on.split("/");
-  const reply = { number: 41, state: "open", body, head: { ref: head, repo: { name, full_name: on, owner: { login } } }, base: { repo: { full_name: on } } };
+  const reply = { number: 41, state: "open", body, head: { ref: head, sha: HEAD, repo: { name, full_name: on, owner: { login } } }, base: { repo: { full_name: on } } };
   const printed = [], writes = [];
   const exec = async (command, args) => {
     if (command === "gh") {
@@ -112,9 +113,10 @@ test("4.73 · a hand-over says no line to write when GitHub cannot be read, thou
   const unread = await handedOver(t, { body: "Fixes it.", unreadable: true });
   assert.equal(unread.code, 0, unread.lines.join("\n"));
   assert.deepEqual(unread.lines, [TAKEN]);
-  const throughLibrary = await handedOver(t, { route: "library", body: "Fixes it.", unreadable: true });
+  const throughLibrary = await handedOver(t, { route: "library", body: `Increment: ${OWN}` });
   assert.equal(throughLibrary.code, 0, throughLibrary.lines.join("\n"));
   assert.deepEqual(throughLibrary.writes, [
+    ["health", "contracts", OWN, "--commit", HEAD],
     ["arc", "increment", "wait", OWN, "--for", "event", "--note",
       `PR #41 is open and green and handed to the pool's watcher through the library by session ${SESSION}, which closes this on its merge or starts a fix session on a red.`,
       "--check-back", "2026-10-13"],

@@ -3692,8 +3692,8 @@ test("15.34 · a test slice's brief holds only the diff of test-code paths, the 
       assert.deepEqual([coded.slice, filesOf(coded.diff)], ["code", ["packages/library/src/a.ts", "packages/visitor-can-sign-up/src/form.ts"]]);
 
       assert.deepEqual(whole.checks.map(({ id }) => id), [...checks, code].sort());
-      assert.deepEqual(tested.checks.map(({ id }) => id).sort(), [...checks, qa.OUT_OF_KIND].sort());
-      assert.deepEqual(coded.checks.map(({ id }) => id).sort(), [code, qa.OUT_OF_KIND].sort());
+      assert.deepEqual(tested.checks.map(({ id }) => id).sort(), [...checks, qa.OUT_OF_KIND, "unnamed-defect"].sort());
+      assert.deepEqual(coded.checks.map(({ id }) => id).sort(), [code, qa.OUT_OF_KIND, "unnamed-defect"].sort());
 
       for (const brief of [whole, tested, coded]) assert.deepEqual(brief.contracts.map(({ id }) => id), contracts);
 

@@ -281,7 +281,7 @@ test("15.38 · `quality brief` saves its brief and names its return at paths in 
         assert.deepEqual([again.saved, again.back], [one.saved, one.back], "the same session and checkout briefing again use the same paths");
         const review = Number(/Review (\d+) of the code slice/.exec(again.held)?.[1]);
         mkdirSync(dirname(again.back), { recursive: true });
-        writeFileSync(again.back, JSON.stringify({ review, checks: [{ check: "out-of-kind", tripped: false, hits: [] }], contracts: [] }));
+        writeFileSync(again.back, JSON.stringify({ review, checks: [{ check: "out-of-kind", tripped: false, hits: [] }, { check: "unnamed-defect", tripped: false, hits: [] }], contracts: [] }));
 
         await assert.rejects(act("take", {}, at(sessions[1], checkouts["first"]!)), (error: Error) => {
           assert.ok(error.message.includes(other.back), `the refusal names the other session's return path ${other.back}: ${error.message}`);
@@ -294,7 +294,7 @@ test("15.38 · `quality brief` saves its brief and names its return at paths in 
         const drilled = await brief(at(sessions[0], checkouts["first"]!), { checkout: checkouts["drill-a"], drill: true });
         assert.match(drilled.held, /\+the drill-a checkout's change/);
         const drillReview = Number(/Review (\d+) of the code slice/.exec(drilled.held)?.[1]);
-        writeFileSync(drilled.back, JSON.stringify({ review: drillReview, checks: [{ check: "out-of-kind", tripped: false, hits: [] }], contracts: [] }));
+        writeFileSync(drilled.back, JSON.stringify({ review: drillReview, checks: [{ check: "out-of-kind", tripped: false, hits: [] }, { check: "unnamed-defect", tripped: false, hits: [] }], contracts: [] }));
         const drillTaken = await act("take", { checkout: checkouts["drill-a"], drill: true }, at(sessions[0], checkouts["first"]!));
         assert.match(drillTaken.text, new RegExp(`^Recorded review drill:${increment}@drill-a/code#${drillReview}: no hits\\.`));
       } finally {
@@ -379,7 +379,7 @@ test("15.38 · `quality take` with no --return run from the main checkout record
     const briefed = await brief(sessions[0], worktree);
     assert.match(briefed.held, /\+the claimed worktree's change/);
     const review = Number(/Review (\d+) of the code slice/.exec(briefed.held)?.[1]);
-    writeFileSync(briefed.back, JSON.stringify({ review, checks: [{ check: "out-of-kind", tripped: false, hits: [] }], contracts: [] }));
+    writeFileSync(briefed.back, JSON.stringify({ review, checks: [{ check: "out-of-kind", tripped: false, hits: [] }, { check: "unnamed-defect", tripped: false, hits: [] }], contracts: [] }));
 
     const taken = await act("take", {}, sessions[0], main);
     assert.match(taken.text, new RegExp(`^Recorded review ${increment}/code#${review}: no hits\\.`));
@@ -530,7 +530,7 @@ function otherCheckout(main: string): string {
 
 function returnFor(held: string): string {
   const review = Number(/Review (\d+) of the code slice/.exec(held)?.[1]);
-  return JSON.stringify({ review, checks: [{ check: "out-of-kind", tripped: false, hits: [] }], contracts: [] });
+  return JSON.stringify({ review, checks: [{ check: "out-of-kind", tripped: false, hits: [] }, { check: "unnamed-defect", tripped: false, hits: [] }], contracts: [] });
 }
 
 test("15.58 · `quality take` of a code slice from a checkout with no test run kept at its reviewed commit is refused naming the folder, the commit and pnpm test and records no review, and once a run is kept at that commit the same return is recorded", async () => {

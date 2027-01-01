@@ -1,3 +1,5 @@
+import type { LostComparisons } from "./undefined-sides.js";
+
 export type Confirms = "kept" | "replayed";
 
 export function confirmedNote(confirms: Confirms | undefined): string {
@@ -20,6 +22,10 @@ export function keptConfirmer(before: Readonly<Record<string, string>>, after: R
   };
 }
 
-export function withReplayed<T extends { readonly kind: string; readonly file: string; readonly confirms?: Confirms }>(weakenings: readonly T[], passed: ReadonlySet<string>): T[] {
-  return weakenings.map((one) => (one.kind === "fails-on-change" || one.confirms !== undefined || !passed.has(one.file) ? one : { ...one, confirms: "replayed" as const }));
+export function withReplayed<T extends { readonly kind: string; readonly file: string; readonly confirms?: Confirms }>(weakenings: readonly T[], passed: ReadonlySet<string>, lost: ReadonlyMap<T, LostComparisons>, met: ReadonlyMap<string, ReadonlySet<number>>): T[] {
+  const emptied = (one: T): boolean => {
+    const held = lost.get(one);
+    return held !== undefined && held.at.some((at) => met.get(held.file)?.has(at) === true);
+  };
+  return weakenings.map((one) => (one.kind === "fails-on-change" || one.confirms !== undefined || !passed.has(one.file) || emptied(one) ? one : { ...one, confirms: "replayed" as const }));
 }

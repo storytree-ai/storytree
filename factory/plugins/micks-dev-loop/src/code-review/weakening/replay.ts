@@ -8,6 +8,7 @@ import { BROWSER_TEST } from "../mutation/reach.js";
 import type { SlotWait } from "../mutation/slot-wait.js";
 import { refusingLaunchers } from "./launchers.js";
 import { parseProgram, SKIPPED_KEYS, type Node } from "./syntax.js";
+import { metUndefined, watchSides, type LostComparisons } from "./undefined-sides.js";
 import type { Weakening } from "./weakening.js";
 
 export const MIN_REPLAY_MS = 30_000;
@@ -78,11 +79,12 @@ function repairRelativeImports(oldPath: string, newPath: string, before: string,
   return replacements.sort((a, b) => b.start - a.start).reduce((text, one) => text.slice(0, one.start) + one.text + text.slice(one.end), before);
 }
 
-export async function replayEdited(root: string, found: { before: Readonly<Record<string, string>>; after: Readonly<Record<string, string>>; renamedFrom: Readonly<Record<string, string>>; moved: ReadonlyMap<string, string>; weakenings: Weakening[]; failed: Map<Weakening, { title: string; contract?: string }[]> }, options: { run?: TestRun; scratch?: string; left: () => number; within: () => number; failsOnChange: FailOnChange; slotWait: SlotWait }): Promise<{ replayed: number; passed: ReadonlySet<string>; notRun: { file: string; why: string }[] }> {
-  const { before, after, renamedFrom, moved, weakenings, failed } = found;
+export async function replayEdited(root: string, found: { before: Readonly<Record<string, string>>; after: Readonly<Record<string, string>>; renamedFrom: Readonly<Record<string, string>>; moved: ReadonlyMap<string, string>; weakenings: Weakening[]; failed: Map<Weakening, { title: string; contract?: string }[]>; lost: ReadonlyMap<Weakening, LostComparisons> }, options: { run?: TestRun; scratch?: string; left: () => number; within: () => number; failsOnChange: FailOnChange; slotWait: SlotWait }): Promise<{ replayed: number; passed: ReadonlySet<string>; notRun: { file: string; why: string }[]; met: ReadonlyMap<string, ReadonlySet<number>> }> {
+  const { before, after, renamedFrom, moved, weakenings, failed, lost } = found;
   const passed = new Set<string>();
   const edited = Object.keys(before);
   const notRun: { file: string; why: string }[] = [];
+  const met = new Map<string, ReadonlySet<number>>();
   let replayed = 0;
   const scratch = options.scratch ?? tmpdir();
   sweepCopies(scratch);
@@ -92,6 +94,10 @@ export async function replayEdited(root: string, found: { before: Readonly<Recor
   const postgres = new TestPostgres(options.run === undefined, scratch);
   let refusing: { folder: string; env: NodeJS.ProcessEnv } | undefined;
   const env = async (): Promise<NodeJS.ProcessEnv> => (refusing ??= refusingLaunchers(scratch, await postgres.env())).env;
+  const notesFile = async (): Promise<string> => {
+    await env();
+    return path.join(refusing!.folder, `undefined-sides-${replayed}`);
+  };
   const inCopy = async (file: string, text: string, limit: number, names?: readonly string[]): Promise<Awaited<ReturnType<TestRun>>> => {
     const copy = copyCheckout(root, units, scratch);
     try {
@@ -115,7 +121,8 @@ export async function replayEdited(root: string, found: { before: Readonly<Recor
         notRun.push({ file, why: "the report's time ran out first" });
         continue;
       }
-      const replay = repairRelativeImports(oldPath, file, before[file]!, after[file], moved);
+      const sides = await watchSides(file, before[file]!, lost.values(), notesFile);
+      const replay = repairRelativeImports(oldPath, file, sides.text, after[file], moved);
       const names = touched === undefined || touched.gone.length === 0 ? undefined : touched.gone;
       const ownNames = names === undefined ? undefined : touched?.added;
       let mine: Awaited<ReturnType<TestRun>> | undefined;
@@ -133,6 +140,7 @@ export async function replayEdited(root: string, found: { before: Readonly<Recor
       }
       const result = await inCopy(file, replay, limit, names);
       replayed++;
+      if (sides.notes !== undefined) met.set(file, metUndefined(sides.notes));
       if (mine === undefined && result.timedOut) notRun.push({ file, why: "its run timed out" });
       else if (result.passed) passed.add(file);
       else {
@@ -146,5 +154,5 @@ export async function replayEdited(root: string, found: { before: Readonly<Recor
     await postgres.stop();
     if (refusing !== undefined) rmSync(refusing.folder, { recursive: true, force: true });
   }
-  return { replayed, passed, notRun };
+  return { replayed, passed, notRun, met };
 }

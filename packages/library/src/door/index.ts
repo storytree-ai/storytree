@@ -3,6 +3,8 @@ export type { AttachedMedia, Change, Changes, ChangesFilter, FyiNote, Library, M
 export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reached, OwnDatabaseOptions, ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotFunctionDescription, SnapshotHead, SnapshotMedia, SnapshotPage, SnapshotRecord } from "../project/index.js";
 
 export { CONNECT_TIMEOUT_MS, ConnectionError, connectionString, explainConnectTimeout, ProjectGoneError, ProjectNameError, RestoreRefusedError, SEED_CONNECTION } from "../project/index.js";
+export { backUp, BACKUPS_KEPT, newestSnapshot, readBackup, repairBackupPermissions } from "../project/index.js";
+export type { BackUpOptions } from "../project/index.js";
 export { knowledgeGuidance, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "../knowledge/index.js";
 export { DependencyLoopError, MissingReferenceError } from "../records/index.js";
 export { NumberTakenError } from "../records/index.js";

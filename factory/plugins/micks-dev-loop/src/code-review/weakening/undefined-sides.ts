@@ -18,10 +18,8 @@ function watched(call: Node, text: string): Swap | undefined {
   const method = propertyOf(callee);
   if (method === undefined || !COMPARISONS.has(method)) return undefined;
   const object = callee["object"] as Node;
-  if ((object["extra"] as { parenthesized?: boolean } | undefined)?.parenthesized === true) return undefined;
   if (nameOf(object) !== "assert" && propertyOf(object) !== "assert") return undefined;
-  const lines = "\n".repeat(text.slice(callee.start, callee.end).split("\n").length - 1);
-  return { start: callee.start, end: callee.end, text: `${HELPER}(${call.start}, ${text.slice(object.start, object.end)}, ${JSON.stringify(method)}${lines})` };
+  return { start: callee.start, end: callee.end, text: `${HELPER}(${call.start}, ${text.slice(object.start, object.end)}, ${JSON.stringify(method)})` };
 }
 
 function helper(notes: string): string {

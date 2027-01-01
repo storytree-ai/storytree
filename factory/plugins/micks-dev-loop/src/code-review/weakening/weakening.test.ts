@@ -3511,7 +3511,7 @@ test("25.34 · one added longer call answers one lost assertion, of its own old 
   });
 });
 
-test("25.34 · a subject changed in any way but arguments gained after the old ones is still listed as removed, where the plain gained argument beside it is not", () => {
+test("25.34 · a subject changed in any way but arguments gained after the old ones is still listed as removed, and one only respelled as reworded, where the plain gained argument beside it is not", () => {
   const changes: Record<string, readonly [string, string, string]> = {
     "an old argument changed": ["assert.equal(f(a), 1)", "assert.equal(f(b, x), 1)", "f(a)"],
     "old arguments reordered": ["assert.equal(f(a, b), 1)", "assert.equal(f(b, a, x), 1)", "f(a, b)"],
@@ -3533,6 +3533,7 @@ test("25.34 · a subject changed in any way but arguments gained after the old o
     "a list subject growing": ["assert.deepEqual([a, b], both)", "assert.deepEqual([a, b, c], both)", "[a, b]"],
   };
   assert.deepEqual(swappedForEach(changes), eachGone(changes));
+  assert.deepEqual(listedFor(["assert.equal(f('a'), 1)"], ["assert.equal(f(\"a\"), 1)"]), ["`assert.equal(f('a'), 1)` is reworded to `assert.equal(f(\"a\"), 1)`"]);
   assert.deepEqual(listedFor([PATCHED], [PATCHED_IN_FOLDER]), []);
 });
 
@@ -3574,6 +3575,7 @@ test("25.34 · a slice, subarray, substring, substr or split that gains an argum
   const changes: Record<string, readonly [string, string, string]> = {
     "slice": ["assert.equal(text.slice(2), \"c\")", "assert.equal(text.slice(2, 3), \"c\")", "text.slice(2)"],
     "slice with no old argument": ["assert.deepEqual(list.slice(), [1])", "assert.deepEqual(list.slice(1), [1])", "list.slice()"],
+    "a computed slice": ["assert.equal(text[\"slice\"](2), \"c\")", "assert.equal(text[\"slice\"](2, 3), \"c\")", "text[\"slice\"](2)"],
     "subarray": ["assert.deepEqual(bytes.subarray(0), head)", "assert.deepEqual(bytes.subarray(0, 4), head)", "bytes.subarray(0)"],
     "substring": ["assert.equal(text.substring(1), \"b\")", "assert.equal(text.substring(1, 2), \"b\")", "text.substring(1)"],
     "substr": ["assert.equal(text.substr(1), \"b\")", "assert.equal(text.substr(1, 1), \"b\")", "text.substr(1)"],

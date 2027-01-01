@@ -346,7 +346,7 @@ test("5.10 a fork's merged pull request from a claim's branch ends nothing: merg
   });
 });
 
-type Suite = { id: string; conclusion: string | null };
+type Suite = { id: string; conclusion: string | null; workflowRun?: { event: string; runNumber: number; workflow: { id: string } } | null };
 
 const cancelledCi: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqLVQ", conclusion: "CANCELLED" };
 const cancelledCodeql: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqMpg", conclusion: "CANCELLED" };
@@ -457,6 +457,166 @@ test("5.142 · with nothing cancelled or stale, or no checks listed, the rollup 
       "empty-success": "passing",
       "passing-with-a-cancelled-job": "passing",
       "pending-with-a-cancelled-job": "pending",
+    });
+  });
+});
+
+const capabilityList = "W_kwDOQm7abM4JQm1a";
+const ci = "W_kwDOQm7abM4JQm2b";
+const rehearsal = "W_kwDOQm7abM4JQm3c";
+
+const runOf = (workflow: string, runNumber: number, conclusion: string | null, event = "pull_request"): Suite =>
+  ({ id: `CS_${workflow}_${event}_${runNumber}`, conclusion, workflowRun: { event, runNumber, workflow: { id: workflow } } });
+
+const olderList = runOf(capabilityList, 5535, "FAILURE");
+const newerList = runOf(capabilityList, 5536, "SUCCESS");
+
+const listFailed = (suite: Suite = olderList) => checkRun("Capability list", suite, "FAILURE", "14:38:05", "14:38:30");
+const listPassed = (suite: Suite = newerList) => checkRun("Capability list", suite, "SUCCESS", "14:40:20", "14:40:46");
+const listReplaced = () => [listFailed(), listPassed()];
+
+const failingRollup = (...checks: unknown[]): Head => ({ state: "FAILURE", checks });
+
+const all = (branches: object, checks: string) => Object.fromEntries(Object.keys(branches).map((branch) => [branch, checks]));
+
+test("5.143 · a failed run that a newer run of its workflow replaced is left out: the PR 2377 shape reads pending while the newer CI runs, and passing once everything has finished green", async () => {
+  await withTempDir(async (folder) => {
+    const olderCi = runOf(ci, 7605, "CANCELLED");
+    const newerCi = runOf(ci, 7606, null);
+    const greenCi = runOf(ci, 7606, "SUCCESS");
+    const before = [
+      ...listReplaced(),
+      checkRun("test (linux)", olderCi, "CANCELLED", "14:36:02", "14:39:25"),
+      checkRun("verify", olderCi, "FAILURE", "14:39:47", "14:39:52"),
+    ];
+    assert.deepEqual(await checksOf(folder, {
+      "newer-ci-going": failingRollup(...before, checkRun("test (linux)", newerCi, null, "14:40:05", null)),
+      "all-green": failingRollup(...before,
+        checkRun("test (linux)", greenCi, "SUCCESS", "14:40:05", "14:44:10"),
+        checkRun("verify", greenCi, "SUCCESS", "14:44:20", "14:44:31")),
+    }), { "newer-ci-going": "pending", "all-green": "passing" });
+  });
+});
+
+test("5.143 · with the replaced run left out, the rest reads pending when a check or commit status has not finished or a check was cancelled or stale, and passing when it was all skipped, neutral or green", async () => {
+  await withTempDir(async (folder) => {
+    const newer = (conclusion: string | null) => checkRun("Capability list", runOf(capabilityList, 5536, conclusion), conclusion, "14:40:20", conclusion === null ? null : "14:40:46");
+    assert.deepEqual(await checksOf(folder, {
+      "newer-still-going": failingRollup(listFailed(), newer(null)),
+      "newer-cancelled": failingRollup(listFailed(), newer("CANCELLED")),
+      "newer-stale": failingRollup(listFailed(), newer("STALE")),
+      "unfinished-in-another-workflow": failingRollup(...listReplaced(), checkRun("test (linux)", runOf(ci, 7606, null), null, "14:40:05", null)),
+      "cancelled-run-nothing-replaced": failingRollup(...listReplaced(), cutOff(), follower()),
+      "status-pending": failingRollup(...listReplaced(), commitStatus("PENDING")),
+      "status-expected": failingRollup(...listReplaced(), commitStatus("EXPECTED")),
+      "rest-green": failingRollup(...listReplaced(),
+        checkRun("docs", runOf(ci, 7606, "SUCCESS"), "SKIPPED", "14:40:05", "14:40:05"),
+        checkRun("size", runOf(ci, 7606, "SUCCESS"), "NEUTRAL", "14:40:05", "14:40:30"),
+        commitStatus("SUCCESS")),
+    }), {
+      "newer-still-going": "pending",
+      "newer-cancelled": "pending",
+      "newer-stale": "pending",
+      "unfinished-in-another-workflow": "pending",
+      "cancelled-run-nothing-replaced": "pending",
+      "status-pending": "pending",
+      "status-expected": "pending",
+      "rest-green": "passing",
+    });
+  });
+});
+
+test("5.143 · the higher run number replaces, however the checks are listed or timed, and one check of the newer run that was not skipped is enough", async () => {
+  await withTempDir(async (folder) => {
+    const skipped = (suite: Suite) => checkRun("rehearse", suite, "SKIPPED", "14:41:00", "14:41:00");
+    const read = await checksOf(folder, {
+      "newer-listed-first": failingRollup(listPassed(), listFailed()),
+      "older-started-later": failingRollup(checkRun("Capability list", olderList, "FAILURE", "14:52:00", "14:52:30"), listPassed()),
+      "run-number-gains-a-digit": failingRollup(listFailed(runOf(capabilityList, 999, "FAILURE")), listPassed(runOf(capabilityList, 1000, "SUCCESS"))),
+      "two-older-runs": failingRollup(listFailed(runOf(capabilityList, 5533, "FAILURE")), listPassed(), listFailed()),
+      "newer-run-partly-skipped": failingRollup(listFailed(), skipped(newerList), listPassed()),
+      "skipped-run-after-the-one-that-replaced": failingRollup(...listReplaced(), skipped(runOf(capabilityList, 5537, "SKIPPED"))),
+    });
+    assert.deepEqual(read, all(read, "passing"));
+    assert.equal(Object.keys(read).length, 6);
+  });
+});
+
+test("5.143 · it still reads failing when the newer run itself failed, and when the only newer run is of another workflow, another event or another pull request's head", async () => {
+  await withTempDir(async (folder) => {
+    const newerBroke = (conclusion: string) => failingRollup(listFailed(), checkRun("Capability list", runOf(capabilityList, 5536, conclusion), conclusion, "14:40:20", "14:40:46"));
+    const ciPassed = checkRun("verify", runOf(ci, 7606, "SUCCESS"), "SUCCESS", "14:44:20", "14:44:31");
+    const read = await checksOf(folder, {
+      "newer-failed": newerBroke("FAILURE"),
+      "newer-timed-out": newerBroke("TIMED_OUT"),
+      "newer-action-required": newerBroke("ACTION_REQUIRED"),
+      "newer-startup-failure": newerBroke("STARTUP_FAILURE"),
+      "newer-failed-listed-first-and-started-earlier": failingRollup(
+        checkRun("Capability list", runOf(capabilityList, 5536, "FAILURE"), "FAILURE", "14:38:05", "14:38:30"),
+        checkRun("Capability list", runOf(capabilityList, 5535, "SUCCESS"), "SUCCESS", "14:40:20", "14:40:46")),
+      "another-workflow": failingRollup(listFailed(), ciPassed),
+      "another-workflow-beside-a-replaced-run": failingRollup(...listReplaced(), listFailed(runOf(rehearsal, 6, "FAILURE")), ciPassed),
+      "another-event": failingRollup(listFailed(), listPassed(runOf(capabilityList, 5536, "SUCCESS", "push"))),
+    });
+    assert.deepEqual(read, all(read, "failing"));
+    assert.equal(Object.keys(read).length, 8);
+
+    assert.deepEqual(await checksOf(folder, {
+      "newer-run-on-this-head": { state: "SUCCESS", checks: [listPassed()] },
+      "older-run-on-another-head": failingRollup(listFailed()),
+    }), { "newer-run-on-this-head": "passing", "older-run-on-another-head": "failing" });
+  });
+});
+
+test("5.143 · beside a replaced run, it still reads failing for a failed commit status, a failed check of no workflow run, a failure in a run nothing replaced, and a list GitHub says is longer than it gave", async () => {
+  await withTempDir(async (folder) => {
+    const appFailed = checkRun("pages deploy", { id: "CS_kwDOQm7abM8AAAAhTUqSsA", conclusion: "FAILURE", workflowRun: null }, "FAILURE", "14:38:05", "14:38:30");
+    const appPassed = checkRun("pages deploy", { id: "CS_kwDOQm7abM8AAAAhTUqTtB", conclusion: "SUCCESS", workflowRun: null }, "SUCCESS", "14:40:20", "14:40:46");
+    const read = await checksOf(folder, {
+      "status-failure": failingRollup(...listReplaced(), commitStatus("FAILURE")),
+      "status-error": failingRollup(...listReplaced(), commitStatus("ERROR")),
+      "check-of-no-workflow-run": failingRollup(...listReplaced(), appFailed),
+      "checks-of-no-workflow-run-never-replace": failingRollup(...listReplaced(), appFailed, appPassed),
+      "failed-before-an-unreplaced-cancellation": failingRollup(...listReplaced(), checkRun("test (mac)", cancelledCi, "FAILURE", "14:36:02", "14:38:10"), cutOff()),
+      "more-checks-than-listed": { ...failingRollup(...listReplaced()), more: true },
+    });
+    assert.deepEqual(read, all(read, "failing"));
+    assert.equal(Object.keys(read).length, 6);
+  });
+});
+
+test("5.143 · a newer run whose checks were all skipped replaces nothing, so the older failed run still reads failing", async () => {
+  await withTempDir(async (folder) => {
+    const labelled = (runNumber: number, conclusion: string, job = "rehearse") => checkRun(job, runOf(rehearsal, runNumber, conclusion), conclusion, "14:41:00", "14:41:00");
+    const read = await checksOf(folder, {
+      "newer-run-all-skipped": failingRollup(labelled(5, "FAILURE"), labelled(6, "SKIPPED"), labelled(6, "SKIPPED", "report")),
+      "skipped-run-listed-first": failingRollup(labelled(6, "SKIPPED"), labelled(5, "FAILURE")),
+      "two-newer-skipped-runs": failingRollup(labelled(5, "FAILURE"), labelled(6, "SKIPPED"), labelled(7, "SKIPPED")),
+      "beside-a-replaced-run": failingRollup(...listReplaced(), labelled(5, "FAILURE"), labelled(6, "SKIPPED")),
+    });
+    assert.deepEqual(read, all(read, "failing"));
+    assert.equal(Object.keys(read).length, 4);
+  });
+});
+
+test("5.143 · where no run was replaced, or GitHub does not sum the checks up as failing, checks of workflow runs read as 5.142 and GitHub's summary say", async () => {
+  await withTempDir(async (folder) => {
+    const run = runOf(ci, 7606, "FAILURE");
+    const green = checkRun("lint", run, "SUCCESS", "14:36:00", "14:37:00");
+    assert.deepEqual(await checksOf(folder, {
+      "one-run-with-a-failed-job": failingRollup(checkRun("verify", run, "FAILURE", "14:39:47", "14:39:52"), green),
+      "none-seen-failed": failingRollup(green, listPassed()),
+      "none-seen-failed-one-still-going": failingRollup(green, checkRun("test (linux)", runOf(capabilityList, 5536, null), null, "14:40:05", null)),
+      "cancelled-with-no-newer-run": failingRollup(checkRun("test (linux)", runOf(ci, 7605, "CANCELLED"), "CANCELLED", "14:36:02", "14:39:25")),
+      "expected-beside-a-replaced-run": { state: "EXPECTED", checks: listReplaced() },
+      "pending-beside-a-replaced-run": { state: "PENDING", checks: listReplaced() },
+    }), {
+      "one-run-with-a-failed-job": "failing",
+      "none-seen-failed": "failing",
+      "none-seen-failed-one-still-going": "failing",
+      "cancelled-with-no-newer-run": "pending",
+      "expected-beside-a-replaced-run": "pending",
+      "pending-beside-a-replaced-run": "pending",
     });
   });
 });

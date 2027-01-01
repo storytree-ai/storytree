@@ -66,6 +66,46 @@ test("7.2 unreadable change scope requires guidance instead of guessing that not
   assert.match(row, /could not.*read/);
 });
 
+function midMerge(t, file, landed) {
+  const { root, write, git } = guided(t);
+  git("switch", "-q", "-c", "branch");
+  write("packages/example/src/change.ts", "changed\n");
+  git("add", "-A");
+  git("commit", "-qm", "the branch's work");
+  git("switch", "-q", "main");
+  write(file, landed);
+  git("commit", "-qam", "landed on main");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("switch", "-q", "branch");
+  git("merge", "-q", "--no-commit", "--no-ff", "origin/main");
+  git("rev-parse", "-q", "--verify", "MERGE_HEAD");
+  return { root, write };
+}
+
+test("4.14 · with a merge of origin/main uncommitted, a role file main changed and the worktree puts back to its old text runs the check, and holding main's text it does not", async (t) => {
+  const file = ".claude/agents/reader.md";
+  const { root, write } = midMerge(t, file, "reader, landed\n");
+  write(file, "reader\n");
+  const putBack = await decision(root);
+  assert.equal(putBack.run, true, putBack.row);
+  assert.match(putBack.row, /\.claude\/agents\/reader\.md/, "the row names the role file");
+  write(file, "reader, landed\n");
+  const kept = await decision(root);
+  assert.equal(kept.run, false, `main's own text is not this branch's change: ${kept.row}`);
+});
+
+test("4.14 · with a merge of origin/main uncommitted, CLAUDE.md's generated role main changed and the worktree puts back to its old text runs the check, and holding main's text it does not", async (t) => {
+  const landed = CLAUDE.replace("\nrole\n", "\nrole, landed\n");
+  const { root, write } = midMerge(t, "CLAUDE.md", landed);
+  write("CLAUDE.md", CLAUDE);
+  const putBack = await decision(root);
+  assert.equal(putBack.run, true, putBack.row);
+  assert.match(putBack.row, /CLAUDE\.md/, "the row names CLAUDE.md");
+  write("CLAUDE.md", landed);
+  const kept = await decision(root);
+  assert.equal(kept.run, false, `main's own generated role is not this branch's change: ${kept.row}`);
+});
+
 test("4.7 storytree's command line mounts this plugin's guidance build and check, and a run that fails is refused with what it said", async (t) => {
   const { standIn } = await reach(storytree, "@storytree/plugin-loader", ["@storytree/base-dev-loop"]);
   const composition = standIn({ parts: [], owners: [], graph: {} }, "verbs", { folder: factory, plugins: { "micks-dev-loop": "micks-dev-loop" } });

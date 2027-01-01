@@ -15,11 +15,21 @@ const board = verb({
   command: { family: "noticeboard", name: "noticeboard", summary: "every claim now, or who holds one piece of work", usage: "noticeboard [<increment|capability>]" },
   tool: { absent: "an agent reads who holds what from show_plan" },
   inputs: { id: { kind: "text", word: 0, optional: true, describe: "an increment or a capability: who holds it" } },
-  async act({ id }, { log, library, project, folder, session, harness }: SessionVerbContext) {
+  async act({ id }, context: SessionVerbContext) {
+    const { log, library, project, folder, session, harness } = context;
     const { boardClaims } = await import("./merges.js");
     const claims = await boardClaims({ log, project, folder, session, ...(harness === undefined ? {} : { harness }), source: "tool", library });
     if (id !== undefined) {
       const held = claims.find((claim) => claim.increment === id || claim.capability === id);
+      if (held?.holder !== "live") {
+        const { claimRefusal } = await import("./claims.js");
+        const refusal = await claimRefusal(context, id, undefined, undefined, claims);
+        if (refusal?.refused === "held") {
+          const { holderOf: holderWithBinding } = await import("./refusals.js");
+          const list = refusal.listedOn === undefined ? "" : ` on the list of ${refusal.listedOn}`;
+          return { text: `${id}: held by ${holderWithBinding(refusal.holder, refusal.heldFor)}, through capability ${refusal.through}${list}.` };
+        }
+      }
       return { text: held === undefined ? `${id}: nobody holds it.` : `${id}: held by ${holderOf(held)}: ${held.reason}` };
     }
     if (claims.length === 0) return { text: "Nobody holds anything right now." };

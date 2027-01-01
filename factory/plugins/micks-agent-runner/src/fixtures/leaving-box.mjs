@@ -118,6 +118,7 @@ export async function dispatching(t, extra = {}) {
   };
   const b = await box(t, removers, {
     count: async () => 0, maxLanes: async () => 2, rules: async () => "Pool rules.\n",
+    lanes: async () => [],
     leaving: controller.signal,
     ...extra,
   });

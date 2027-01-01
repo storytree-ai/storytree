@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
 import { COMMANDS, NEW_CLAUDE_TOKEN, OWNER, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
+import { main as studyMain } from "./study-role.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: box/pool-user/install.sh is the Mint box's bash script";
 const listed = (calls) => calls.map((call) => call.words.join(" ")).join("\n");
@@ -65,7 +66,8 @@ function succeeded(done, what) {
 
 function noSecrets(done) {
   const exposed = `${done.stdout}\n${done.stderr}\n${listed(done.calls)}`;
-  for (const secret of [OWNER_SECRET, NEW_CLAUDE_TOKEN, PRIVATE_KEY, PUBLIC_KEY]) assert.equal(exposed.includes(secret), false, `output and argv omit ${secret}`);
+  const publicIdentity = PUBLIC_KEY.split(/\s+/).slice(0, 2).join(" ");
+  for (const [label, secret] of [["owner credential", OWNER_SECRET], ["Claude token", NEW_CLAUDE_TOKEN], ["private key", PRIVATE_KEY], ["public key", PUBLIC_KEY], ["public key type and body", publicIdentity], ["public key body", publicIdentity.split(" ")[1]]]) assert.equal(exposed.includes(secret), false, `output and argv omit the ${label}`);
   for (const call of done.calls) for (const word of call.words) assert.equal(/PASSWORD\s*=/i.test(word), false, `no password reaches argv: ${call.words.join(" ")}`);
 }
 
@@ -106,6 +108,16 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
   }
 });
 
+test("40.1 · an absent box/ssh-retry.sh is refused with every other prerequisite present, before either mode mutates anything", { skip }, async (t) => {
+  for (const apply of [false, true]) {
+    const box = await sandbox(t, { missingRepository: "factory/plugins/micks-agent-runner/box/ssh-retry.sh" });
+    const done = await box.run(apply ? ["--apply"] : []);
+    assert.notEqual(done.status, 0, `the missing ssh retry helper is refused: ${done.stdout}`);
+    assert.match(done.stderr, /ssh-retry\.sh/);
+    assert.equal(done.calls.length, 0, `no pool user, runtime, key or other mutation precedes the refusal: ${listed(done.calls)}`);
+    noSecrets(done);
+  }
+});
 test("40.1 · explicit runtime paths need no node or claude on PATH, and optional rootless Docker support needs no Docker commands", { skip }, async (t) => {
   const explicit = await sandbox(t);
   await rm(join(explicit.bin, "node"));
@@ -208,6 +220,52 @@ test("40.2 · first apply survives unregistered deploy keys, prints public-key p
   noSecrets(done);
 });
 
+test("40.2 · --upload-deploy-keys dry-runs and applies six reviewed root gh registrations, captures key lists, permits their clones and mutates neither keys nor clones on rerun", { skip }, async (t) => {
+  const box = await sandbox(t, { requireRegisteredKeys: true });
+  const dry = await box.dry(["--upload-deploy-keys"]);
+  succeeded(dry, "deploy-key upload dry run");
+  assert.equal(dry.calls.length, 0, `the upload dry run changes nothing: ${listed(dry.calls)}`);
+  assert.equal((dry.stdout.match(/gh repo deploy-key add/g) ?? []).length, 6, `all six private clone registrations are in the reviewed plan: ${dry.stdout}`);
+  assert.ok(dry.stdout.includes("GH_CONFIG_DIR=/root/.config/gh"), "the dry run names root's GitHub CLI configuration");
+  const done = await box.run(["--upload-deploy-keys", "--apply"]);
+  succeeded(done, "reviewed deploy-key upload apply");
+  const lists = named(done, "gh").filter((call) => call.words[1] === "repo" && call.words[2] === "deploy-key" && call.words[3] === "list");
+  const adds = named(done, "gh").filter((call) => call.words[1] === "repo" && call.words[2] === "deploy-key" && call.words[3] === "add");
+  const repos = ["storytree-ai/storytree", "storytree-ai/storytree-website", "storytree-ai/docflow", "storytree-ai/little-forest", "storytree-ai/storytree-bench-slopcode", "HuaMick/storytree-factory"];
+  assert.deepEqual(adds.map((call) => call.words[call.words.indexOf("--repo") + 1]).sort(), repos.sort(), "exactly the six missing private-clone keys are uploaded");
+  assert.equal(lists.length, 6, "registration is checked through gh repo deploy-key list --json key");
+  for (const call of [...lists, ...adds]) {
+    assert.equal(call.runAs, "root", `GitHub registration is part of the root sitting: ${call.words.join(" ")}`);
+    assert.equal(call.environment.GH_CONFIG_DIR, "/root/.config/gh", "the root GitHub CLI configuration is explicit");
+  }
+  assert.equal(named(done, "git").filter((call) => call.words[1] === "clone").length, 7, "successful registration permits all six keyed clones and the public clone");
+  const before = await box.snapshot();
+  const rerun = await box.run(["--upload-deploy-keys", "--apply"]);
+  succeeded(rerun, "registered keys and existing clones on rerun");
+  assert.equal(named(rerun, "gh").filter((call) => call.words[3] === "add").length, 0, "registered keys are not uploaded again");
+  assert.equal(named(rerun, "git").filter((call) => call.words[1] === "clone").length, 0, "existing clones are not cloned again");
+  assert.equal(named(rerun, "ssh-keygen").length, 0, "registered key files are not generated again");
+  assert.deepEqual(await box.snapshot(), before, "the registered rerun leaves prepared files unchanged");
+  noSecrets(dry);
+  noSecrets(done);
+  noSecrets(rerun);
+});
+
+test("40.2 · a listed deploy key matches by type and base64 body without its .pub comment, while a wrong key and failed upload cannot authorize the clone", { skip }, async (t) => {
+  const registered = await sandbox(t, { requireRegisteredKeys: true, registeredKeys: "matching" });
+  const matched = await registered.run(["--upload-deploy-keys", "--apply"]);
+  succeeded(matched, "an already registered key body without a comment");
+  assert.equal(named(matched, "gh").filter((call) => call.words[3] === "add").length, 0, "the comment-free listed key needs no upload");
+  assert.equal(named(matched, "git").filter((call) => call.words[1] === "clone").length, 7, "the already registered exact key permits every clone");
+  noSecrets(matched);
+  const wrong = await sandbox(t, { requireRegisteredKeys: true, registeredKeys: "wrong", uploadFails: true });
+  const failed = await wrong.run(["--upload-deploy-keys", "--apply"]);
+  succeeded(failed, "a failed registration still follows the unregistered-clone recovery path");
+  assert.equal(named(failed, "git").filter((call) => call.words[1] === "clone" && call.words.at(-1) === join(wrong.poolHome, "code", "storytree03")).length, 0, "a different listed key and failed upload do not permit the storytree clone");
+  assert.ok(named(failed, "gh").some((call) => call.words[3] === "add"), "the wrong registered key is not mistaken for the generated key");
+  assert.ok(named(failed, "install").some((call) => call.words.at(-1) === "/usr/local/bin/storytree-agent"), "later bounded setup still completes without the registered clone");
+  noSecrets(failed);
+});
 test("40.2 · --undo is dry-run-first, applies only its printed bounded removal plan and can be repeated", { skip }, async (t) => {
   const box = await sandbox(t);
   succeeded(await box.run(["--apply"]), "setup before undo");
@@ -229,6 +287,28 @@ test("40.2 · --undo is dry-run-first, applies only its printed bounded removal 
   noSecrets(again);
 });
 
+test("40.2 · undo removes only setup-owned timestamp receipt entries, preserves foreign receipt files and folders, and remains safe to repeat", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const receipt = join(box.backupSource, "20270101T010203004Z-deadbeef");
+  await mkdir(receipt, { recursive: true });
+  await writeFile(join(receipt, "manifest.json"), JSON.stringify({ databases: [] }));
+  await writeFile(join(receipt, "uploaded.json"), JSON.stringify({ at: "2027-01-01T01:02:03.004Z" }));
+  succeeded(await box.run(["--apply"]), "setup with exported receipts");
+  const owned = (await readdir(box.exportDest)).filter((name) => /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{8}$/.test(name));
+  assert.ok(owned.length > 0, "the control exports timestamp receipt entries");
+  await writeFile(join(box.exportDest, "owner-note.txt"), "foreign receipt note");
+  await mkdir(join(box.exportDest, "foreign-folder"));
+  await writeFile(join(box.exportDest, "foreign-folder", "manifest.json"), "foreign manifest");
+  const undone = await box.run(["--undo", "--apply"]);
+  succeeded(undone, "undo with foreign receipt content");
+  for (const id of owned) assert.equal(existsSync(join(box.exportDest, id)), false, `${id} belongs to setup and is removed`);
+  assert.equal(await readFile(join(box.exportDest, "owner-note.txt"), "utf8"), "foreign receipt note");
+  assert.equal(await readFile(join(box.exportDest, "foreign-folder", "manifest.json"), "utf8"), "foreign manifest");
+  const again = await box.run(["--undo", "--apply"]);
+  succeeded(again, "repeated undo with foreign receipt content");
+  assert.equal(await readFile(join(box.exportDest, "owner-note.txt"), "utf8"), "foreign receipt note");
+  assert.equal(await readFile(join(box.exportDest, "foreign-folder", "manifest.json"), "utf8"), "foreign manifest");
+});
 test("40.2 · undo preserves both users, clones, deploy keys, database roles and credentials, and no failure reopens the owner's home", { skip }, async (t) => {
   const box = await sandbox(t);
   succeeded(await box.run(["--apply"]), "setup before bounded undo");
@@ -322,6 +402,29 @@ test("40.3 · password-bearing role SQL has no PL/pgSQL DO wrapper that can repe
   noSecrets(done);
 });
 
+test("40.3 · the study wrapper reads the pool password and asks for storytree_agents_study in the pool's storytree-study service without touching an existing storytree_study sign-in", { skip }, async (t) => {
+  const box = await sandbox(t);
+  const home = join(box.root, "direct-study-home");
+  const password = "synthetic-pool-password-40/%";
+  const serviceFile = join(home, ".pg_service.conf");
+  await mkdir(join(home, ".storytree", "library-host"), { recursive: true });
+  await writeFile(join(home, ".storytree", "library-host", "postgres-password"), `  ${password}\n`);
+  const existing = "[storytree-study]\nuser=storytree_study\npassword=keep-the-existing-study-sign-in\n";
+  await writeFile(serviceFile, existing);
+  const calls = [];
+  await studyMain({ home, studyRole: async (options) => { calls.push(options); } });
+  assert.equal(calls.length, 1, "the wrapper invokes its studyRole seam once");
+  const options = calls[0];
+  assert.equal(options?.role, "storytree_agents_study", "the pool gets its own study role");
+  assert.equal(options?.service, "storytree-study", "the local service name is stable");
+  assert.equal(options?.serviceFile, serviceFile, "the service file belongs to the pool home");
+  const url = new URL(options?.url ?? "postgres://invalid");
+  assert.equal(url.username, "storytree_agents", "the wrapper signs in as the pool role");
+  assert.equal(decodeURIComponent(url.password), password, "the trimmed password reaches only the connection URL");
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.equal(url.port, "5432");
+  assert.equal(await readFile(serviceFile, "utf8"), existing, "the wrapper itself never rotates the existing storytree_study service entry");
+});
 test("40.3 · every doctor --join follows global library settings, storytree_agents role creation and study-role generation", { skip }, async (t) => {
   const box = await sandbox(t);
   const done = await box.run(["--apply"]);
@@ -392,6 +495,29 @@ test("40.3 · rerun preserves existing pool configuration and credentials and co
   noSecrets(done);
 });
 
+test("40.3 · rerun preserves unrelated sign-ins in both pgpass files while replacing only the storytree_agents entry", { skip }, async (t) => {
+  const box = await sandbox(t);
+  succeeded(await box.run(["--apply"]), "setup before unrelated sign-ins are added");
+  const password = (await readFile(join(box.poolHome, ".storytree", "library-host", "postgres-password"), "utf8")).trim();
+  const standard = join(box.poolHome, ".pgpass");
+  const libraryHost = join(box.poolHome, ".storytree", "library-host", "pgpass");
+  const before = "database.example.invalid:6543:owner:owner_sign_in:keep-this-credential\n127.0.0.1:5432:*:storytree_agents:stale-pool-sign-in\n";
+  const after = "database.example.invalid:6543:other:other_sign_in:keep-this-too\n";
+  for (const file of [standard, libraryHost]) await writeFile(file, `${before}${after}`);
+  const done = await box.run(["--apply"]);
+  succeeded(done, "rerun over unrelated database sign-ins");
+  for (const file of [standard, libraryHost]) {
+    const lines = (await readFile(file, "utf8")).trim().split("\n");
+    assert.equal(lines[0], before.trim().split("\n")[0], "the first unrelated sign-in survives verbatim");
+    assert.equal(lines.at(-1), after.trim(), "the last unrelated sign-in survives verbatim");
+    const poolEntries = lines.filter((line) => line.split(":")[3] === "storytree_agents");
+    assert.equal(poolEntries.length, 1, "only one pool sign-in remains");
+    assert.equal(poolEntries[0].split(":").at(-1), password, "the pool sign-in uses the generated password");
+    assert.equal(lines.some((line) => line.includes("stale-pool-sign-in")), false, "the stale pool sign-in alone is replaced");
+    assert.equal(statSync(file).mode & 0o777, 0o600, "the merged pgpass stays private");
+  }
+  noSecrets(done);
+});
 test("40.4 · apply invokes the fixed helper installer with --node after the pool user exists and before linger, or restarts only that user's manager when linger already ran", { skip }, async (t) => {
   for (const alreadyLingering of [false, true]) {
     const box = await sandbox(t, { poolExists: alreadyLingering, linger: alreadyLingering });

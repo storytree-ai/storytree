@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
-import { POOL_USER, launcherFixture } from "./fixtures/pool-user-system.mjs";
+import { LAUNCHER, POOL_USER, launcherFixture, sandbox } from "./fixtures/pool-user-system.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: box/pool-user/storytree-agent is the Mint box's runuser launcher";
 
@@ -38,6 +38,23 @@ test("40.6 · the simple command starts Claude as storytree-agents with that use
   assert.equal(claude?.runAs, POOL_USER, "the engine runs after the identity drop");
 });
 
+test("40.6 · installation renders --pool-user into the installed launcher while the source default remains storytree-agents", { skip }, async (t) => {
+  const installed = await sandbox(t, { poolUser: "alice-40" });
+  const applied = await installed.run(["--apply"]);
+  assert.equal(applied.status, 0, `${applied.stderr}\n${applied.stdout}`);
+  const script = await readFile(installed.installedLauncher, "utf8");
+  assert.match(script, /^pool_user=alice-40$/m, "the installed launcher selects the requested pool user");
+  assert.match(await readFile(LAUNCHER, "utf8"), /^pool_user=storytree-agents$/m, "the source launcher keeps its documented default");
+  const box = await launcherFixture(t, { script, poolUser: "alice-40" });
+  const done = box.run(["--", "synthetic selected-user prompt"]);
+  assert.equal(done.status, 0, `${done.stderr}\n${done.stdout}`);
+  const report = JSON.parse(await readFile(box.report, "utf8"));
+  assert.equal(report.user, "alice-40", "Claude runs as the selected pool user");
+  assert.equal(report.home, box.poolHome, "the selected pool user's home is used");
+  const runuser = (await calls(box)).find((call) => basename(call.words[0]) === "runuser");
+  assert.ok(runuser?.words.includes("alice-40"), "runuser receives the selected pool user");
+  assert.equal(runuser?.words.includes(POOL_USER), false, "the installed launcher no longer hard-codes storytree-agents");
+});
 test("40.6 · the owner launcher starts no dispatcher, watcher, pool service or root shell, and returns Claude's own exit status", { skip }, async (t) => {
   const box = await launcherFixture(t);
   const done = box.run([], { uid: 42000, env: { STORYTREE_TEST_CLAUDE_EXIT: "23" } });

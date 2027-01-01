@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const FOLDER = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -13,12 +13,27 @@ export const LAUNCHER = join(FOLDER, "storytree-agent");
 export const OWNER = "mickh";
 export const POOL_USER = "storytree-agents";
 export const PRIVATE_KEY = "synthetic-private-key-40-not-a-real-key";
-export const PUBLIC_KEY = "synthetic-public-key-40-not-a-real-key";
+export const PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZpeHR1cmUtc3ludGhldGljLWtleS00MA synthetic-comment-40";
+const PUBLIC_KEY_ID = PUBLIC_KEY.split(/\s+/).slice(0, 2).join(" ");
+const DEPLOY_KEYS = [
+  ["github.com-storytree", "storytree-ai/storytree", "storytree_deploy"],
+  ["github.com-factory", "HuaMick/storytree-factory", "factory_deploy"],
+  ["github.com-website", "storytree-ai/storytree-website", "website_deploy"],
+  ["github.com-docflow", "storytree-ai/docflow", "docflow_deploy"],
+  ["github.com-little-forest", "storytree-ai/little-forest", "little_forest_deploy"],
+  ["github.com-storytree-bench-slopcode", "storytree-ai/storytree-bench-slopcode", "storytree-bench-slopcode_deploy"]
+];
+
 export const OWNER_SECRET = "synthetic-owner-credential-40-not-a-real-secret";
 export const NEW_CLAUDE_TOKEN = "synthetic-new-claude-token-40-not-a-real-token";
-export const COMMANDS = ["useradd", "groupadd", "usermod", "userdel", "groupdel", "loginctl", "systemctl", "runuser", "sudo", "install", "mkdir", "chmod", "chown", "chgrp", "ln", "cp", "mv", "rm", "ssh-keygen", "git", "pnpm", "psql", "docker", "dockerd-rootless-setuptool.sh", "newuidmap", "newgidmap", "node", "claude", "helper-installer"];
+export const COMMANDS = ["useradd", "groupadd", "usermod", "userdel", "groupdel", "loginctl", "systemctl", "runuser", "sudo", "install", "mkdir", "chmod", "chown", "chgrp", "ln", "cp", "mv", "rm", "ssh-keygen", "git", "gh", "pnpm", "psql", "docker", "dockerd-rootless-setuptool.sh", "newuidmap", "newgidmap", "node", "claude", "helper-installer"];
 const FIXTURE = fileURLToPath(import.meta.url);
 const IDS = { root: 0, [OWNER]: 42000, [POOL_USER]: 42001, "storytree-github-token": 42002 };
+
+async function removeFixture(root) {
+  const { removeTemp } = await import("@storytree/test-waits");
+  await removeTemp(root);
+}
 
 function loadWorld(root) {
   return JSON.parse(readFileSync(join(root, "world.json"), "utf8"));
@@ -42,6 +57,16 @@ function inside(root, path) {
   return absolute === root || absolute.startsWith(`${root}${sep}`);
 }
 
+function sandboxPath(root, path) {
+  if (path === "/usr/local/bin/storytree-agent") return join(root, "installed-storytree-agent");
+  if (path === "/opt/storytree-agents" || path.startsWith("/opt/storytree-agents/")) return join(root, "fixed-runtime", path.slice("/opt/storytree-agents".length));
+  return path;
+}
+
+function repositorySpec(repo) {
+  return DEPLOY_KEYS.find(([, name]) => name === repo);
+}
+
 function operands(args, valued = "") {
   const options = {};
   const paths = [];
@@ -55,12 +80,14 @@ function operands(args, valued = "") {
 }
 
 function makeDirectory(root, path, mode) {
+  path = sandboxPath(root, path);
   if (!inside(root, path)) return;
   mkdirSync(path, { recursive: true });
   if (mode) chmodSync(path, Number.parseInt(mode, 8));
 }
 
 function copyEntry(root, source, destination, mode) {
+  destination = sandboxPath(root, destination);
   if (!inside(root, destination)) return;
   if (!existsSync(source)) throw new Error(`stand-in source is missing: ${source}`);
   mkdirSync(dirname(destination), { recursive: true });
@@ -84,12 +111,30 @@ function installEffect(root, args) {
 
 function gitEffect(root, args, world) {
   if (args[0] !== "clone") return 0;
-  if (world.clonesFail) return 1;
   const destination = args.at(-1);
+  const match = /^git@([^:]+):(.+)\.git$/.exec(args.at(-2));
+  const repo = match?.[2];
+  if (world.clonesFail || (world.requireRegisteredKeys && world.registeredKeys[repo] !== PUBLIC_KEY_ID)) return 1;
   if (inside(root, destination)) {
     mkdirSync(join(destination, ".git"), { recursive: true });
     if (world.lockfile) writeFileSync(join(destination, "pnpm-lock.yaml"), world.lockfile);
   }
+  return 0;
+}
+
+function ghEffect(root, args, world) {
+  if (args[0] !== "repo" || args[1] !== "deploy-key") return 0;
+  const repo = args[args.indexOf("--repo") + 1];
+  if (args[2] === "list") {
+    const key = world.registeredKeys[repo];
+    console.log(JSON.stringify(key ? [{ key }] : []));
+    return 0;
+  }
+  if (args[2] !== "add") return 0;
+  if (world.uploadFails) return 1;
+  const key = readFileSync(args[3], "utf8").trim().split(/\s+/).slice(0, 2).join(" ");
+  world.registeredKeys[repo] = key;
+  saveWorld(root, world);
   return 0;
 }
 
@@ -137,7 +182,7 @@ function runAs(root, name, args, world) {
     }
   }
   if (!inner.length) return 0;
-  const home = user === POOL_USER ? world.poolHome : world.ownerHome;
+  const home = user === world.poolUser ? world.poolHome : world.ownerHome;
   const done = spawnSync(inner[0], inner.slice(1), {
     cwd: process.cwd(),
     env: { ...process.env, ...extra, HOME: home, USER: user, LOGNAME: user, STORYTREE_TEST_RUNUSER: user },
@@ -156,7 +201,7 @@ function standIn(root, name, args, command = name) {
     const [kind, user] = args;
     const known = user === "root" || user === OWNER || world.users.includes(user);
     if (!known) return 2;
-    if (kind === "passwd") console.log(`${user}:x:${IDS[user] ?? 42001}:42001::${user === POOL_USER ? world.poolHome : world.ownerHome}:/bin/bash`);
+    if (kind === "passwd") console.log(`${user}:x:${IDS[user] ?? 42001}:42001::${user === world.poolUser ? world.poolHome : world.ownerHome}:/bin/bash`);
     else console.log(`${user}:x:42001:`);
     return 0;
   }
@@ -181,7 +226,8 @@ function standIn(root, name, args, command = name) {
     environment: {
       XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
       DOCKER_HOST: process.env.DOCKER_HOST,
-      DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS
+      DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
+      GH_CONFIG_DIR: process.env.GH_CONFIG_DIR
     }
   });
   if (callCount(root) === world.failAt) {
@@ -204,7 +250,7 @@ function standIn(root, name, args, command = name) {
     return 0;
   }
   if (name === "loginctl" && args[0] === "show-user") {
-    if (args[1] === POOL_USER && world.users.includes(POOL_USER) && !world.linger) {
+    if (args[1] === world.poolUser && world.users.includes(world.poolUser) && !world.linger) {
       console.error(`Failed to get user: User ID ${IDS[POOL_USER]} is not logged in or lingering`);
       return 1;
     }
@@ -283,8 +329,44 @@ function standIn(root, name, args, command = name) {
     return 0;
   }
   if (name === "git") return gitEffect(root, args, world);
+  if (name === "gh") return ghEffect(root, args, world);
   if (name === "ssh-keygen") return keyEffect(root, args);
   return 0;
+}
+
+function repositoryInstaller(root, omitted) {
+  if (!omitted) return INSTALLER;
+  const checkout = resolve(PLUGIN, "..", "..", "..");
+  const replica = join(root, "replica");
+  const installer = join(replica, "factory", "plugins", "micks-agent-runner", "box", "pool-user", "install.sh");
+  const files = [
+    "factory/plugins/micks-agent-runner/box/pool-user/install.sh",
+    "factory/plugins/micks-agent-runner/box/token-helper/install.sh",
+    "factory/plugins/micks-agent-runner/box/agent-pool.json",
+    "factory/plugins/micks-agent-runner/box/run-lane.sh",
+    "factory/plugins/micks-agent-runner/box/ssh-retry.sh",
+    "packages/repo-checks/box/factory-health.service",
+    "packages/repo-checks/box/factory-health.timer",
+    "factory/plugins/session-manager/box/session-manager.service",
+    "factory/plugins/session-manager/box/session-manager.timer",
+    "factory/plugins/experiments/box/bench-sweep.service",
+    "factory/plugins/experiments/box/bench-sweep.timer",
+    "factory/plugins/micks-agent-runner/box/pool-user/library-backup-status.mjs",
+    "factory/plugins/micks-agent-runner/box/pool-user/study-role.mjs",
+    "packages/file-replacement/package.json",
+    "packages/file-replacement/src/index.ts",
+    "packages/file-replacement/src/rename-into-place.ts",
+    "factory/plugins/micks-agent-runner/box/pool-user/storytree-library-backup-status.service",
+    "factory/plugins/micks-agent-runner/box/pool-user/storytree-library-backup-status.timer",
+    "factory/plugins/micks-agent-runner/box/pool-user/storytree-agent"
+  ];
+  for (const file of files) {
+    if (file === omitted) continue;
+    const destination = join(replica, file);
+    mkdirSync(dirname(destination), { recursive: true });
+    cpSync(join(checkout, file), destination);
+  }
+  return installer;
 }
 
 async function snapshot(folders) {
@@ -304,7 +386,8 @@ async function snapshot(folders) {
 
 export async function sandbox(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "pool-user-40-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
+  const poolUser = options.poolUser ?? POOL_USER;
   const paths = Object.fromEntries(["ownerHome", "poolHome", "appFiles", "nodeDir", "backupSource", "exportDest", "systemdDir", "bin"].map((name) => [name, join(root, name)]));
   for (const folder of Object.values(paths)) mkdirSync(folder, { recursive: true });
   const { ownerHome, poolHome, appFiles, nodeDir, backupSource, exportDest, systemdDir, bin } = paths;
@@ -323,7 +406,8 @@ export async function sandbox(t, options = {}) {
   await mkdir(join(ownerHome, ".config", "gcloud"), { recursive: true });
   await writeFile(join(ownerHome, ".config", "gcloud", "application_default_credentials.json"), OWNER_SECRET);
   const world = {
-    users: [OWNER, "root", ...(options.poolExists ? [POOL_USER] : [])],
+    users: [OWNER, "root", ...(options.poolExists ? [poolUser] : [])],
+    poolUser,
     ownerHome,
     poolHome,
     backupSource,
@@ -331,6 +415,9 @@ export async function sandbox(t, options = {}) {
     systemdDir,
     helperCopy,
     clonesFail: options.clonesFail ?? false,
+    requireRegisteredKeys: options.requireRegisteredKeys ?? false,
+    registeredKeys: Object.fromEntries(options.registeredKeys ? DEPLOY_KEYS.map(([, repo]) => [repo, options.registeredKeys === "wrong" ? "ssh-ed25519 c3ludGhldGljLXdyb25nLWtleQ" : PUBLIC_KEY_ID]) : []),
+    uploadFails: options.uploadFails ?? false,
     lockfile: options.lockfile ?? "",
     linger: options.linger ?? false,
     failAt: 0
@@ -343,11 +430,12 @@ export async function sandbox(t, options = {}) {
     await writeFile(join(bin, name), executable);
     await chmod(join(bin, name), 0o755);
   }
-  const args = ["--owner", OWNER, "--pool-user", POOL_USER, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
+  const args = ["--owner", OWNER, "--pool-user", poolUser, "--node-dir", nodeDir, "--claude", claude, "--app-files", appFiles];
+  const installer = repositoryInstaller(root, options.missingRepository);
   const run = async (extra = [], settings = {}) => {
     saveWorld(root, { ...loadWorld(root), failAt: settings.failAt ?? 0 });
     rmSync(join(root, "calls.jsonl"), { force: true });
-    const done = spawnSync("/bin/bash", [INSTALLER, ...args, ...extra], {
+    const done = spawnSync("/bin/bash", [installer, ...args, ...extra], {
       cwd: root,
       env: {
         PATH: [bin, "/usr/bin", "/bin"].join(delimiter),
@@ -376,12 +464,12 @@ export async function sandbox(t, options = {}) {
     const after = await snapshot(stateFolders);
     return { ...done, unchanged: JSON.stringify(before) === JSON.stringify(after) };
   };
-  return { root, ...paths, helperCopy, claude, helperInstaller: join(bin, "helper-installer"), args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot(stateFolders), callsFile: join(root, "calls.jsonl") };
+  return { root, ...paths, helperCopy, claude, poolUser, installedLauncher: join(root, "installed-storytree-agent"), helperInstaller: join(bin, "helper-installer"), args, run, dry, world: () => loadWorld(root), snapshot: () => snapshot(stateFolders), callsFile: join(root, "calls.jsonl") };
 }
 
 export async function backupFixture(t) {
   const root = await mkdtemp(join(tmpdir(), "backup-receipts-40-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const source = join(root, "source");
   const destination = join(root, "destination");
   await mkdir(source);
@@ -397,9 +485,10 @@ export async function backupFixture(t) {
   return { root, source, destination, id, receipt, run };
 }
 
-export async function launcherFixture(t) {
+export async function launcherFixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "storytree-agent-40-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
+  const poolUser = options.poolUser ?? POOL_USER;
   const poolHome = join(root, "pool-home");
   const checkout = join(poolHome, "code", "storytree03");
   const bin = join(root, "bin");
@@ -410,8 +499,8 @@ export async function launcherFixture(t) {
   mkdirSync(checkout, { recursive: true });
   mkdirSync(bin);
   mkdirSync(runtime, { recursive: true });
-  saveWorld(root, { users: [OWNER, POOL_USER], ownerHome: join(root, "owner"), poolHome, linger: true, failAt: 0 });
-  await writeFile(launcher, readFileSync(LAUNCHER, "utf8").replaceAll("/opt/storytree-agents", runtime), { mode: 0o755 });
+  saveWorld(root, { users: options.unknownUser ? [OWNER] : [OWNER, poolUser], poolUser, ownerHome: join(root, "owner"), poolHome, linger: true, failAt: 0 });
+  await writeFile(launcher, (options.script ?? readFileSync(LAUNCHER, "utf8")).replaceAll("/opt/storytree-agents", runtime), { mode: 0o755 });
   for (const name of ["runuser", "claude", "id"]) {
     await writeFile(join(bin, name), `#!${process.execPath}\nconst fixture = await import(${JSON.stringify(pathToFileURL(FIXTURE))});\nprocess.exitCode = fixture.standInEntry(${JSON.stringify(root)}, ${JSON.stringify(name)}, process.argv.slice(2));\n`);
     await chmod(join(bin, name), 0o755);
@@ -424,7 +513,7 @@ export async function launcherFixture(t) {
     encoding: "utf8",
     timeout: 10_000
   });
-  return { root, poolHome, checkout, bin, runtime, engine, report, run };
+  return { root, poolHome, checkout, bin, runtime, engine, report, poolUser, run };
 }
 
 export function standInEntry(root, name, args, command = name) {

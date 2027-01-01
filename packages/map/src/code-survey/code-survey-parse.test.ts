@@ -118,6 +118,7 @@ test("8.83 · nested brackets left open are read in as many parses for 200 lines
     "after a whole line": inArray,
     "at a missing value": (lines) => `${inArray(lines)}      { at: `,
     "in a try with no catch": (lines) => 'test("3.2 pending", () => {\n  try {\n' + '    rule([import("./lazy.js")]);\n'.repeat(lines),
+    "in a decorator's options": (lines) => 'test("3.2 pending", () => 0);\n@d({\n' + "  a: 1,\n".repeat(lines),
   });
 });
 
@@ -135,6 +136,11 @@ test("8.83 · an unfinished expression whose lines end in an operator or a comma
     commas: (lines) => "const first = 1,\n" + '  next = import("./lazy.js"),\n'.repeat(lines),
     multiplications: (lines) => "const total =\n" + '  import("./lazy.js") *\n'.repeat(lines),
     equalities: (lines) => "const total =\n" + '  import("./lazy.js") ===\n'.repeat(lines),
+    assignments: (lines) => "const total =\n" + '  import("./lazy.js").next =\n'.repeat(lines),
+    "compound assignments": (lines) => "const total =\n" + '  import("./lazy.js").next +=\n'.repeat(lines),
+    conjunctions: (lines) => "const total =\n" + '  import("./lazy.js") &&\n'.repeat(lines),
+    disjunctions: (lines) => "const total =\n" + '  import("./lazy.js") ||\n'.repeat(lines),
+    coalescings: (lines) => "const total =\n" + '  import("./lazy.js") ??\n'.repeat(lines),
   });
 });
 
@@ -158,9 +164,12 @@ test("8.83 · a type parameter list left open is read in as many parses for 200 
 });
 
 test("8.83 · an unfinished end that cannot be completed in one go costs, for 200 lines, at most 60 parses more than one per line, keeping the titles and what is imported above the break", () => {
-  const { parses, read } = readingOf("src/pending.test.ts", header + "const x =\n" + "!\n".repeat(200));
-  assert.deepEqual(read, { specifiers: above.specifiers, titles: ["3.1 a rule holds"], imports: above.imports });
-  assert.ok(parses <= 200 + 60, `${parses} parses for 200 unfinished lines`);
+  const shapes = { "one negation a line": "const x =\n" + "!\n".repeat(200), "a bracket closed every other line": "const x = !\n" + "!(\n0)+!\n".repeat(100) };
+  for (const [shape, broken] of Object.entries(shapes)) {
+    const { parses, read } = readingOf("src/pending.test.ts", header + broken);
+    assert.deepEqual(read, { specifiers: above.specifiers, titles: ["3.1 a rule holds"], imports: above.imports }, shape);
+    assert.ok(parses <= 200 + 60, `${shape}: ${parses} parses for 200 unfinished lines`);
+  }
 });
 
 test("8.83 · a half-typed file on which a guessed closing makes the parser throw undefined is read with nothing thrown, keeping the titles and what is imported above the break", () => {

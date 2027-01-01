@@ -372,9 +372,9 @@ async function processes() {
   return (await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout;
 }
 
-export async function argsOf(pid, { strict = false, windows: onWindows = windows, processes: list = processes } = {}) {
-  const read = onWindows
-    ? list().then((table) => table.split("\n").find((row) => row.startsWith(`${pid} `))?.replace(/^\d+ \d+ /, "") ?? "")
+export async function argsOf(pid, { strict = false, platform = process.platform, processes: list = processes } = {}) {
+  const read = platform !== "linux"
+    ? list().then((table) => table.split("\n").map((row) => row.trimStart()).find((row) => row.startsWith(`${pid} `))?.replace(/^\d+\s+\d+\s+/, "") ?? "")
     : readFile(`/proc/${pid}/cmdline`, "utf8").then((text) => text.split("\0").join(" ").trim(), (error) => { if (error.code === "ENOENT") return ""; throw error; });
   return strict ? read : read.catch(() => "");
 }

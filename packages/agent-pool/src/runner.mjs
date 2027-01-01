@@ -152,7 +152,7 @@ async function reapLeftovers({ group, mark, dated, reap = REAP }) {
   }
 }
 
-async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, track, memoryMax, holdersEveryMs = HOLDERS_EVERY_MS, poll }) {
+async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, track, leaving, memoryMax, holdersEveryMs = HOLDERS_EVERY_MS, poll }) {
   const output = await open(log, "w");
   let errors;
   try {
@@ -160,6 +160,7 @@ async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated =
     const mark = `${process.pid}-${randomUUID()}`;
     const scope = laneScope([...command, ...args], { unit: `storytree-lane-${mark}.scope`, memoryMax, env });
     return await new Promise((done) => {
+      stayIfLeaving({ leaving });
       const child = spawn(scope.command[0], scope.command.slice(1), { cwd, env: { ...env, [LANE_RUN]: mark },
         detached: process.platform === "linux", stdio: ["ignore", output.fd, errors.fd] });
       if (child.pid) { onSpawn?.(); track?.({ pid: child.pid, log }); }
@@ -384,7 +385,7 @@ async function ended(lane, code, from) {
 
 async function launchEngine(lane, engine, text, { session, files, watched = true }) {
   stayIfLeaving(lane);
-  const { commands, settings, login, addDirs, cwd, dated, reap, holdersEveryMs, onSpawn, track, memoryMax, exited, watch, fix, sessionEveryMs } = lane;
+  const { commands, settings, login, addDirs, cwd, dated, reap, holdersEveryMs, onSpawn, track, leaving, memoryMax, exited, watch, fix, sessionEveryMs } = lane;
   const recordFix = async () => {
     if (!fix || lane.fixLine) return Boolean(lane.fixLine);
     const id = await sessionOf(files.log);
@@ -394,7 +395,7 @@ async function launchEngine(lane, engine, text, { session, files, watched = true
     return true;
   };
   const result = await runEngineOnce(commands[engine], argumentsFor(engine, text, addDirs, session, settings.models[engine]),
-    { cwd, env: engineEnvironment(engine, login, files.log, settings.models[engine]), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, track, memoryMax,
+    { cwd, env: engineEnvironment(engine, login, files.log, settings.models[engine]), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, track, leaving, memoryMax,
       ...(fix ? { poll: { everyMs: sessionEveryMs, tick: recordFix } } : {}) });
   await recordFix();
   await lane.fixLine;

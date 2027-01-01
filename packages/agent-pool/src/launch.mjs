@@ -383,15 +383,13 @@ export async function projectRules({ name, checks = [], review }, briefsDir) {
     .replaceAll("{review}", () => review ?? "This project's entry in the pool's configuration names no review of its own: its checks above and its CI are the check, and your report says no review ran.");
 }
 
-const windows = process.platform === "win32";
-
 async function processes() {
   return readProcesses({ run });
 }
 
-export async function argsOf(pid, { strict = false, windows: onWindows = windows, processes: list = processes } = {}) {
-  const read = onWindows
-    ? list().then((table) => table.split("\n").find((row) => row.startsWith(`${pid} `))?.replace(/^\d+ \d+ /, "") ?? "")
+export async function argsOf(pid, { strict = false, platform = process.platform, processes: list = processes } = {}) {
+  const read = platform !== "linux"
+    ? list().then((table) => table.split("\n").map((row) => row.trimStart()).find((row) => row.startsWith(`${pid} `))?.replace(/^\d+\s+\d+\s+/, "") ?? "")
     : readFile(`/proc/${pid}/cmdline`, "utf8").then((text) => text.split("\0").join(" ").trim(), (error) => { if (error.code === "ENOENT") return ""; throw error; });
   return strict ? read : read.catch(() => "");
 }

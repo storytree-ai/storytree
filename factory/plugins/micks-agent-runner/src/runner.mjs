@@ -92,7 +92,7 @@ export const OUT_OF_MEMORY = 77;
 const LEFT = Symbol("the dispatcher is leaving");
 const stayIfLeaving = (leaving) => { if (leaving?.aborted) throw LEFT; };
 
-async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, track, onSession, memoryMax, cpu, weight, holdersEveryMs = HOLDERS_EVERY_MS }) {
+async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, track, leaving, onSession, memoryMax, cpu, weight, holdersEveryMs = HOLDERS_EVERY_MS }) {
   const output = await open(log, "w");
   let errors;
   try {
@@ -100,6 +100,7 @@ async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated =
     const mark = `${process.pid}-${randomUUID()}`;
     const scope = laneScope([...command, ...args], { unit: `storytree-lane-${mark}.scope`, memoryMax, cpu, weight, env });
     return await new Promise((done) => {
+      stayIfLeaving(leaving);
       const child = spawn(scope.command[0], scope.command.slice(1), { cwd, env: { ...env, [LANE_RUN]: mark },
         detached: process.platform === "linux", stdio: ["ignore", output.fd, errors.fd] });
       if (child.pid) { onSpawn?.(); track?.({ pid: child.pid, log }); }
@@ -356,7 +357,7 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
     const taking = args.includes("--resume") || args[1] === "resume" ? {} : take(engine);
     await taking.before?.();
     if (taking.session) args = [...args.slice(0, 2), "--session-id", taking.session, ...args.slice(2)];
-    const result = await runEngineOnce(commands[engine], args, { ...options, dated, reap, holdersEveryMs, onSpawn, track, memoryMax, cpu, weight, ...(taking.onSession ? { onSession: taking.onSession } : {}) });
+    const result = await runEngineOnce(commands[engine], args, { ...options, dated, reap, holdersEveryMs, onSpawn, track, leaving, memoryMax, cpu, weight, ...(taking.onSession ? { onSession: taking.onSession } : {}) });
     if (engine !== "codex") {
       try {
         const event = await newestSevenDayEvent(options.log);

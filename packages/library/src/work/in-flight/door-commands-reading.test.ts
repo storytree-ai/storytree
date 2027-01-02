@@ -210,3 +210,59 @@ test("17.95 · library read of an increment landed work overtook says which incr
   assert.equal(await readOf([stream.id, land.id, rain.id]), alone.join("\n\n"), "each record's block reads as it does alone");
   assert.deepEqual(said(await readOf([stream.id, land.id], true)), [], "--bare leaves it out");
 });
+
+test("6.39 · library exact and the find_text tool list an increment holding a phrase exactly, with its id, kind, title and the fields that hold it, and a sweep of kind increment and field title lists it without the definition holding the phrase elsewhere", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const context = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+    notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  } satisfies LibraryVerbContext & NoteToolContext;
+  const exact = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "exact")! as Verb<VerbInputs, LibraryVerbContext>;
+  const findText = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "find_text")! as Verb<VerbInputs, NoteToolContext>;
+
+  const link = "README.md#keys";
+  const term = await library.defineTerm({ term: "Keys", meaning: `See ${link} for the keys.` });
+  const arc = await library.createArc({ title: "Docs", intent: "Move headings", endState: "Links work" });
+  const increment = await library.addIncrement({ arc: arc.id, title: `Repoint ${link}`, objective: "Repoint", body: `Every ${link} moves.` });
+
+  const listed = await exact.act({ phrase: [link], kind: [], field: [] }, context, WORDS);
+  assert.match(listed.text, /^2 records hold "README\.md#keys" exactly:/);
+  assert.match(listed.text, new RegExp(`${increment.id}  \\[increment\\]  Repoint README\\.md#keys  \\(body, title\\)`));
+
+  const titled = await exact.act({ phrase: [link], kind: ["increment", "definition"], field: ["title"] }, context, WORDS);
+  assert.match(titled.text, /^1 record holds "README\.md#keys" exactly:/);
+  assert.ok(titled.text.includes(increment.id) && !titled.text.includes(term.id), "kinds and fields narrow the sweep");
+
+  const found = await findText.act({ phrase: link, kinds: [], fields: [] }, context, WORDS);
+  assert.deepEqual((found.data as { records: { id: string; fields: string[] }[] }).records.find((record) => record.id === increment.id)?.fields, ["body", "title"]);
+});
+
+test("6.42 · library search given --kind question, a kind no search ranks, is refused, saying question is not a kind a search ranks", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const search = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "search")! as Verb<VerbInputs, LibraryVerbContext>;
+
+  await assert.rejects(
+    search.act({ words: ["mapped", "islands"], limit: "20", history: false, kind: ["question"] } as never, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && /question is not a kind a search ranks/.test(error.message),
+  );
+});

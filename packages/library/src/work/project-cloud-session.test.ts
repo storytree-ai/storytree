@@ -20,3 +20,21 @@ test("28.29 · The cloud sessions' account writes, edits and retires through sto
       "each history entry carries the cloud account");
   });
 });
+
+test("28.30 · The cloud sessions' account is refused a change of a story or an agent role into a work kind, and history written as a work kind under its id", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloud, cloudSql }) => {
+    const story = await ownerPlan.addStory({ title: "Checkout", description: "Paying for an order." });
+
+    await assert.rejects(cloud.transactions.save({ id: story.id, type: "increment", fields: { title: "Rekinded" } }), /row-level security/);
+    await assert.rejects(cloudSql("UPDATE record SET type = 'arc' WHERE id = $1", [story.id]), /row-level security/);
+    for (const id of [story.id, "agent-orchestrator"]) {
+      await assert.rejects(cloudSql(
+        "INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'increment', 'updated', $2::jsonb)",
+        [id, JSON.stringify({ id, type: "increment" })],
+      ), /row-level security/, id);
+    }
+    await assert.rejects(cloudSql(
+      "INSERT INTO record_event (record_id, type, action, record) VALUES ('sly', 'increment', 'created', '{\"id\": \"other\", \"type\": \"increment\"}')",
+    ), /row-level security/, "an entry holds the record of its own id");
+  });
+});

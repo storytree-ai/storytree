@@ -6,6 +6,10 @@ import type { Knowledge } from "../../knowledge/index.js";
 
 for (const backend of [memory, postgres]) {
   describe(backend.label, () => {
+  test("14.18 rankAll told to rank question, a kind no search ranks, refuses it as an unknown kind to search", () => withEmbedder(backend, async (_, { knowledge }) => {
+    await assert.rejects(knowledge.rankAll("email", { kinds: ["question" as "story"] }), /unknown kind to search: question/);
+  }));
+
   test("14.19 rankAll finds an arc by its title, intent or end state and an increment by its title, objective or body, each ranked under its own type with the rest", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Library", description: "The library keeps the plan." });
     const deploys = await knowledge.defineTerm({ term: "Deploys", meaning: "Deploys go out on Tuesdays." });

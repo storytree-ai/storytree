@@ -47,9 +47,19 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       assert.deepEqual(await records.get(record.id), record);
       created.push(record);
     }
+    assert.equal(new Set(created.map((record) => record.id)).size, created.length, "every generated id is different");
+    assert.deepEqual(
+      (await transactions.history()).map(({ action, record, actor }) => ({ action, record, actor })),
+      created.map((record) => ({ action: "created", record, actor: "agent-a" })),
+    );
     const listed = await records.list("arc");
     assert.deepEqual(listed, await transactions.list("arc"), 'list("arc") is the stored arc records');
     assert.deepEqual(listed.map((record) => record.version), created.map(() => SCHEMA_VERSIONS.arc));
+  }));
+
+  test("3.5 a story stamped with a version newer than this code knows does not stop arcs being listed: with no arc stored the list is empty", () => withLibrary(backend, async ({ records, transactions }) => {
+    await transactions.save({ id: "story-future", type: "story", version: SCHEMA_VERSIONS.story + 1, fields: { title: "From the future", audience: "everyone" } });
+    assert.deepEqual(await records.list("arc"), []);
   }));
 
   test("3.29 a NUL character or a lone UTF-16 surrogate in an arc's stories is refused and named, so both backends agree", () => withLibrary(backend, async ({ records, transactions }) => {

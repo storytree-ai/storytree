@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { connect as connectTcp, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import path from "node:path";
 import { before, test } from "node:test";
-import { type NewLine } from "@storytree/library";
+import { connect, type NewLine } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import pg from "pg";
 import { openActivityLog } from "../activity/index.js";
@@ -19,7 +19,7 @@ import { takeTurn } from "./remote-turn.js";
 import { countingStore, longHistory } from "@storytree/project-and-caller/testing/egress";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, placeTestServer, testServerDataDir, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { MACHINE, recorded, runHook, storytreeHome, projectFolder, linesOf, hookReadings, useHookBuild, hook } from "../testing/hook-world.js";
+import { MACHINE, recorded, runHook, storytreeHome, projectFolder, linesOf, hookReadings, addedContext, prompted, useHookBuild, hook } from "../testing/hook-world.js";
 
 useHookBuild();
 
@@ -384,6 +384,40 @@ test("3.79 · the status line waits as long as the hook's guard time: a guarded 
     });
   } finally {
     slow.close();
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.7 · a guarded prompt whose store answers after 2.5 s still gets the definition of the term it names", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const slow = await slowStore(2_500);
+  let reached = 0;
+  slow.on("connection", () => {
+    reached += 1;
+  });
+  try {
+    const claim = await (await storytree.openProject(project)).defineTerm({ term: "Claim", meaning: "Holding a capability while you build it." });
+    await withTempDir(async (dir) => {
+      const home = path.join(dir, "slow-home");
+      const folder = await projectFolder(dir, project, home);
+      placeTestServer(path.join(home, "pgdata"), { port: (slow.address() as AddressInfo).port });
+      const session = `${project}-slow-prompt`;
+      const ran = await runHook("claude-code", prompted("claude-code", folder, "Who holds the claim?", session), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
+      assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+      assert.equal(
+        addedContext(ran),
+        [
+          "[storytree] Definitions from this project's library for terms in this prompt (open an artifact by its id to read all of it):",
+          `- Claim (${claim.id}): Holding a capability while you build it.`,
+        ].join("\n"),
+        `hook failures: ${JSON.stringify(hookFailures(home, session))}`,
+      );
+      assert.ok(reached > 0, "the definition was read from the library behind the delayed connection");
+    });
+  } finally {
+    slow.close();
+    await storytree.close();
     await dropTestProjects([project]);
   }
 });

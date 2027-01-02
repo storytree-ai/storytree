@@ -4540,7 +4540,7 @@ test("4.81 · the factory's reads of a pull request take its head commit from Gi
   await mkdir(bin);
   await writeFile(file, JSON.stringify({ checkout: dir, lanes: join(dir, "lanes") }));
   await writeFile(join(bin, "view.json"), JSON.stringify({ ...view(41), headRefOid: "head-view" }));
-  await writeFile(join(bin, "rest.json"), JSON.stringify(restPull({ sha: "head-rest" })));
+  await writeFile(join(bin, "rest.json"), JSON.stringify(restPull({ sha: "head-41" })));
   await writeFile(join(bin, "gh"), `#!/usr/bin/env bash
 here="$(dirname "$0")"
 case "$1 $2" in
@@ -4561,7 +4561,8 @@ esac
   const fields = args[args.indexOf("--json") + 1]?.split(",") ?? [];
   assert.ok(fields.includes("headRefOid"), `the real VIEW request asks for the head commit: ${request}`);
   assert.equal(seen.headRefOid, "head-view");
-  assert.equal((await doors.ownViewOf(41)).headRefOid, "head-rest");
+  const found = await doors.ownViewOf(41);
+  assert.equal(found.headRefOid, "head-41");
 });
 
 const restRepo = (full) => ({ name: full.split("/")[1], full_name: full, owner: { login: full.split("/")[0] } });
@@ -4635,9 +4636,11 @@ test("16.18 · a hand-over read through the REST API refuses a pull request whos
   }
 });
 
-test("16.18 · a hand-over that cannot read GitHub at all goes on all the same, holding the claims on the local branch's name", async (t) => {
-  const { code, text, writes } = await restHandover(t, { unreadable: true });
+test("16.18 · a --keep-open hand-over that cannot read GitHub at all runs no health preflight, records the event wait and holds the claims on the local branch's name", async (t) => {
+  const { code, text, writes } = await restHandover(t, { unreadable: true, flags: ["--keep-open"] });
   assert.equal(code, 0, text);
-  assert.deepEqual(writes.map((args) => args.slice(0, 2)), [["health", "contracts"], ["arc", "increment"], ["workspace", "hold"]], text);
-  assert.deepEqual(writes[2], held("claude/cloud-harness"), text);
+  assert.equal(writes.length, 2, `${text}\n${JSON.stringify(writes)}`);
+  const [wait, hold] = writes;
+  assert.deepEqual(wait.slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "event"], text);
+  assert.deepEqual(hold, held("claude/cloud-harness"), text);
 });

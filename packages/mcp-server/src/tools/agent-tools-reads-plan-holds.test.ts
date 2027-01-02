@@ -34,7 +34,7 @@ async function parkedListing(agent: Agent, arc: string, title: string, capabilit
 }
 
 test("9.66 · show_plan names the live holder of a capability a live session's increment lists, in the claim refusal's words with that capability and list, to the holder as to anyone else", async () => {
-  await withProject(async ({ folder }) => {
+  await withProject(async ({ folder, library, log }) => {
     await withAgent(folder, claudeCode("holder"), async (holder) => {
       await withAgent(folder, claudeCode("contender"), async (contender) => {
         const { arc, capability } = await planned(holder);
@@ -44,6 +44,11 @@ test("9.66 · show_plan names the live holder of a capability a live session's i
         const holding = `${await refusalWords(contender, capability)}, through capability ${capability} on the list of ${increment}`;
         assertPlanNames(await planLineOf(contender, capability), holding);
         assertPlanNames(await planLineOf(holder, capability), holding);
+
+        await claimed(holder, { capability }, "closing the gap");
+        const direct = (await readClaims(log, library.name)).find((claim) => claim.capability === capability);
+        assert.ok(direct !== undefined, "the direct claim stands beside the list");
+        assertPlanNames(await planLineOf(contender, capability), `${direct.label} ${direct.session}: closing the gap`);
       });
     });
   });

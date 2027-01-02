@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -156,7 +157,7 @@ function keyEffect(root, args) {
 }
 
 function redacted(input) {
-  return input.replace(/(PASSWORD\s+)'[^']*'/gi, "$1'<synthetic-password-redacted>'")
+  return input.replace(/(PASSWORD\s+)'([^']*)'/gi, (_, prefix, password) => `${prefix}'<synthetic-password-sha256:${createHash("sha256").update(password).digest("hex")}>'`)
     .replaceAll(OWNER_SECRET, "<synthetic-owner-secret-redacted>")
     .replaceAll(NEW_CLAUDE_TOKEN, "<synthetic-claude-token-redacted>")
     .replaceAll(PRIVATE_KEY, "<synthetic-private-key-redacted>")

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -565,6 +566,10 @@ Host github.com-storytree-bench-lhtb
   assert.deepEqual(study?.words, ["node", "--import", "tsx", studyRole], "study-role generation uses the established TypeScript loader");
   const pgpass = join(box.poolHome, ".pgpass");
   const generatedPassword = (await readFile(join(box.poolHome, ".storytree", "library-host", "postgres-password"), "utf8")).trim();
+  const rolePassword = /CREATE ROLE storytree_agents LOGIN PASSWORD '<synthetic-password-sha256:([0-9a-f]{64})>';/.exec(sql);
+  assert.ok(rolePassword, "the role SQL records a derived password fingerprint");
+  assert.equal(rolePassword[1], createHash("sha256").update(generatedPassword).digest("hex"), "the role SQL uses the exact generated pool password");
+  assert.equal(`${done.stdout}\n${done.stderr}\n${sql}`.includes(generatedPassword), false, "role setup never records or prints the raw generated password");
   assert.ok((await readFile(pgpass, "utf8")).includes(`:storytree_agents:${generatedPassword}`), "the standard pgpass contains the generated storytree_agents sign-in");
   assert.equal(statSync(pgpass).mode & 0o777, 0o600, "the standard pgpass is private");
   assert.equal(statSync(join(box.poolHome, ".ssh")).mode & 0o777, 0o700, "the pool ssh folder is private");

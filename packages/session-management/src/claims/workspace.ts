@@ -284,7 +284,7 @@ async function listedCapabilities(context: WorkspaceContext, id: string, reason:
 }
 
 async function writeFill(context: WorkspaceContext, id: string, fill: string[] | undefined): Promise<void> {
-  if (fill !== undefined) await workRecords(context.library).editIncrement(id, { capabilities: fill }, { ...context.writer, actor: `session:${context.session}` });
+  if (fill !== undefined) await workRecords(context.library).editIncrement(id, { capabilities: fill }, { ...context.writer, actor: `session:${context.session}`, read: { capabilities: [] } });
 }
 
 async function fillCapabilities(context: WorkspaceContext, body: string, links: string[]): Promise<{ capabilities: string[]; ambiguous: AmbiguousContractNumber[] }> {

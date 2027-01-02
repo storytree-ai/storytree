@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, closedIds, type Expected, type FieldsOf, handedNoteKind, inProject, judgedBy, liveRecord, loopThrough, type PhraseRecordKinds, type RankedRecordKinds, readingKinds, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, stepsNamed, type StoryStep, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, closedIds, declaredEdit, type Expected, type FieldsOf, handedNoteKind, inProject, judgedBy, type ListChanges, liveRecord, loopThrough, type PhraseRecordKinds, type RankedRecordKinds, readingKinds, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, stepsNamed, type StoryStep, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
@@ -184,14 +184,18 @@ export class Knowledge {
     return this.#log.archivedLinks(from);
   }
 
-  async pruneLink(from: string, to: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    const decision = await this.#liveDecision(from);
-    return (await this.#editNote(from, prunedEdit(decision, to, reason, options?.actor ?? "unknown"), options, movedEdges)) as SchemaRecord<"decision">;
+  pruneLink(from: string, to: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
+    return this.#records.inOneWrite(async () => {
+      const decision = await this.#liveDecision(from);
+      return (await this.#editNote(from, prunedEdit(decision, to, reason, options?.actor ?? "unknown"), options, movedEdges)) as SchemaRecord<"decision">;
+    }, options?.signal);
   }
 
-  async restoreLink(from: string, to: string, justification?: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    const decision = await this.#liveDecision(from);
-    return (await this.#editNote(from, restoredEdit(decision, to, justification), options, movedEdges)) as SchemaRecord<"decision">;
+  restoreLink(from: string, to: string, justification?: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
+    return this.#records.inOneWrite(async () => {
+      const decision = await this.#liveDecision(from);
+      return (await this.#editNote(from, restoredEdit(decision, to, justification), options, movedEdges)) as SchemaRecord<"decision">;
+    }, options?.signal);
   }
 
   async #liveDecision(id: string): Promise<SchemaRecord<"decision">> {
@@ -221,7 +225,11 @@ export class Knowledge {
     return this.#records.create("definition", definition, options);
   }
 
-  async refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K> | null> {
+  refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions & Pick<ListChanges, "read">): Promise<SchemaRecord<K> | null> {
+    return declaredEdit(this.#records, id, fields, options, (fields, options) => this.#refile(id, kind, fields, options));
+  }
+
+  async #refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options: WriteOptions & Pick<ListChanges, "read">): Promise<SchemaRecord<K> | null> {
     const writable = knowledgeKinds().filter((one) => handedNoteKind(one)?.note.captured === undefined);
     if (!writable.includes(kind)) {
       throw new RangeError(`refile writes ${writable.join(", ")}, not ${JSON.stringify(kind)}`);
@@ -232,13 +240,15 @@ export class Knowledge {
     await this.#checkNoteReferences(fields, kind);
     await this.#refuseLinkLoop(id, fields);
     const refiled = await this.#records.create(kind, fields as FieldsOf<K>, { ...options, id });
-    if (kind === "research" && note.type !== "research") await this.#tellRecorded(refiled as SchemaRecord<"research">, options);
+    const { read: _read, ...writer } = options;
+    if (kind === "research" && note.type !== "research") await this.#tellRecorded(refiled as SchemaRecord<"research">, writer);
     return refiled;
   }
 
-  async editNote(id: string, fields: NoteEdit, options?: EditOptions): Promise<Note | null> {
-    const edited = await this.#editNote(id, fields, options, (_stored, edit) => edit);
-    if (edited?.type === "experiment" && "frozen" in fields && fields.frozen !== undefined) await this.#tellRecorded(edited as SchemaRecord<"experiment">, options);
+  async editNote(id: string, fields: NoteEdit, options?: EditOptions & ListChanges): Promise<Note | null> {
+    const edited = await declaredEdit(this.#records, id, fields, options, (fields, options) => this.#editNote(id, fields, options, (_stored, edit) => edit));
+    const { add: _add, remove: _remove, read: _read, ...writer } = options ?? {};
+    if (edited?.type === "experiment" && "frozen" in fields && fields.frozen !== undefined) await this.#tellRecorded(edited as SchemaRecord<"experiment">, writer);
     return edited;
   }
 

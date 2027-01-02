@@ -19,6 +19,7 @@ interface State {
   records: Map<string, RecordEnvelope>;
   history: HistoryEntry[];
   lastSeq: number;
+  seen?: Set<string>;
 }
 
 export class MemoryTransactions implements Transactions {
@@ -33,12 +34,13 @@ export class MemoryTransactions implements Transactions {
       throw new RangeError(`${input.id} already exists in history; this setting can only be written once`);
     }
     const current = this.#state().records.get(input.id);
-    const record = savedRecord(this.#numbered(input), current, now());
+    const record = savedRecord(this.#numbered(input), current, now(), this.hasRead(input.id));
     check(record, input.validate);
     if (current === undefined || input.history !== false) {
       this.#append(current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, outsideReadOf(input.outsideRead, record.type));
     }
     this.#state().records.set(record.id, record);
+    this.#saw(record.id);
     return jsonCopy(record);
   }
 
@@ -53,11 +55,14 @@ export class MemoryTransactions implements Transactions {
 
   async get(id: string): Promise<RecordEnvelope | null> {
     const record = this.#state().records.get(id);
+    this.#saw(id);
     return record === undefined ? null : jsonCopy(record);
   }
 
   async list(type: string | readonly string[], filter: ListFilter = {}): Promise<RecordEnvelope[]> {
-    return listed(this.#state().records.values(), type, filter).map(jsonCopy);
+    const found = listed(this.#state().records.values(), type, filter).map(jsonCopy);
+    if (filter.projection === undefined) for (const { id } of found) this.#saw(id);
+    return found;
   }
 
   async edit(input: EditInput): Promise<RecordEnvelope | null> {
@@ -65,13 +70,14 @@ export class MemoryTransactions implements Transactions {
     while (this.#waits()) await this.#open;
     const current = this.#state().records.get(input.id);
     if (current === undefined) return null;
-    const record = editedRecord(current, input, now());
+    const record = editedRecord(current, input, now(), this.hasRead(input.id));
     if (input.sequence !== undefined) {
       record.fields = (this.#numbered({ ...record, sequence: input.sequence, sequenceNeverHeld: input.sequenceNeverHeld === true })).fields;
     }
     check(record, input.validate);
     this.#append("updated", record, record.updatedAt, input.actor, input.reason, outsideReadOf(input.outsideRead, record.type));
     this.#state().records.set(record.id, record);
+    this.#saw(record.id);
     return jsonCopy(record);
   }
 
@@ -131,7 +137,7 @@ export class MemoryTransactions implements Transactions {
     if (this.#inside.getStore() !== undefined) return work();
     signal?.throwIfAborted();
     while (this.#open !== undefined) await this.#open;
-    const working: State = { records: new Map(this.#committed.records), history: [...this.#committed.history], lastSeq: this.#committed.lastSeq };
+    const working: State = { records: new Map(this.#committed.records), history: [...this.#committed.history], lastSeq: this.#committed.lastSeq, seen: new Set() };
     const run = this.#inside.run(working, work);
     this.#open = run.catch(() => undefined);
     try {
@@ -141,6 +147,14 @@ export class MemoryTransactions implements Transactions {
     } finally {
       this.#open = undefined;
     }
+  }
+
+  hasRead(id: string): boolean {
+    return this.#inside.getStore()?.seen?.has(id) === true;
+  }
+
+  #saw(id: string): void {
+    this.#inside.getStore()?.seen?.add(id);
   }
 
   #state(): State {

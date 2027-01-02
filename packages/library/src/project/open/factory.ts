@@ -98,12 +98,13 @@ export class InheritedRecords extends SchemaRecords {
     return (inherited?.type as string | undefined) === "voice.note" ? inherited : null;
   }
 
-  override async edit(id: string, fields: FieldEdit, options: Parameters<SchemaRecords["edit"]>[2] = {}): Promise<SchemaRecord | null> {
+  override async edit(id: string, fields: FieldEdit, given: Parameters<SchemaRecords["edit"]>[2] = {}): Promise<SchemaRecord | null> {
+    const options = given.read !== undefined || this.hasRead(id) ? given : { ...given, read: {} };
     if ((await super.get(id)) !== null) return super.edit(id, fields, options);
     const target = await this.get(id);
     if (target === null || (await super.get(target.id)) !== null) return super.edit(target?.id ?? id, fields, options);
     options.checkCurrent?.(target);
-    const copy = mergedFields(target.fields, fields, options);
+    const copy = mergedFields(target.fields, fields, options, { id: target.id, read: options.read, seen: this.hasRead(target.id) });
     try {
       return await this.create(target.type, copy as never, { id: target.id, onlyIfNew: true, ...writerOf(options) });
     } catch (error) {

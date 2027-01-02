@@ -25,7 +25,7 @@ export interface Storytree {
 }
 
 const FROM_RECORDS = ["get", "history", "revert", "revertWrites", "writtenBy"] as const satisfies readonly (keyof Project["records"])[];
-const FOR_WORK = ["create", "edit", "get", "getNote", "list", "select", "history", "retire", "inOneWrite", "check"] as const satisfies readonly (keyof RecordStore)[];
+const FOR_WORK = ["create", "edit", "get", "getNote", "list", "select", "history", "retire", "inOneWrite", "check", "hasRead"] as const satisfies readonly (keyof RecordStore)[];
 const FROM_WORK = [
   "addStory", "editStory", "mapStories", "importPluginPlan", "addCapability", "editCapability", "setProposed", "addContract", "editContract", "addEdge", "editEdge", "dependsOn", "moveDependsOnToEdges", "anchor", "setAnchor", "prCutover", "setPrCutover",
 ] as const satisfies readonly (keyof Project["work"])[];

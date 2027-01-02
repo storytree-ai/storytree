@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
@@ -14,6 +15,30 @@ import { approveTrunk, forgetTrunk, importsOf, machineOf, recordImport, register
 import { findProject, locateStorytree, NOT_A_PROJECT, NOT_RUNNING, PROJECT_FILE, requireApproval, ROOT_MARKER_FILE, route, type ProjectLookup } from "./index.js";
 
 const QUICK_MS = 500;
+const ASKERS = 4;
+const ROUNDS = 40;
+const ASKER = `
+  import { existsSync } from "node:fs";
+  const { machineOf } = await import(${JSON.stringify(new URL("./trunks.ts", import.meta.url).href)});
+  process.on("message", ({ home, go }) => {
+    process.send("waiting", () => {
+      for (const until = Date.now() + 5000; !existsSync(go) && Date.now() < until; );
+      process.send(machineOf(home).id);
+    });
+  });
+  process.send("loaded");
+`;
+
+function said(child: ChildProcess): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const gone = (code: number | null) => reject(new Error(`an asking process ended with ${code} before answering`));
+    child.once("exit", gone);
+    child.once("message", (message) => {
+      child.off("exit", gone);
+      resolve(message);
+    });
+  });
+}
 
 function named(lookup: ProjectLookup): { project: string; folder: string } | ProjectLookup {
   return lookup.project === undefined ? lookup : { project: lookup.project, folder: lookup.folder };
@@ -380,3 +405,49 @@ test("1.17 only a git worktree its trunk's repository registered inherits the tr
   });
 });
 
+test("1.27 processes that first ask for this computer's id at the same moment, in a home that holds none, all get one id, the one machine.json keeps, with no other file left", { timeout: 60_000 }, async () => {
+  await withTempDir(async (dir) => {
+    const askers = Array.from({ length: ASKERS }, () =>
+      spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "--eval", ASKER], { stdio: ["ignore", "inherit", "inherit", "ipc"] }));
+    const ended = askers.map((asker) => new Promise((resolve) => asker.once("exit", resolve)));
+    try {
+      await Promise.all(askers.map(said));
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const home = path.join(dir, `home-${round}`);
+        const go = path.join(dir, `go-${round}`);
+        const waiting = askers.map(said);
+        for (const asker of askers) asker.send({ home, go });
+        await Promise.all(waiting);
+        const answers = askers.map(said);
+        writeFileSync(go, "");
+        const ids = await Promise.all(answers);
+        const kept = (JSON.parse(readFileSync(path.join(home, "machine.json"), "utf8")) as { id: string }).id;
+        assert.deepEqual(ids, askers.map(() => kept), `round ${round}: every process is given the id machine.json keeps`);
+        assert.deepEqual(readdirSync(home), ["machine.json"], `round ${round}: files left in the home`);
+      }
+    } finally {
+      for (const asker of askers) asker.kill();
+      await Promise.all(ended);
+    }
+  });
+});
+
+test("1.28 a home whose machine.json is damaged or holds no id gets a new id, which takes the record's place and is given on every later ask, with no other file left", async () => {
+  await withTempDir((dir) => {
+    const records = ['{ "id": "cut sho', "", "null", '{ "name": "laptop" }', '{ "id": "", "name": "laptop" }', '{ "id": 7 }'];
+    const given = records.map((record, index) => {
+      const home = path.join(dir, `home-${index}`);
+      mkdirSync(home);
+      const file = path.join(home, "machine.json");
+      writeFileSync(file, record);
+
+      const { id } = machineOf(home);
+      assert.ok(typeof id === "string" && id !== "", `a home holding ${JSON.stringify(record)} gets an id, not ${JSON.stringify(id)}`);
+      assert.equal((JSON.parse(readFileSync(file, "utf8")) as { id: unknown }).id, id, `the new id takes the place of ${JSON.stringify(record)}`);
+      assert.deepEqual([machineOf(home).id, machineOf(home).id], [id, id], `later asks of a home that held ${JSON.stringify(record)}`);
+      assert.deepEqual(readdirSync(home), ["machine.json"], `files left in a home that held ${JSON.stringify(record)}`);
+      return id;
+    });
+    assert.equal(new Set(given).size, records.length, "each damaged home gets an id of its own");
+  });
+});

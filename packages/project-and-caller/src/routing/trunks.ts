@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
@@ -44,17 +44,32 @@ export class ProjectFolderError extends Error {
 
 export function machineOf(home: string): Machine {
   const file = path.join(home, "machine.json");
-  try {
-    const { id, name } = JSON.parse(readFileSync(file, "utf8")) as { id?: unknown; name?: unknown };
-    if (typeof id === "string" && id !== "") return { id, name: typeof name === "string" && name !== "" ? name : id };
-  } catch {
-  }
+  const recorded = (): Machine | undefined => {
+    try {
+      const { id, name } = JSON.parse(readFileSync(file, "utf8")) as { id?: unknown; name?: unknown };
+      if (typeof id === "string" && id !== "") return { id, name: typeof name === "string" && name !== "" ? name : id };
+    } catch {
+    }
+    return undefined;
+  };
+  const found = recorded();
+  if (found !== undefined) return found;
   const machine = { id: randomUUID(), name: hostname().trim() || "this computer" };
   mkdirSync(home, { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(machine, null, 2)}\n`);
-  renameIntoPlaceSync(temp, file);
-  return machine;
+  const temp = `${file}.${machine.id}.tmp`;
+  try {
+    writeFileSync(temp, `${JSON.stringify(machine, null, 2)}\n`);
+    try {
+      linkSync(temp, file);
+    } catch {
+      const first = recorded();
+      if (first !== undefined) return first;
+      renameIntoPlaceSync(temp, file);
+    }
+    return machine;
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS trunks (

@@ -76,7 +76,7 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   assert.deepEqual(registered(doorTools.setupToolParts[0]!({}) as never), toolNames, "door/tools' tool part registers the same four tools");
 
   const entry = doorIndex as Module;
-  for (const name of ["setupHelpActions", "readShippedLicense", "refreshTools", "finishDelivery", "connectAgents", "agentsOnThisComputer", "setUpProject", "addProject", "projectsOnThisComputer"]) {
+  for (const name of ["setupHelpActions", "readShippedLicense", "finishDelivery", "connectAgents", "agentsOnThisComputer", "setUpProject", "addProject", "projectsOnThisComputer"]) {
     assert.equal(typeof entry[name], "function", `door/index hands out ${name}`);
   }
   assert.equal(entry.setupHelpActions, helpActions.setupHelpActions, "the entry's help actions are door/help-actions's");
@@ -85,7 +85,7 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   assert.equal(entry.addProject, project.addProject);
 
   handsOutWhatItsTargetDoes(doorBridge as Module, bridge as Module, ["AGENT_SEARCH_SECONDS", "SETUP_HELP_CHANNELS"], "door/bridge");
-  handsOutWhatItsTargetDoes(doorDeliver as Module, deliver as Module, ["refreshTools", "installCommand", "finishDelivery", "uninstall", "stageRuntime"], "door/deliver");
+  handsOutWhatItsTargetDoes(doorDeliver as Module, deliver as Module, ["installCommand", "finishDelivery", "uninstall", "stageRuntime"], "door/deliver");
   handsOutWhatItsTargetDoes(doorConnect as Module, connect as Module, ["connectAgents", "disconnectAgents", "agentsOnThisComputer", "removeConnections", "installedToolServerCommand"], "door/connect");
   handsOutWhatItsTargetDoes(doorProject as Module, project as Module, ["setUpProject", "addProject", "removeProject", "deleteProject", "projectsOnThisComputer", "importProject", "takeStarterPack"], "door/project");
   handsOutWhatItsTargetDoes(doorSetup as Module, setup as Module, ["machineState", "registerHooks", "verifyHooks", "launcherFile", "builtFromMain"], "door/setup");

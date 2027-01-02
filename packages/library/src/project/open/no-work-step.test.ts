@@ -2,13 +2,53 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
-import { connect, type Library } from "../../index.js";
+import { connect, RetireRefusedError, type Library } from "../../index.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { mounted, type DoorWords, type Verb, type VerbInputs } from "../../door/commands/verbs.js";
 import { declareOwnSteps } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 
 const RESEARCH = { title: "Mailer sending limits", description: "How fast the mailer sends.", researched: "2027-01-02", findings: "The mailer sends ten messages a second." };
+
+const FROZEN = "2027-01-02T03:00:00.000Z";
+
+const EXPERIMENT = {
+  title: "Twin build of the sign-up page",
+  description: "Does the Map help agents on a long build?",
+  arms: [{ name: "map-reads-on", description: "The factory as it runs" }, { name: "map-reads-off", description: "The factory with Map reads denied" }],
+  hypotheses: ["Lanes with Map reads spend fewer tokens before their first edit"],
+  measures: ["Tokens per landed increment"],
+  criteria: { helps: "The on arm passes more", noHelp: "The arms stay within 5 points", inconclusive: "Either arm stops early" },
+  budget: "The owner's subscription",
+  stopRules: ["Stop at 14 days"],
+};
+
+const PRINCIPLE = { title: "Send in batches", description: "Batch the mail.", statement: "Send mail in batches.", why: "The mailer is limited.", howToApply: "Queue it." };
+
+const told = async (library: Library) => (await library.list("fyi")).map(({ fields }) => [fields.title, fields.about]).sort();
+
+const recordResearchAndPlans = async (library: Library, label: string) => {
+  const written = await library.writeKnowledge("research", { ...RESEARCH, title: `${label} research` });
+  const note = await library.writeKnowledge("principle", { ...PRINCIPLE, title: `${label}: send in batches` });
+  await library.refile(note.id, "research", { ...RESEARCH, title: `${label} refiled research` });
+  const born = await library.writeKnowledge("experiment", { ...EXPERIMENT, title: `${label} frozen at birth`, frozen: FROZEN });
+  const open = await library.writeKnowledge("experiment", { ...EXPERIMENT, title: `${label} frozen by an edit` });
+  await library.editNote(open.id, { frozen: FROZEN });
+  assert.deepEqual(
+    await Promise.all([written.id, note.id, born.id, open.id].map(async (id) => {
+      const record = await library.get(id);
+      return [record?.type, (record?.fields as { frozen?: string } | undefined)?.frozen];
+    })),
+    [["research", undefined], ["research", undefined], ["experiment", FROZEN], ["experiment", FROZEN]],
+    "each was recorded",
+  );
+  return [
+    [`Plan frozen: ${label} frozen at birth (no results yet)`, born.id],
+    [`Plan frozen: ${label} frozen by an edit (no results yet)`, open.id],
+    [`Research report: ${label} refiled research`, note.id],
+    [`Research report: ${label} research`, written.id],
+  ];
+};
 
 const planned = async (library: Library, pendingOf?: string) =>
   (await library.projectTree({ pendingOf })).stories.map((story) => [story.title, story.capabilities.map((capability) => [capability.title, capability.contracts.map((contract) => contract.title)])]);
@@ -146,4 +186,60 @@ test("1.68 · with no plan-hold step registered, library edit writes story, capa
   } finally {
     restore();
   }
+});
+
+test("1.68 · with no work step registered, retiring a capability another depends on is refused, naming the dependent, and both stay in the plan", async (t) => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  });
+
+  const working = await storytree.openProject(name);
+  const story = await working.addStory({ title: "Visitor can sign up" });
+  const form = await working.addCapability({ title: "Email form", story: story.id });
+  const mail = await working.addCapability({ title: "Welcome email", story: story.id, dependsOn: [form.id] });
+
+  const restore = declareOwnSteps([]);
+  try {
+    const library = await storytree.openProject(name);
+    await assert.rejects(library.retire(form.id, "no longer needed"), (error) => {
+      assert.ok(error instanceof RetireRefusedError, String(error));
+      assert.deepEqual([error.id, error.heldBy], [form.id, [mail.id]]);
+      return true;
+    });
+    assert.deepEqual(await planned(library), [["Visitor can sign up", [["1 · Email form", []], ["2 · Welcome email", []]]]]);
+  } finally {
+    restore();
+  }
+});
+
+test("1.68 · with no work step registered, research written or refiled and an experiment written or edited frozen write no FYI, and with the steps back each writes one", async (t) => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  });
+
+  await storytree.openProject(name);
+  const restore = declareOwnSteps([]);
+  try {
+    const library = await storytree.openProject(name);
+    await recordResearchAndPlans(library, "Alone");
+    assert.deepEqual(await told(library), [], "no FYI is written about any of them");
+  } finally {
+    restore();
+  }
+
+  const again = await storytree.openProject(name);
+  const expected = await recordResearchAndPlans(again, "Connected");
+  assert.deepEqual(await told(again), expected, "control: with the steps back each of them is told");
 });

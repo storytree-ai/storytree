@@ -1,11 +1,11 @@
-import { stepsNamed, type FieldsOf, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { stepsNamed, type FieldsOf, type RecordType, type SchemaRecord, type RecordStore, type WriteOptions } from "../../records/index.js";
 import type { CloseInput } from "./work-in-flight-types.js";
 
 export interface ClosedIncrement {
   readonly increment: SchemaRecord<"increment">;
   readonly close: CloseInput;
   readonly previous: FieldsOf<"increment">["outcome"];
-  readonly records: SchemaRecords;
+  readonly records: RecordStore;
   readonly options?: WriteOptions | undefined;
 }
 

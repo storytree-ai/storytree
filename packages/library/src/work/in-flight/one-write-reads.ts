@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import type { RecordType, SchemaRecord, SchemaRecords } from "../../records/index.js";
+import type { RecordStore, RecordType, SchemaRecord } from "../../records/index.js";
 import { isNew } from "../../map/index.js";
 import type { PendingChange } from "./pending-changes.js";
 
-export async function readsOfOneWrite(records: SchemaRecords, increment: string, changed: readonly string[], pending: () => readonly PendingChange[], stage?: (record: string, type: PendingChange["type"], fields: Record<string, unknown>) => void): Promise<SchemaRecords> {
+export async function readsOfOneWrite(records: RecordStore, increment: string, changed: readonly string[], pending: () => readonly PendingChange[], stage?: (record: string, type: PendingChange["type"], fields: Record<string, unknown>) => void): Promise<RecordStore> {
   const known = new Map<string, SchemaRecord | null>();
   const whole = new Map<RecordType, SchemaRecord[]>();
   const remember = (found: readonly SchemaRecord[]) => {
@@ -45,5 +45,5 @@ export async function readsOfOneWrite(records: SchemaRecords, increment: string,
   const found = await records.list(["story", "capability", "contract", "edge"], { ids: changed });
   remember(found);
   if (found.some((record) => record.type === "contract")) await load(["story", "capability", "edge"]);
-  return { project: records.project, get, list, select, create } as unknown as SchemaRecords;
+  return { project: records.project, get, list, select, create } as unknown as RecordStore;
 }

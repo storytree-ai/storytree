@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
 import { PLAN_TYPES, PR_CUTOVER_ID, renumberedSaid } from "../../map/index.js";
-import { FYI_FAMILY, overtakenSaid } from "../../work/index.js";
+import { FYI_FAMILY } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, contractsListed, contractsNumbered, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
@@ -14,7 +14,7 @@ import { move } from "./move.js";
 import { planHold, type NewRecord, type PlanEdit } from "./plan-hold.js";
 export { mediaGuidance } from "./media.js";
 import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, noteTypes, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
-import { handedNoteKind, handedStoryKinds, inProject, LaterWriterError, StaleRevertError } from "../../records/index.js";
+import { declaredKind, handedNoteKind, handedStoryKinds, inProject, LaterWriterError, StaleRevertError } from "../../records/index.js";
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
@@ -261,7 +261,7 @@ const read = verb({
     if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}"${where}`).join("\n"));
     const named = await Promise.all((records as Stored[]).map((record) => withDependsOn(library, record)));
     const linkingAll = bare ? new Map<string, Stored[]>() : await library.linkingInAll(named.map((record) => record.id));
-    const overtaken = bare ? undefined : await library.overtakenBy(named.filter((record) => record.type === "increment").map((record) => record.id));
+    const under = bare ? new Map<string, readonly string[]>() : await linesUnder(library, named);
     const parts = bare ? named.map((): string[] => []) : await Promise.all(named.map(async (record) => [...(record.type === "story" || record.type === "capability" ? (await attachedTo(library, record.id, record.type === "story")).lines : await decisionLinks(library, record)), ...(await linkedFromLines(library, record, linkingAll.get(record.id) ?? []))]));
     if (field !== undefined) {
       if (named.length > 1 || withLinked) throw new VerbRefusal("--field reads one record's field; give one id", { misuse: true });
@@ -278,11 +278,17 @@ const read = verb({
     const linked = await Promise.all(linkedIds.map((id) => library.get(id)));
     const gone = linkedIds.filter((_, index) => linked[index] === null);
     const newest = await Promise.all(named.map((record) => newestEntryLine(library, record.id)));
-    const shown = [...named.map((record, index) => [wholeRecord(record), ...(overtaken?.get(record.id) ?? []).map(overtakenSaid), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
+    const shown = [...named.map((record, index) => [wholeRecord(record), ...(under.get(record.id) ?? []), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
     const note = gone.length > 0 ? [`Linked but not${where}: ${gone.join(", ")}`] : [];
     return { text: [...heading, ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },
 });
+
+async function linesUnder(library: Library, records: readonly Stored[]): Promise<ReadonlyMap<string, readonly string[]>> {
+  const found = await Promise.all([...new Set(records.map((record) => record.type))].map(async (kind) =>
+    declaredKind(kind)?.reading?.readWith?.(library, records.filter((record) => record.type === kind).map((record) => record.id))));
+  return new Map(found.flatMap((lines) => [...(lines ?? [])]));
+}
 
 async function heldOnIncrement(context: LibraryVerbContext, change: PlanChange): Promise<string | undefined> {
   const increment = await planHold().hold(context.library, await context.claims(), context.session, change, context.writer!);

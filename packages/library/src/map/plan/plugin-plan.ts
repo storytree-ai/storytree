@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { frontCovers } from "../../knowledge/notes/front-covers.js";
-import { checkReferences, inProject, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { checkReferences, inProject, SchemaError, type RecordStore, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, faceOf, relink, split } from "./plan-links.js";
 import { capabilityNumber, contractNumber, sameMembers, separated } from "./plan-numbers.js";
@@ -45,7 +45,7 @@ const GUARDED_PLAN_FIELDS = new Set(["title", "description", "text", "proposed",
 const PLAN_FIELDS = [...GUARDED_PLAN_FIELDS, "dependsOn"];
 
 interface PlanImport {
-  readonly records: SchemaRecords;
+  readonly records: RecordStore;
   readonly plugin: string;
   readonly options: PluginPlanOptions;
   readonly done: ImportedPluginPlan;
@@ -56,7 +56,7 @@ interface PlanImport {
   readonly apart: Set<string>;
 }
 
-export async function syncPluginPlan(records: SchemaRecords, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
+export async function syncPluginPlan(records: RecordStore, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
   const { refuse: refusing, ...write } = options;
   if (refusing !== undefined) {
     const targets = new Set<string>();
@@ -69,8 +69,8 @@ export async function syncPluginPlan(records: SchemaRecords, plugin: string, pla
   return sync(records, plugin, plan, write);
 }
 
-function recordingTargets(records: SchemaRecords, targets: Set<string>): SchemaRecords {
-  const standIn: Pick<SchemaRecords, "create" | "edit" | "retire"> = {
+function recordingTargets(records: RecordStore, targets: Set<string>): RecordStore {
+  const standIn: Pick<RecordStore, "create" | "edit" | "retire"> = {
     async create(type, fields) {
       if (type === "contract") targets.add((fields as { capability: string }).capability);
       const now = new Date().toISOString();
@@ -89,12 +89,12 @@ function recordingTargets(records: SchemaRecords, targets: Set<string>): SchemaR
   });
 }
 
-function bound(target: SchemaRecords, name: string | symbol): unknown {
+function bound(target: RecordStore, name: string | symbol): unknown {
   const value = Reflect.get(target, name, target);
   return typeof value === "function" ? value.bind(target) : value;
 }
 
-async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
+async function sync(records: RecordStore, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
   if (typeof plugin !== "string" || plugin === "") refuse("plugin", "a plugin's story names its plugin");
   const stories = await records.list("story");
   const own = stories.find((story) => story.fields.plugin === plugin);
@@ -138,7 +138,7 @@ function storyToSync(stories: readonly SchemaRecord<"story">[], plugin: string, 
   return story;
 }
 
-async function numberedCapabilities(records: SchemaRecords, story: SchemaRecord<"story"> | undefined): Promise<Map<number, SchemaRecord<"capability">>> {
+async function numberedCapabilities(records: RecordStore, story: SchemaRecord<"story"> | undefined): Promise<Map<number, SchemaRecord<"capability">>> {
   const capabilities = new Map<number, SchemaRecord<"capability">>();
   for (const capability of story === undefined ? [] : await capabilitiesOf(records, story.id)) {
     const number = capabilityNumber(capability.fields.title);
@@ -148,7 +148,7 @@ async function numberedCapabilities(records: SchemaRecords, story: SchemaRecord<
   return capabilities;
 }
 
-async function checkPlan(records: SchemaRecords, plan: PluginPlan, touched: ReadonlySet<string> | undefined): Promise<Set<number>> {
+async function checkPlan(records: RecordStore, plan: PluginPlan, touched: ReadonlySet<string> | undefined): Promise<Set<number>> {
   const planned = new Set<number>();
   for (const capability of plan.capabilities) {
     const number = capabilityNumber(capability.title);

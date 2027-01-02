@@ -7,8 +7,7 @@ import { createReader, databaseOf, withStorytree } from "../../testing/project-l
 import { beforeQuery, deleteDatabaseUnder, dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
 import { FactoryCircle, type InheritedRecords } from "./factory.js";
-import { amid } from "../../work/in-flight/testing/amid.js";
-import type { Library } from "../../work/in-flight/testing/pending-changes.js";
+import { amid } from "../../testing/amid.js";
 import type { FieldsOf, RecordType } from "../../records/index.js";
 
 test("1.35 a project records whether it is the user's factory or a product naming its factory, and refuses to be both (ADR-1040)", async () => {
@@ -287,8 +286,8 @@ test("1.65 · Adding to or removing from a list of a record a product only inher
       return other.openProject(product);
     };
     try {
-      await amid({ another } as unknown as Library, reviewer.id, (_, one) => one.records.edit(reviewer.id, {}, { add: { context: [second.id] } }), [
-        (_, two) => two.records.inOneWrite(() => two.records.edit(reviewer.id, {}, { add: { context: [third.id] } })),
+      await amid({ another }, reviewer.id, (one) => one.records.edit(reviewer.id, {}, { add: { context: [second.id] } }), [
+        (two) => two.records.inOneWrite(() => two.records.edit(reviewer.id, {}, { add: { context: [third.id] } })),
       ]);
 
       const theirs = await another();

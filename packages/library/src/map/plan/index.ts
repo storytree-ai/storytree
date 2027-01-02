@@ -6,6 +6,8 @@ export { ANCHOR_ID, anchorGaps } from "./plan-tree.js";
 export type { Anchor, AnchorEdit, AnchorGaps, ArcNode, CapabilityNode, ContractNode, EdgeNode, ProjectTree, StoreLink, StoryNode } from "./plan-tree.js";
 export type { ImportedPluginPlan, PluginPlan, PluginPlanCapability, PluginPlanHeld } from "./plugin-plan.js";
 export { WorkModel } from "./work-model.js";
+export { RetireRefusedError } from "./retire-refused.js";
+export type { RetireRefusal } from "./retire-refused.js";
 export { contractNumber, numberedAs, renumberedSaid } from "./plan-numbers.js";
 export { isNew, landedLinks, linksOf, setsList } from "./plan-links.js";
 export type { PendingPlanChange } from "./plan-links.js";

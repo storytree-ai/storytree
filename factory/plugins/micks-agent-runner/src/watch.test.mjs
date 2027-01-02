@@ -4570,7 +4570,7 @@ const restPull = ({ on = HOME, from = on, sha = "41".repeat(20), state = "open",
   number: 41, state, merged_at, head: { ref: "claude/pr-41", sha, repo: from === null ? null : restRepo(from) }, base: { repo: restRepo(on) },
 });
 
-async function restHandover(t, { pull = restPull(), on = HOME, flags = [], owner, unreadable = false } = {}) {
+async function restHandover(t, { pull = restPull(), on = HOME, flags = [], owner, unreadable = false, refusal } = {}) {
   const home = await mkdtemp(join(tmpdir(), "factory-watch-rest-"));
   t.after(() => removeTemp(home));
   const file = join(home, "agent-pool.json");
@@ -4585,6 +4585,7 @@ async function restHandover(t, { pull = restPull(), on = HOME, flags = [], owner
       return { stdout: JSON.stringify(pull) };
     }
     writes.push(args.slice(2));
+    if (refusal && args[2] === "health") throw new Error(refusal);
     return { stdout: "" };
   };
   try {
@@ -4643,4 +4644,12 @@ test("16.18 · a --keep-open hand-over that cannot read GitHub at all runs no he
   const [wait, hold] = writes;
   assert.deepEqual(wait.slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "event"], text);
   assert.deepEqual(hold, held("claude/cloud-harness"), text);
+});
+
+test("16.18 · a final hand-over that cannot read GitHub at all still runs the health preflight, with no head commit, and when it is refused exits 1 with nothing waited on or held", async (t) => {
+  const refusal = "7.3 · The guarantee has its numbered test";
+  const { code, lines, text, writes } = await restHandover(t, { unreadable: true, refusal });
+  assert.equal(code, 1, text);
+  assert.ok(lines.includes(`could not hand it over through the library either: not handed over: ${refusal}`), text);
+  assert.deepEqual(writes, [["health", "contracts", "increment_one", "--commit", undefined]], `the preflight runs with no head, and nothing is waited on or held: ${text}`);
 });

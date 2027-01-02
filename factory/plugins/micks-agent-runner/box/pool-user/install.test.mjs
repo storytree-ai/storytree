@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
-import { chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
@@ -162,6 +162,28 @@ test("40.1 · malformed arguments, a non-root caller, an absent owner and each m
       noSecrets(done);
     }
   }
+});
+
+async function assertPostgresPrerequisiteRefused(t, what, settings, refusal, probes) {
+  const box = await sandbox(t, settings);
+  const before = await box.snapshot();
+  const done = await box.run(["--apply"]);
+  assert.notEqual(done.status, 0, `${what}: ${done.stdout}`);
+  assert.match(done.stderr, refusal, `${what}: the refusal names the failed PostgreSQL prerequisite`);
+  assert.ok(JSON.stringify(await box.snapshot()) === JSON.stringify(before), `${what}: setup changed fixture files before the prerequisite refusal`);
+  assert.equal(named(done, "useradd").length + named(done, "usermod").length, 0, `${what}: the pool account and subordinate ids are not changed`);
+  assert.equal(named(done, "loginctl").filter((call) => call.words.includes("enable-linger")).length, 0, `${what}: linger is not changed`);
+  const sql = named(done, "psql").map((call) => `${call.words.join(" ")}\n${call.stdin}`).join("\n");
+  for (const probe of probes) assert.match(sql, probe, `${what}: the prerequisite sweep checks the required PostgreSQL state`);
+  noSecrets(done);
+}
+
+test("40.1 · a selected owner without PostgreSQL superuser rights is refused before account, runtime, key, clone, helper or linger mutation", { skip }, async (t) => {
+  await assertPostgresPrerequisiteRefused(t, "the selected owner is not a PostgreSQL superuser", { ownerNotSuperuser: true }, /superuser/i, [/rolsuper/i]);
+});
+
+test("40.1 · an absent storytree_library role is refused before account, runtime, key, clone, helper or linger mutation", { skip }, async (t) => {
+  await assertPostgresPrerequisiteRefused(t, "storytree_library is absent", { missingLibraryRole: true }, /storytree_library/, [/pg_roles/i, /storytree_library/]);
 });
 
 test("40.1 · an absent box/ssh-retry.sh is refused with every other prerequisite present, before either mode mutates anything", { skip }, async (t) => {
@@ -466,6 +488,46 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   assert.equal(new Set(clones.map((call) => call.words.at(-1))).size, 7, "each clone has its own destination");
   assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, "code", "storytree03")), `the storytree checkout is the pool user's: ${text}`);
   assert.ok(clones.some((call) => call.words.at(-1) === join(box.poolHome, ".storytree", "your-factory")), `the voice factory has its fixed clone: ${text}`);
+  const expectedSshConfig = `Host github.com-storytree
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/storytree_deploy
+  IdentitiesOnly yes
+Host github.com-factory
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/factory_deploy
+  IdentitiesOnly yes
+Host github.com-website
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/website_deploy
+  IdentitiesOnly yes
+Host github.com-docflow
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/docflow_deploy
+  IdentitiesOnly yes
+Host github.com-little-forest
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/little_forest_deploy
+  IdentitiesOnly yes
+Host github.com-storytree-bench-slopcode
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/storytree-bench-slopcode_deploy
+  IdentitiesOnly yes
+Host github.com-storytree-bench-lhtb
+  HostName github.com
+  User git
+  IdentityFile ${box.poolHome}/.ssh/storytree-bench-lhtb_deploy
+  IdentitiesOnly yes
+`;
+  const sshConfig = join(box.poolHome, ".ssh", "config");
+  assert.equal(await readFile(sshConfig, "utf8"), expectedSshConfig, "all seven SSH aliases select their own deploy key and no other identity");
+  assert.equal(statSync(sshConfig).mode & 0o777, 0o600, "the SSH alias configuration is private");
+  assert.equal(await readlink(join(box.poolHome, ".storytree", "your-factory", "storytree")), join(box.poolHome, "code", "storytree03"), "the factory clone links to the pool's storytree checkout");
   const sql = done.calls.filter((call) => basename(call.words[0]) === "psql").map((call) => call.stdin).join("\n");
   const beginAt = sql.search(/BEGIN;/i);
   const panicAt = sql.search(/SET SESSION log_min_error_statement\s*=\s*panic/i);
@@ -705,11 +767,15 @@ test("40.4 · rootless Docker setup and info run as the pool user with that user
   }
 });
 
-test("40.4 · a rootless Docker setup tool without docker fails closed rather than reporting successful setup", { skip }, async (t) => {
+test("40.1 · a rootless Docker setup tool without docker refuses before account, runtime, key, clone, helper or linger mutation", { skip }, async (t) => {
   const box = await sandbox(t, { missingDocker: true });
+  const before = await box.snapshot();
   const done = await box.run(["--apply"], { pathOnly: true });
   assert.notEqual(done.status, 0, "the incomplete Docker installation is refused");
   assert.match(done.stderr, /docker is required when dockerd-rootless-setuptool\.sh is installed/);
+  assert.ok(JSON.stringify(await box.snapshot()) === JSON.stringify(before), "the incomplete Docker prerequisite is refused before any setup-owned file changes");
+  assert.equal(named(done, "useradd").length + named(done, "usermod").length, 0, "the pool account and subordinate ids are not changed");
+  assert.equal(named(done, "loginctl").filter((call) => call.words.includes("enable-linger")).length, 0, "linger is not changed");
   assert.equal(named(done, "dockerd-rootless-setuptool.sh").length, 0, "rootless setup does not run without docker");
   assert.equal(named(done, "docker").length, 0, "docker info is not attempted");
 });
@@ -731,7 +797,19 @@ test("40.4 · lanes and repository unit configuration are written before any ena
   assert.ok(configAt >= 0, `the settings command is recorded: ${text}`);
   assert.ok(firstStartAt >= 0, `a fixed helper or receipt unit is started: ${text}`);
   assert.ok(configAt < firstStartAt, `all pool configuration exists before the first unit starts: ${text}`);
-  for (const unit of ["factory-health", "session-manager", "bench-sweep"]) assert.ok(text.includes(unit), `${unit} is installed: ${text}`);
+  const checkout = join(PLUGIN, "..", "..", "..");
+  const units = [
+    ["factory-health.service", join(checkout, "packages", "repo-checks", "box", "factory-health.service")],
+    ["factory-health.timer", join(checkout, "packages", "repo-checks", "box", "factory-health.timer")],
+    ["session-manager.service", join(checkout, "factory", "plugins", "session-manager", "box", "session-manager.service")],
+    ["session-manager.timer", join(checkout, "factory", "plugins", "session-manager", "box", "session-manager.timer")],
+    ["bench-sweep.service", join(checkout, "factory", "plugins", "experiments", "box", "bench-sweep.service")],
+    ["bench-sweep.timer", join(checkout, "factory", "plugins", "experiments", "box", "bench-sweep.timer")]
+  ];
+  for (const [unit, source] of units) {
+    const installed = join(box.poolHome, ".config", "systemd", "user", unit);
+    assert.equal(await readFile(installed, "utf8"), await readFile(source, "utf8"), `${unit} is installed with the repository unit's exact content`);
+  }
   for (const call of named(done, "systemctl")) {
     const words = call.words.join(" ");
     if (/dispatcher|watcher|service-host|storytree-agent|factory-health|session-manager|bench-sweep/.test(words)) {

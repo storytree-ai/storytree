@@ -252,6 +252,23 @@ async function standIn(root, name, args, command = name) {
     console.error(`synthetic failure at ${name}`);
     return 74;
   }
+  if (name === "psql") {
+    const sql = `${args.join(" ")}\n${stdin}`;
+    const superuserProbe = /\brolsuper\b/i.test(sql);
+    const libraryProbe = /\bpg_roles\b/i.test(sql) && /storytree_library/.test(sql);
+    const roleMutation = /CREATE ROLE storytree_agents/i.test(sql);
+    if (!roleMutation && (superuserProbe || libraryProbe)) {
+      const answers = [
+        superuserProbe ? (world.ownerNotSuperuser ? "f" : "t") : "",
+        libraryProbe ? (world.missingLibraryRole ? "f" : "t") : ""
+      ].filter((answer) => answer !== "");
+      console.log(answers.join("|"));
+    }
+    if (roleMutation && (world.ownerNotSuperuser || world.missingLibraryRole)) {
+      console.error(world.ownerNotSuperuser ? "synthetic late role-creation failure: the selected owner is not a PostgreSQL superuser" : "synthetic late role-creation failure: storytree_library is absent");
+      return 1;
+    }
+  }
   if (name === "node" && command !== "node") {
     const done = spawnSync(process.execPath, args, { cwd: process.cwd(), env: process.env, stdio: "inherit" });
     return done.status ?? 1;
@@ -461,6 +478,8 @@ export async function sandbox(t, options = {}) {
     linger: options.linger ?? false,
     lingerNo: options.lingerNo ?? false,
     lingerError: options.lingerError ?? "",
+    ownerNotSuperuser: options.ownerNotSuperuser ?? false,
+    missingLibraryRole: options.missingLibraryRole ?? false,
     failAt: 0
   };
   saveWorld(root, world);

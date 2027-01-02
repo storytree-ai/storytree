@@ -1,15 +1,10 @@
 import type { Pool } from "pg";
 
-import { checkReference, SchemaError, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
+import { checkReference, SchemaError, type SchemaRecord, type RecordStore } from "../../records/index.js";
+import type { Overtaking } from "./overtaken-said.js";
 import type { Overtake } from "./work-in-flight-types.js";
 
-export interface Overtaking {
-  readonly id: string;
-  readonly title: string;
-  readonly date: string;
-  readonly extent: Overtake["extent"];
-  readonly noLongerHolds: string;
-}
+export { overtakenSaid, type Overtaking } from "./overtaken-said.js";
 
 export interface OvertakingMethods {
   overtakenBy(ids: readonly string[]): Promise<ReadonlyMap<string, readonly Overtaking[]>>;
@@ -20,7 +15,7 @@ export function mergedOvertakes(stored: readonly Overtake[] | undefined, given: 
   return [...(stored ?? []).filter(({ increment }) => !replaced.has(increment)), ...given];
 }
 
-export async function checkOvertakes(records: SchemaRecords, overtakes: readonly Overtake[] | undefined, self?: string): Promise<void> {
+export async function checkOvertakes(records: RecordStore, overtakes: readonly Overtake[] | undefined, self?: string): Promise<void> {
   for (const { increment } of overtakes ?? []) {
     if (increment === self) {
       throw new SchemaError("increment", [{ field: "overtakes", problem: `field "overtakes" names ${increment}, this increment itself: an increment overtakes only earlier ones` }]);
@@ -29,16 +24,12 @@ export async function checkOvertakes(records: SchemaRecords, overtakes: readonly
   }
 }
 
-export async function overtakingAtClose(records: SchemaRecords, { id, fields }: SchemaRecord<"increment">, given: readonly Overtake[] | undefined): Promise<{ overtakes?: Overtake[] }> {
+export async function overtakingAtClose(records: RecordStore, { id, fields }: SchemaRecord<"increment">, given: readonly Overtake[] | undefined): Promise<{ overtakes?: Overtake[] }> {
   if (given === undefined) return {};
   await checkOvertakes(records, given, id);
   const overtakes = mergedOvertakes(fields.overtakes, given);
   records.check("increment", { ...fields, overtakes });
   return { overtakes };
-}
-
-export function overtakenSaid({ id, title, date, extent, noLongerHolds }: Overtaking): string {
-  return `Overtaken ${extent === "whole" ? "whole" : "in part"} by ${id} "${title}", landed ${date}: ${noLongerHolds}`;
 }
 
 export function overtakingMethods(pool: Pick<Pool, "query">): OvertakingMethods {

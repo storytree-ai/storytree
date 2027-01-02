@@ -65,7 +65,7 @@ function nodesOf(node: PlanNode): PlanNode[] {
   return [node, ...(node.Plans ?? []).flatMap(nodesOf)];
 }
 
-test("1.1 · a project set up before retired history entries were indexed reads its retired questions, oldest first, after its next open by a plan that neither scans record_event sequentially nor goes through a quarter of it", async () => {
+test("1.1 · a project set up before retired history entries were indexed reads its retired definitions, oldest first, after its next open by a plan that neither scans record_event sequentially nor goes through a quarter of it", async () => {
   const name = uniqueProjectName();
   const entries = 40_000;
   const every = 500;
@@ -87,7 +87,7 @@ test("1.1 · a project set up before retired history entries were indexed reads 
            SELECT n, type, action, type || '_' || lpad(n::text, 12, '0') AS id
              FROM (
                SELECT n,
-                      CASE WHEN n % $2 = 0 THEN 'question' WHEN n % $2 = $2 / 2 THEN 'note' WHEN n % 2 = 0 THEN 'question' ELSE 'increment' END AS type,
+                      CASE WHEN n % $2 = 0 THEN 'definition' WHEN n % $2 = $2 / 2 THEN 'note' WHEN n % 2 = 0 THEN 'definition' ELSE 'research' END AS type,
                       CASE WHEN n % $2 = 0 OR n % $2 = $2 / 2 THEN 'retired' ELSE 'updated' END AS action
                  FROM generate_series(1, $1::int) AS n
              ) AS planned
@@ -106,13 +106,13 @@ test("1.1 · a project set up before retired history entries were indexed reads 
         sent.push(asked);
         return query(...asked);
       }) as typeof reopened.pool.query;
-      const retired = await reopened.records.history({ types: ["question"], actions: ["retired"] });
+      const retired = await reopened.records.history({ types: ["definition"], actions: ["retired"] });
       reopened.pool.query = query as typeof reopened.pool.query;
 
       assert.deepEqual(
         retired.map((entry) => entry.recordId),
-        Array.from({ length: entries / every }, (_, i) => `question_${String((i + 1) * every).padStart(12, "0")}`),
-        "the retired questions, oldest first",
+        Array.from({ length: entries / every }, (_, i) => `definition_${String((i + 1) * every).padStart(12, "0")}`),
+        "the retired definitions, oldest first",
       );
       const reads = sent.filter(([text]) => typeof text === "string" && /FROM record_event/.test(text));
       assert.equal(reads.length, 1, "one statement reads the history");

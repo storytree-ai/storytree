@@ -1,10 +1,10 @@
-import type { SchemaRecords } from "../../records/index.js";
+import type { RecordStore } from "../../records/index.js";
 import type { NewRecord, Pended, PendingChange, PendOptions, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";
 import { isNew, PLAN_TYPES, type ContractWriteOptions, type WorkModel } from "../../map/index.js";
 import type { PlanEdit } from "../../door/commands/plan-hold.js";
 
-export type PlanEditors = Pick<SchemaRecords, "get">
+export type PlanEditors = Pick<RecordStore, "get">
   & Pick<WorkModel, "editStory" | "editCapability" | "editContract" | "editEdge">
   & Pick<WorkInFlight, "editArc" | "editIncrement" | "pendChange" | "trimPending">;
 
@@ -39,7 +39,7 @@ export function heldIncrement(claims: readonly PlanClaim[], session: string): st
   return last === undefined || !claimedOnBranch(last) ? undefined : last.increment;
 }
 
-async function capabilityOf(library: Pick<SchemaRecords, "get">, id: string, pending: readonly PendingChange[] = []): Promise<string | undefined> {
+async function capabilityOf(library: Pick<RecordStore, "get">, id: string, pending: readonly PendingChange[] = []): Promise<string | undefined> {
   const waiting = pending.filter(isNew).find((one) => one.record === id);
   const record = waiting === undefined ? await library.get(id) : { id, type: waiting.type, fields: waiting.after };
   if (record === null) return undefined;
@@ -50,12 +50,12 @@ async function capabilityOf(library: Pick<SchemaRecords, "get">, id: string, pen
   return fields.capability ?? (fields.edge === undefined ? undefined : await capabilityOf(library, fields.edge, pending));
 }
 
-async function listedOn(library: Pick<SchemaRecords, "get">, increment: string): Promise<readonly string[]> {
+async function listedOn(library: Pick<RecordStore, "get">, increment: string): Promise<readonly string[]> {
   const record = await library.get(increment);
   return record?.type === "increment" ? ((record.fields as { capabilities?: string[] }).capabilities ?? []) : [];
 }
 
-export async function refuseHeldPlanWrite(library: Pick<SchemaRecords, "get">, claims: readonly PlanClaim[], session: string, id: string): Promise<string | undefined> {
+export async function refuseHeldPlanWrite(library: Pick<RecordStore, "get">, claims: readonly PlanClaim[], session: string, id: string): Promise<string | undefined> {
   if (session.startsWith("person:")) return undefined;
   const others = claims.filter((claim) => claim.session !== session && claim.holder === "live");
   if (others.length === 0) return undefined;
@@ -90,7 +90,7 @@ export function refuseHeldIncrementEdit(claims: readonly PlanClaim[], session: s
   return `Refused, nothing written: ${increment} is held by ${who}${why}, so another session does not ${change}: the lane builds to the text and the list it took. Append instead (append-body, \`--append-body\`), add capabilities and keep the ones listed, or take other work.`;
 }
 
-export async function refuseSharedCapability(library: Pick<SchemaRecords, "get">, claims: readonly PlanClaim[], session: string, target: string, added: readonly string[]): Promise<string | undefined> {
+export async function refuseSharedCapability(library: Pick<RecordStore, "get">, claims: readonly PlanClaim[], session: string, target: string, added: readonly string[]): Promise<string | undefined> {
   const others = claims.filter((claim) => claim.session !== session && claim.holder === "live" && claim.increment !== undefined && claim.increment !== target);
   for (const claim of others) {
     const listed = await listedOn(library, claim.increment!);
@@ -131,7 +131,7 @@ async function pendHeld(library: PlanEditors, claims: readonly PlanClaim[], sess
 }
 
 export async function holdNewPlan(
-  library: Pick<SchemaRecords, "get"> & Pick<WorkInFlight, "pendNew">,
+  library: Pick<RecordStore, "get"> & Pick<WorkInFlight, "pendNew">,
   claims: readonly PlanClaim[],
   session: string,
   change: NewRecord,
@@ -145,7 +145,7 @@ export async function holdNewPlan(
 }
 
 export async function movePlanContracts(
-  library: Pick<SchemaRecords, "get"> & Pick<WorkInFlight, "pendChanges">,
+  library: Pick<RecordStore, "get"> & Pick<WorkInFlight, "pendChanges">,
   claims: readonly PlanClaim[],
   session: string,
   contracts: readonly string[],
@@ -170,12 +170,12 @@ export function liveSaid(claims: readonly PlanClaim[], session: string, undo: st
   return increment === undefined ? "" : ` It is live now and does not wait on increment ${increment}; if ${increment} closes without landing, undo it with ${undo}.`;
 }
 
-export async function waitingRecord(library: Pick<SchemaRecords, "get">, claims: readonly PlanClaim[], session: string, id: unknown) {
+export async function waitingRecord(library: Pick<RecordStore, "get">, claims: readonly PlanClaim[], session: string, id: unknown) {
   const change = (await heldPending(library, claims, session)).filter(isNew).find((one) => one.record === id);
   return change === undefined ? undefined : { increment: heldIncrement(claims, session)!, change };
 }
 
-export async function heldPending(library: Pick<SchemaRecords, "get">, claims: readonly PlanClaim[], session: string): Promise<readonly PendingChange[]> {
+export async function heldPending(library: Pick<RecordStore, "get">, claims: readonly PlanClaim[], session: string): Promise<readonly PendingChange[]> {
   const increment = heldIncrement(claims, session);
   const record = increment === undefined ? null : await library.get(increment);
   return record?.type === "increment" ? ((record.fields as { pending?: PendingChange[] }).pending ?? []) : [];

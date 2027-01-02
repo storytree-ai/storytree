@@ -1,6 +1,7 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, liveRecord, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, liveRecord, type RecordType, type SchemaRecord, type RecordStore, type WriteOptions } from "../../records/index.js";
 import { VERDICTS } from "../schema.js";
 import { noteTypes } from "../../knowledge/index.js";
+import { RetireRefusedError } from "../../map/index.js";
 import { checkMessageLinks } from "./message-links.js";
 
 export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt" | "retiredByPrep">;
@@ -21,7 +22,7 @@ export interface QuestionEdit {
 
 export type Change<S, F> = F | ((stored: S) => F);
 
-export function changing<S, F, T>(records: SchemaRecords, change: Change<S, F>, write: (fieldsFrom: (stored: S) => F) => Promise<T>, signal?: AbortSignal): Promise<T> {
+export function changing<S, F, T>(records: RecordStore, change: Change<S, F>, write: (fieldsFrom: (stored: S) => F) => Promise<T>, signal?: AbortSignal): Promise<T> {
   return typeof change === "function" ? records.inOneWrite(() => write(change as (stored: S) => F), signal) : write(() => change);
 }
 
@@ -68,24 +69,7 @@ export interface QuestionLease {
   readonly lapsesAt?: string;
 }
 
-const RETIRE_REFUSALS = {
-  heldOn: { kind: "question", why: "hold on it (take it off their heldOn first, or settle it instead)" },
-  dependsOn: { kind: "capability", why: "depend on it (take it off their dependsOn first)" },
-  frontCoverOf: { kind: "capability", why: "name it in their frontCoverOf list (first replace it in each decision's list with the capability or story that took the work, naming the shelves to keep too: an edit of frontCoverOf replaces the whole list)" },
-} as const;
-
-export class RetireRefusedError extends Error {
-  readonly id: string;
-  readonly heldBy: readonly string[];
-
-  constructor(id: string, heldBy: readonly string[], field: keyof typeof RETIRE_REFUSALS = "heldOn") {
-    const { kind, why } = RETIRE_REFUSALS[field];
-    super(`${kind} ${JSON.stringify(id)} cannot be retired: ${heldBy.map((held) => JSON.stringify(held)).join(", ")} ${why}`);
-    this.name = "RetireRefusedError";
-    this.id = id;
-    this.heldBy = [...heldBy];
-  }
-}
+const HELD_ON = { kind: "question", why: "hold on it (take it off their heldOn first, or settle it instead)" } as const;
 
 const QUESTION_WORDING: ReadonlySet<string> = new Set(["title", "stakes", "statement", "context", "options", "analogy", "diagram", "recommendation", "links", "unbuilt", "presenting"]);
 
@@ -106,7 +90,7 @@ const NAMED_ID = /(?<![\w.])[a-z]+_[0-9a-f]{12}\b/g;
 const NAMING_FIELDS = ["title", "stakes", "statement", "context", "options", "analogy", "diagram", "recommendation"] as const;
 
 export async function raiseQuestion(
-  records: SchemaRecords,
+  records: RecordStore,
   parked: (arc: SchemaRecord<"arc">) => boolean,
   question: NewQuestion,
   options?: WriteOptions,
@@ -128,7 +112,7 @@ export async function raiseQuestion(
   );
 }
 
-export function linkNamedEvidence(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+export function linkNamedEvidence(records: RecordStore, id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
   return records.inOneWrite(async () => {
     const question = await liveRecord(records, id, ["question"]);
     if (question === null) return null;
@@ -139,19 +123,19 @@ export function linkNamedEvidence(records: SchemaRecords, id: string, options?: 
   }, options?.signal);
 }
 
-async function namedEvidence(records: SchemaRecords, words: Partial<Record<(typeof NAMING_FIELDS)[number], string | undefined>>): Promise<string[]> {
+async function namedEvidence(records: RecordStore, words: Partial<Record<(typeof NAMING_FIELDS)[number], string | undefined>>): Promise<string[]> {
   const named = new Set(NAMING_FIELDS.flatMap((field) => words[field]?.match(NAMED_ID) ?? []));
   const live: string[] = [];
   for (const id of named) if ((await liveRecord(records, id, evidenceTypes())) !== null) live.push(id);
   return live;
 }
 
-export async function checkQuestion(records: SchemaRecords, id: string, at: Date): Promise<QuestionLease | null> {
+export async function checkQuestion(records: RecordStore, id: string, at: Date): Promise<QuestionLease | null> {
   const question = await liveRecord(records, id, ["question"]);
   return question === null ? null : leaseOf(question, at);
 }
 
-export async function renewQuestion(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+export async function renewQuestion(records: RecordStore, id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) return null;
   if (question.fields.lifecycle === "settled") {
@@ -167,7 +151,7 @@ function refuseUneditable(fields: QuestionEdit): void {
   }
 }
 
-export function editQuestion(records: SchemaRecords, id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+export function editQuestion(records: RecordStore, id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
   return changing(records, change, async (fieldsFrom) => {
     if (typeof change !== "function") refuseUneditable(change);
     const question = await liveRecord(records, id, ["question"]);
@@ -190,11 +174,11 @@ export function editQuestion(records: SchemaRecords, id: string, change: Change<
   }, options?.signal);
 }
 
-export async function questionPrediction(records: SchemaRecords, id: string): Promise<SchemaRecord<"prediction"> | null> {
+export async function questionPrediction(records: RecordStore, id: string): Promise<SchemaRecord<"prediction"> | null> {
   return (await records.list("prediction")).find((prediction) => prediction.fields.question === id) ?? null;
 }
 
-export async function predictQuestion(records: SchemaRecords, id: string, answer: WouldBeAnswer, options?: WriteOptions): Promise<SchemaRecord<"prediction"> | null> {
+export async function predictQuestion(records: RecordStore, id: string, answer: WouldBeAnswer, options?: WriteOptions): Promise<SchemaRecord<"prediction"> | null> {
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) return null;
   if (question.fields.lifecycle === "settled") {
@@ -210,7 +194,7 @@ function recommends(recommendation: string | undefined): boolean {
   return recommendation !== undefined && !/^\s*none\b/i.test(recommendation);
 }
 
-export async function scoreQuestion(records: SchemaRecords, id: string, score: Score, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+export async function scoreQuestion(records: RecordStore, id: string, score: Score, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) return null;
   const name = JSON.stringify(id);
@@ -232,7 +216,7 @@ export async function scoreQuestion(records: SchemaRecords, id: string, score: S
   return (await records.edit(id, { score: fields }, options)) as SchemaRecord<"question"> | null;
 }
 
-export async function prepQuestion(records: SchemaRecords, id: string, prep: Prep, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+export async function prepQuestion(records: RecordStore, id: string, prep: Prep, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) return null;
   if (question.fields.lifecycle === "settled") throw new RangeError(`question ${JSON.stringify(id)} is settled, so it takes no prep mark: the one it has is the record of its prep`);
@@ -241,7 +225,7 @@ export async function prepQuestion(records: SchemaRecords, id: string, prep: Pre
   return (await records.edit(id, { prep: mark }, options)) as SchemaRecord<"question"> | null;
 }
 
-export async function questionDeviation(records: SchemaRecords, since: Date): Promise<QuestionDeviation> {
+export async function questionDeviation(records: RecordStore, since: Date): Promise<QuestionDeviation> {
   const settled = (await records.list("question")).filter(({ fields }) => fields.settledAt !== undefined && Date.parse(fields.settledAt) >= since.getTime());
   const confidence = new Map((await records.list("prediction")).map(({ fields }) => [fields.question, fields.confidence]));
   const tally = (): Record<Verdict, number> => Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0])) as Record<Verdict, number>;
@@ -262,7 +246,7 @@ export async function questionDeviation(records: SchemaRecords, since: Date): Pr
 }
 
 export async function moveQuestion(
-  records: SchemaRecords,
+  records: RecordStore,
   closed: (arc: string) => Promise<boolean>,
   id: string,
   arc: string,
@@ -280,7 +264,7 @@ export async function moveQuestion(
   return (await records.edit(id, { arc }, { ...options, reason })) as SchemaRecord<"question"> | null;
 }
 
-export async function lapsedQuestions(records: SchemaRecords, at: Date): Promise<SchemaRecord<"question">[]> {
+export async function lapsedQuestions(records: RecordStore, at: Date): Promise<SchemaRecord<"question">[]> {
   const lapsed = (await records.list("question"))
     .map((question) => ({ question, lease: leaseOf(question, at) }))
     .filter(({ lease }) => lease.state === "lapsed");
@@ -288,7 +272,7 @@ export async function lapsedQuestions(records: SchemaRecords, at: Date): Promise
   return lapsed.sort((a, b) => runOut(a.lease) - runOut(b.lease) || byCreation(a.question, b.question)).map(({ question }) => question);
 }
 
-export async function settleQuestion(records: SchemaRecords, id: string, settlement: Settlement, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+export async function settleQuestion(records: RecordStore, id: string, settlement: Settlement, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) return null;
   if (question.fields.lifecycle === "settled") throw new RangeError(`question ${JSON.stringify(id)} is already settled`);
@@ -302,15 +286,15 @@ export async function settleQuestion(records: SchemaRecords, id: string, settlem
   }, options)) as SchemaRecord<"question"> | null;
 }
 
-export async function heldOnQuestion(records: SchemaRecords, incrementId: string): Promise<string[]> {
+export async function heldOnQuestion(records: RecordStore, incrementId: string): Promise<string[]> {
   const increment = await liveRecord(records, incrementId, ["increment"]);
   if (increment === null || increment.fields.status === "closed") return [];
   return heldOnOpen(increment, await records.list("question"));
 }
 
-export async function refuseRetiringHeld(records: SchemaRecords, id: string): Promise<void> {
+export async function refuseRetiringHeld(records: RecordStore, id: string): Promise<void> {
   const heldBy = (await records.list("increment")).filter((increment) => increment.fields.heldOn?.includes(id) === true);
-  if (heldBy.length > 0) throw new RetireRefusedError(id, heldBy.sort(byCreation).map((increment) => increment.id));
+  if (heldBy.length > 0) throw new RetireRefusedError(id, heldBy.sort(byCreation).map((increment) => increment.id), HELD_ON);
 }
 
 export function heldOnOpen(

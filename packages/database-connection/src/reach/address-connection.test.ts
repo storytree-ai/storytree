@@ -1,56 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { removeTemp, waitUntil } from "@storytree/test-waits";
+import { removeTemp } from "@storytree/test-waits";
 
 import { saveKey } from "@storytree/keys";
 import pg from "pg";
-import { connect, ConnectionError, connectionString, type Storytree } from "@storytree/library";
 
-import { dropTestDatabases, dropTestRoles, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
-
-const PASSWORD_GROUP = "storytree_password_auth";
-const PASSWORD_LINE = `host all +${PASSWORD_GROUP} all scram-sha-256`;
-
-async function createPasswordRole(name: string, password: string): Promise<void> {
-  const file = await withTestClient(async (client) => {
-    await client.query(`DO $$ BEGIN CREATE ROLE ${PASSWORD_GROUP} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
-    await client.query(`CREATE ROLE "${name}" LOGIN CREATEDB PASSWORD '${password}' IN ROLE ${PASSWORD_GROUP}`);
-    return (await client.query<{ hba_file: string }>("SHOW hba_file")).rows[0]!.hba_file;
-  });
-  const rules = readFileSync(file, "utf8");
-  if (!rules.split(/\r?\n/).includes(PASSWORD_LINE)) {
-    const next = `${file}.${process.pid}.next`;
-    writeFileSync(next, `${PASSWORD_LINE}\n${rules}`);
-    await replace(next, file);
-    await withTestClient((client) => client.query("SELECT pg_reload_conf()"));
-  }
-  await waitUntil(async () => {
-    const wrong = new URL(address(name));
-    wrong.password = "not-the-password";
-    const probe = new pg.Client({ connectionString: wrong.href });
-    const asked = await probe.connect().then(() => false, (error: unknown) => (error as { code?: unknown }).code === "28P01");
-    await probe.end().catch(() => {});
-    return asked;
-  }, 10_000, `the test server to take up ${PASSWORD_LINE}`);
-}
-
-async function replace(from: string, to: string): Promise<void> {
-  await waitUntil(() => {
-    try {
-      renameSync(from, to);
-      return true;
-    } catch (error) {
-      const code = (error as { code?: unknown }).code;
-      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw error;
-      return false;
-    }
-  }, 10_000, `${to} to be free to replace`);
-}
+import { createTestRole, dropTestDatabases, dropTestRoles, testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { addressServer, connectionString } from "./address.js";
+import { ConnectionError } from "./connection-error.js";
+import { localServer, type ServerAccess } from "./server.js";
 
 function address(user: string, port?: number): string {
   const url = new URL(testServerUrl());
@@ -75,50 +38,47 @@ async function closedPort(): Promise<number> {
   return port;
 }
 
-test("28.19 a library at a Postgres address, its password the postgres key, opens, writes and reads a project", async () => {
-  const run = uniqueProjectName();
-  const [role, project, keys] = [`${run}-pw`, `${run}-address`, home()];
-  let storytree: Storytree | undefined;
+async function asking(server: ServerAccess): Promise<unknown> {
   try {
-    await createPasswordRole(role, "right-secret");
-    saveKey("postgres", "right-secret", { home: keys });
-    storytree = await connect({ address: address(role) });
-    const library = await storytree.openProject(project);
-    await library.addStory({ title: "Reached by address", description: "Its password a key." });
-    assert.deepEqual((await library.projectTree()).stories.map((story) => story.title), ["Reached by address"]);
-  } finally {
-    await storytree?.close();
-    await dropTestDatabases([`storytree_${project}`]);
-    await dropTestRoles([role]);
-    await removeTemp(keys);
+    return await server.admin.query("SELECT 1");
+  } catch (error) {
+    throw server.explain(error);
   }
-});
+}
 
-test("28.10 a local password URL still opens admin and project connections through SCRAM", async () => {
+test("2.3 · a local password URL still opens admin and project connections through SCRAM", async () => {
   const run = uniqueProjectName();
-  const [role, project] = [`${run}-local`, `${run}-scram`];
-  let storytree: Storytree | undefined;
+  const [role, database] = [`${run}-local`, `storytree_${run}-scram`];
+  let server: ServerAccess | undefined;
   try {
-    await createPasswordRole(role, "synthetic-local-secret");
+    await createTestRole(role, { createdb: true, password: "synthetic-local-secret" });
     const url = new URL(address(role));
     url.password = "synthetic-local-secret";
-    storytree = await connect({ url: url.href });
-    const library = await storytree.openProject(project);
-    await library.addStory({ title: "Authenticated locally", description: "SCRAM on both pools." });
-    assert.ok((await storytree.listProjects()).includes(project));
-    assert.deepEqual((await library.projectTree()).stories.map((story) => story.title), ["Authenticated locally"]);
+    server = localServer(new URL(url.href));
+    await server.admin.query(`CREATE DATABASE "${database}"`);
+    const project = server.pool(database);
+    try {
+      await project.query("CREATE TABLE story (title text)");
+      await project.query("INSERT INTO story VALUES ('Authenticated locally')");
+      assert.deepEqual((await project.query("SELECT title, current_user AS who FROM story")).rows, [{ title: "Authenticated locally", who: role }]);
+    } finally {
+      await project.end();
+    }
+    assert.deepEqual((await server.admin.query("SELECT datname FROM pg_database WHERE datname = $1", [database])).rows, [{ datname: database }]);
   } finally {
-    await storytree?.close();
-    await dropTestDatabases([`storytree_${project}`]);
+    await server?.admin.end();
+    server?.close();
+    await dropTestDatabases([database]);
     await dropTestRoles([role]);
   }
 });
 
-test("28.20 with no password saved for the library, connecting is refused saying how to save one, before reaching the server", async () => {
+test("2.8 · with no password saved for the library, connecting is refused saying how to save one, before reaching the server", async () => {
   const keys = home();
   try {
-    await assert.rejects(
-      connect({ address: address("someone", await closedPort()) }),
+    const port = await closedPort();
+    assert.throws(
+      () => addressServer(address("someone", port)),
       (error: unknown) => {
         assert.ok(error instanceof ConnectionError, String(error));
         assert.equal(error.problem, "no-password");
@@ -132,16 +92,16 @@ test("28.20 with no password saved for the library, connecting is refused saying
   }
 });
 
-test("28.21 a refused password and an unreachable host are each their own refusal, never showing the password", async () => {
+test("2.9 · a refused password and an unreachable host are each their own refusal, never showing the password", async () => {
   const run = uniqueProjectName();
   const [role, keys] = [`${run}-pw`, home()];
-  const opened: Storytree[] = [];
+  const opened: ServerAccess[] = [];
   try {
-    await createPasswordRole(role, "right-secret");
+    await createTestRole(role, { createdb: true, password: "right-secret" });
     saveKey("postgres", "wrong-secret", { home: keys });
-    const refused = await connect({ address: address(role) });
+    const refused = addressServer(address(role));
     opened.push(refused);
-    await assert.rejects(refused.listProjects(), (error: unknown) => {
+    await assert.rejects(asking(refused), (error: unknown) => {
       assert.ok(error instanceof ConnectionError, String(error));
       assert.equal(error.problem, "password");
       assert.ok(!error.message.includes("wrong-secret"), error.message);
@@ -149,27 +109,28 @@ test("28.21 a refused password and an unreachable host are each their own refusa
       return true;
     });
 
-    const away = await connect({ address: address(role, await closedPort()) });
+    const away = addressServer(address(role, await closedPort()));
     opened.push(away);
-    await assert.rejects(away.listProjects(), (error: unknown) => {
+    await assert.rejects(asking(away), (error: unknown) => {
       assert.ok(error instanceof ConnectionError, String(error));
       assert.equal(error.problem, "unreachable");
       assert.ok(!error.message.includes("wrong-secret"), error.message);
       return true;
     });
   } finally {
-    await Promise.allSettled(opened.map((storytree) => storytree.close()));
+    await Promise.allSettled(opened.map((server) => server.admin.end()));
+    for (const server of opened) server.close();
     await dropTestRoles([role]);
     await removeTemp(keys);
   }
 });
 
-test("28.23 the library's connection string, signed in with its password, reaches the database it names; a library with no password saved is refused", async () => {
+test("2.10 · the library's connection string, signed in with its password, reaches the database it names; a library with no password saved is refused", async () => {
   const run = uniqueProjectName();
   const [role, keys] = [`${run}-pw`, home()];
   assert.throws(() => connectionString({ address: address(role) }), (error: unknown) => error instanceof ConnectionError && error.problem === "no-password");
   try {
-    await createPasswordRole(role, "right-secret");
+    await createTestRole(role, { createdb: true, password: "right-secret" });
     saveKey("postgres", "right-secret", { home: keys });
     const signedIn = connectionString({ address: address(role) }, "template1");
     assert.equal(new URL(signedIn).password, "right-secret");

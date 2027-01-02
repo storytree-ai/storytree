@@ -9,7 +9,7 @@ import { removeTemp, retryStep } from "@storytree/test-waits";
 
 import { schemaMerged } from "./schema-merged.js";
 
-test("1.29 · the schema counts as merged outside a checkout or in a bundle, or when its last change is on origin/main with nothing uncommitted", async (t: TestContext) => {
+test("3.2 · the schema counts as merged outside a checkout or in a bundle, or when its last change is on origin/main with nothing uncommitted", async (t: TestContext) => {
   const retryTest = { diagnostic: (message: string) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) };
   const unanswered = (error: unknown) => /did not answer/.test((error as { message?: unknown } | null | undefined)?.message as string);
   const read = (target: string) => retryStep(retryTest, "schemaMerged", () => {
@@ -65,7 +65,7 @@ const SLOW_LIMIT_MS = 1500;
 const SLOW_GIT = ["#!/bin/sh", 'if [ "$3 $4" = "$SLOW_GIT_CALL" ]; then exec sleep 60; fi', 'PATH="$REAL_PATH" exec git "$@"', ""].join("\n");
 
 for (const slowed of ["rev-parse --show-toplevel", "check-ignore --quiet", "ls-files --error-unmatch", "status --porcelain", "rev-parse --verify", "merge-base --is-ancestor"]) {
-  test(`1.29 · a git call (${slowed}) that does not answer within its time limit gives merged false saying git did not answer, and does not throw`, { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
+  test(`3.2 · a git call (${slowed}) that does not answer within its time limit gives merged false saying git did not answer, and does not throw`, { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "schema-merged-slow-"));
     try {
       const bin = path.join(folder, "bin");

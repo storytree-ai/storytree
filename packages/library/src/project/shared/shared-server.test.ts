@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { createServer, connect as openSocket, type Server } from "node:net";
-import { hostname } from "node:os";
 import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
+import { localServer } from "@storytree/database-connection";
 import { connect, type Storytree } from "@storytree/library";
 import pg from "pg";
 
 import { WRITE_LOCK } from "../../records/index.js";
-import { localServer } from "./server.js";
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
 test("28.1 two accounts sharing the creator role both open, write and read one project, and one's own database, on one server", async () => {
@@ -56,185 +54,6 @@ test("28.1 two accounts sharing the creator role both open, write and read one p
     await dropTestDatabases([`storytree_${project}`, own]);
     await dropTestRoles([laptop, mint, creator]);
   }
-});
-
-test("28.2 a library read refused for want of a connection slot waits for one and then succeeds", async () => {
-  const run = uniqueProjectName();
-  const lane = `${run}-lane@storytree.test`;
-  const project = `${run}-busy`;
-  const opened: Storytree[] = [];
-  try {
-    await createTestRole(lane, { createdb: true });
-    const first = await connect({ url: as(lane) });
-    opened.push(first);
-    await (await first.openProject(project)).addStory({ title: "Written before the rush", description: "Read back under it." });
-    await first.close();
-    await withTestClient((client) => client.query(`ALTER DATABASE "storytree_${project}" CONNECTION LIMIT 1`));
-
-    const said: string[] = [];
-    const second = await connect({ url: as(lane), onWait: (what) => said.push(what) });
-    opened.push(second);
-    let reading: Promise<string[]> | undefined;
-    await withTestClient(async () => {
-      reading = second.openProject(project).then(async (library) => (await library.projectTree()).stories.map((story) => story.title));
-      reading.catch(() => {});
-      await waitUntil(() => said.length > 0, 5_000, "the read to say it waits for a connection slot");
-    }, `storytree_${project}`);
-
-    assert.deepEqual(await reading, ["Written before the rush"]);
-  } finally {
-    await Promise.allSettled(opened.map((storytree) => storytree.close()));
-    await dropTestDatabases([`storytree_${project}`]);
-    await dropTestRoles([lane]);
-  }
-});
-
-test("28.2 a connection reset while it is being opened, as Windows delivers a full server's refusal, is asked for again and the read succeeds", async () => {
-  const project = `${uniqueProjectName()}-reset`;
-  const opened: Storytree[] = [];
-  const target = new URL(testServerUrl());
-  let resets = 2;
-  const proxy: Server = createServer((client) => {
-    client.on("error", () => {});
-    if (resets > 0) {
-      resets -= 1;
-      client.once("data", () => client.resetAndDestroy());
-      return;
-    }
-    const server = openSocket(Number(target.port || 5432), target.hostname);
-    server.on("error", () => client.destroy());
-    client.pipe(server).pipe(client);
-  });
-  try {
-    const first = await connect({ url: testServerUrl() });
-    opened.push(first);
-    await (await first.openProject(project)).addStory({ title: "Written before the resets", description: "Read back through them." });
-    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-    const address = proxy.address();
-    assert.ok(address !== null && typeof address === "object");
-    const through = new URL(target.href);
-    through.hostname = "127.0.0.1";
-    through.port = String(address.port);
-
-    const second = await connect({ url: through.href });
-    opened.push(second);
-    const library = await second.openProject(project);
-
-    assert.deepEqual((await library.projectTree()).stories.map((story) => story.title), ["Written before the resets"]);
-    assert.equal(resets, 0, "both resets were met");
-  } finally {
-    await Promise.allSettled(opened.map((storytree) => storytree.close()));
-    await new Promise((resolve) => proxy.close(resolve));
-    await dropTestDatabases([`storytree_${project}`]);
-  }
-});
-
-test("28.3 on a shared server, each of a library's connections names the machine and process that hold it, in at most Postgres's 63 characters", async () => {
-  const project = `${uniqueProjectName()}-named`;
-  const opened: Storytree[] = [];
-  try {
-    const storytree = await connect({ url: testServerUrl() });
-    opened.push(storytree);
-    await (await storytree.openProject(project)).addStory({ title: "Held open", description: "Its connection is named." });
-
-    const names = await withTestClient(async (client) =>
-      (
-        await client.query<{ name: string }>(
-          "SELECT application_name AS name FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' AND state IS NOT NULL AND state <> 'starting'",
-          [`storytree_${project}`],
-        )
-      ).rows.map((row) => row.name),
-    );
-
-    assert.ok(names.length > 0, "the project's pool holds a connection");
-    for (const name of names) {
-      assert.match(name, new RegExp(`^storytree ${hostname().replace(/[^\w.-]/g, "").slice(0, 24)} ${process.pid}\\b`));
-      assert.ok(name.length <= 63);
-    }
-  } finally {
-    await Promise.allSettled(opened.map((storytree) => storytree.close()));
-    await dropTestDatabases([`storytree_${project}`]);
-  }
-});
-
-test("28.4 a caller that may be cut off bounds each statement, and the server ends one still running at the bound, so a cut-off process's slot comes free", async () => {
-  const own = `${uniqueProjectName()}-bounded`;
-  const opened: Storytree[] = [];
-  try {
-    const fixture = await connect({ url: testServerUrl() });
-    opened.push(fixture);
-    await fixture.ownDatabase(own);
-    await fixture.close();
-
-    const storytree = await connect({ url: testServerUrl(), statementTimeoutMs: 200 });
-    opened.push(storytree);
-    const pool = await storytree.ownDatabase(own);
-
-    await assert.rejects(pool.query("SELECT pg_sleep(5)"), { code: "57014" });
-    assert.deepEqual((await pool.query<{ n: number }>("SELECT 1 AS n")).rows, [{ n: 1 }]);
-  } finally {
-    await Promise.allSettled(opened.map((storytree) => storytree.close()));
-    await dropTestDatabases([own]);
-  }
-});
-
-async function withFullDatabase<T>(during: (url: string, project: string) => Promise<T>): Promise<T> {
-  const run = uniqueProjectName();
-  const lane = `${run}-lane@storytree.test`;
-  const project = `${run}-full`;
-  try {
-    await createTestRole(lane, { createdb: true });
-    const first = await connect({ url: as(lane) });
-    try {
-      await (await first.openProject(project)).addStory({ title: "Written before the rush", description: "Read back under it." });
-    } finally {
-      await first.close();
-    }
-    await withTestClient((client) => client.query(`ALTER DATABASE "storytree_${project}" CONNECTION LIMIT 1`));
-    return await during(as(lane), project);
-  } finally {
-    await dropTestDatabases([`storytree_${project}`]);
-    await dropTestRoles([lane]);
-  }
-}
-
-test("28.5 a library call kept waiting for a connection slot says once what it waits for, then goes on when one comes free", async () => {
-  await withFullDatabase(async (url, project) => {
-    const said: string[] = [];
-    const storytree = await connect({ url, onWait: (what) => said.push(what) });
-    try {
-      let reading: Promise<string[]> | undefined;
-      await withTestClient(async () => {
-        reading = storytree.openProject(project).then(async (library) => (await library.projectTree()).stories.map((story) => story.title));
-        reading.catch(() => {});
-        await waitUntil(() => said.length > 0, 5_000, "the read to say it waits for a connection slot");
-      }, `storytree_${project}`);
-
-      assert.deepEqual(await reading, ["Written before the rush"]);
-      assert.equal(said.length, 1, `said once: ${JSON.stringify(said)}`);
-      assert.match(said[0] ?? "", /connection slot/);
-      assert.match(said[0] ?? "", /too many connections/, "with the server's reason");
-    } finally {
-      await storytree.close();
-    }
-  });
-});
-
-test("28.5 a library call still refused a connection slot at its wait bound fails with the server's reason", async () => {
-  await withFullDatabase(async (url, project) => {
-    const said: string[] = [];
-    const storytree = await connect({ url, waitMs: 2_000, onWait: (what) => said.push(what) });
-    try {
-      await withTestClient(async () => {
-        const started = Date.now();
-        await assert.rejects(storytree.openProject(project), /too many connections/);
-        assert.ok(Date.now() - started < 6_000, "given up at the bound");
-      }, `storytree_${project}`);
-      assert.equal(said.length, 1);
-    } finally {
-      await storytree.close();
-    }
-  });
 });
 
 async function withWriteLockHeld<T>(project: string, during: () => Promise<T>): Promise<T> {

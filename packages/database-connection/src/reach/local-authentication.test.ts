@@ -8,7 +8,7 @@ import { localServer } from "./server.js";
 const password = "synthetic-local-password-:@/#?% with spaces";
 
 for (const method of ["cleartext", "MD5"] as const) {
-  test(`28.10 local admin and project pools reject ${method} authentication without sending credentials`, async () => {
+  test(`2.3 · local admin and project pools reject ${method} authentication without sending credentials`, async () => {
     const sockets = new Set<Socket>();
     const closed: Promise<void>[] = [];
     const received: Buffer[] = [];
@@ -62,7 +62,7 @@ for (const method of ["cleartext", "MD5"] as const) {
   });
 }
 
-test("28.10 a local password URL refuses a listener that skips authentication, sending it no query", async () => {
+test("2.3 · a local password URL refuses a listener that skips authentication, sending it no query", async () => {
   const sockets = new Set<Socket>();
   const received: Buffer[] = [];
   const peer = createServer((socket) => {

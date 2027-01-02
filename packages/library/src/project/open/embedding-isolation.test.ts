@@ -7,6 +7,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import { addressServer } from "@storytree/database-connection";
+import { saveKey } from "@storytree/keys";
 import { removeTemp } from "@storytree/test-waits";
 
 import pg from "pg";
@@ -141,6 +143,26 @@ test("14.10 · server domains follow pg endpoint overrides, user and TLS trust w
     assert.notEqual(identity({ host: "victim.invalid", user: "one@example.invalid" }), identity({ host: "victim.invalid", user: "two@example.invalid" }));
   } finally {
     await Promise.all(pools.map(pool => pool.end()));
+  }
+});
+
+test("14.10 · a wss:// server's pool has a vector server identity of 64 hex characters", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "storytree-vector-wss-"));
+  const before = process.env.STORYTREE_HOME;
+  process.env.STORYTREE_HOME = home;
+  try {
+    for (const name of ["postgres", "cf-access-client-id", "cf-access-client-secret"]) saveKey(name, `synthetic-${name}`, { home });
+    const server = addressServer("wss://someone@library.test/postgres");
+    try {
+      assert.match(vectorServerIdentity(server.admin), /^[0-9a-f]{64}$/);
+    } finally {
+      await server.admin.end();
+      server.close();
+    }
+  } finally {
+    if (before === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = before;
+    await removeTemp(home);
   }
 });
 

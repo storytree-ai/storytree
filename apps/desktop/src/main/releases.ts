@@ -26,10 +26,6 @@ export function installedApp(): boolean {
   return thisInstallation().installed;
 }
 
-export function releasesInstall(): boolean {
-  return installedApp();
-}
-
 function markerText(markerFile: string | undefined): string {
   return markerFile === undefined ? "" : readFileSync(markerFile, "utf8");
 }

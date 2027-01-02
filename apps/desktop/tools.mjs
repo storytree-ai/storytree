@@ -78,7 +78,7 @@ export function stageEmbeddingRuntime(outdir, platform = process.platform, arch 
     if (name === "onnxruntime-node") {
       const native = `bin/napi-v6/${platform}/${arch}`;
       mkdirSync(path.join(dest, native), { recursive: true });
-      const library = { win32: "onnxruntime.dll", linux: "libonnxruntime.so.1", darwin: "libonnxruntime.1.dylib" }[platform];
+      const library = { win32: "onnxruntime.dll", linux: "libonnxruntime.so.1" }[platform];
       if (!library) throw new Error(`Unsupported embedding runtime platform: ${platform}`);
       for (const entry of ["onnxruntime_binding.node", library]) copy(`${native}/${entry}`);
     }

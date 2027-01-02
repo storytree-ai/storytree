@@ -68,7 +68,7 @@ import { parseArgs } from "../main/args.js";
 import { answerAppEvents } from "../main/app-events.js";
 import { iconColourway } from "../main/app-icon.js";
 import { createTrayIcon, createWindowIcon } from "../main/tray-icon.js";
-import { channelChoice, followReleases, installedApp, registerInstalledAppUpdate, releasesInstall } from "../main/releases.js";
+import { channelChoice, followReleases, installedApp, registerInstalledAppUpdate } from "../main/releases.js";
 import { keepDrawingThroughGpuResets } from "../main/gpu-resets.js";
 import { askToReportErrors, mainErrorRecords, reportBox } from "../main/main-error-records.js";
 import { packagedBuild } from "../main/packaged-build.js";
@@ -342,7 +342,7 @@ function answerSettings(page: PageHandlers) {
     seedWriting,
     backups: () => backups,
   });
-  const installing = installChoice({ available: !args.smoke && releasesInstall(), file: path.join(home.dir, "install-choice.json") });
+  const installing = installChoice({ available: !args.smoke && installedApp(), file: path.join(home.dir, "install-choice.json") });
   const channels = channelChoice(home.dir, args.smoke);
   const quiet = quietMoment({
     launchedAt: Date.now(),

@@ -26,12 +26,14 @@ What is his, on top of the copy:
   (`sudo install -m 755 <file> /usr/local/sbin/storytree-planned-restart`; a unit into `/etc/systemd/system`, then
   `sudo systemctl daemon-reload`). `drain` (Sundays 04:30, the pool's quietest hours) writes `pool-stop`, waits for
   running sessions and reboots; `resume` (at boot) lets the pool take work again; both log to `planned-restart.log` in
-  the lanes folder. A missed run (box off at 04:30) is not caught up later in the day. The drain waits up to 150 minutes
-  for running sessions, and its service may run for 3 h.
-  `PLANNED_RESTART_USER`, `PLANNED_RESTART_HOME`, `POLL_SEC` and `WAIT_MIN` override `mickh`, `/home/<user>`, 60 s and
-  150 min. The user timers it stops start sessions or heavy runs, and come back at boot because they are enabled. It
-  counts as running what the pool counts as an engine (`isEngine` in `src/queue.mjs`), runner stages that have not
-  started theirs and a lag window's `lag-box.mjs tick`. Once the dispatcher has ended it stops the service host, since
+  the lanes folder. A missed run (box off at 04:30) is not caught up later in the day. The drain waits up to 150 minutes.
+  If a lag window's tick is then the only thing running, it moves that limit once, to 270 minutes from the drain's
+  start; at the limit it otherwise skips the restart. Its service may run for 5 h.
+  `PLANNED_RESTART_USER`, `PLANNED_RESTART_HOME`, `POLL_SEC`, `WAIT_MIN` and `LAG_WAIT_MIN` override `mickh`,
+  `/home/<user>`, 60 s, 150 min and 270 min. The user timers it stops start sessions or heavy runs, and come back at
+  boot because they are enabled. It counts as running what the pool counts as an engine (`isEngine` in
+  `src/queue.mjs`), runner stages that have not started theirs and a lag window's `lag-box.mjs tick`. Once the
+  dispatcher has ended it stops the service host, since
   the watcher ignores `pool-stop`; running sessions go on, and one may start the watcher again (a hand-over does), so at
   every later look the drain sends a live watcher's process group TERM. It writes the resume marker straight after its
   own `pool-stop`, so any later boot, after a crash mid-drain too, lets the pool go. It removes `pool-stop` only while

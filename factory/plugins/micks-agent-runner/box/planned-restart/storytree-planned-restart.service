@@ -4,4 +4,4 @@ Description=storytree: drain the agent pool, then reboot the box (planned restar
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/storytree-planned-restart drain
-TimeoutStartSec=3h
+TimeoutStartSec=5h

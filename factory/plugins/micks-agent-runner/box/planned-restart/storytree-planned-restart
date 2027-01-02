@@ -8,24 +8,26 @@ STOP=$L/pool-stop
 MARK=$L/planned-restart.resume
 LOG=$L/planned-restart.log
 WAIT_MIN=${WAIT_MIN:-150}
+LAG_WAIT_MIN=${LAG_WAIT_MIN:-270}
 POLL_SEC=${POLL_SEC:-60}
 HOST=storytree-host.service
 TIMERS="session-manager.timer stable-acceptance.timer factory-health.timer storytree-lag-box.timer"
 LAG_STOP=''
+LAG_TICK='lag-box[.]mjs tick( |$)'
 
 as_user() { runuser -u "$U" -- "$@"; }
 log() { as_user sh -c 'printf "%s %s\n" "$(date -Is)" "$1" >> "$2"' _ "$*" "$LOG"; }
 user_ctl() { systemctl --user --machine="$U@.host" "$@" >/dev/null 2>&1; }
 ours_stop() { grep -q 'by planned-restart' "$STOP" 2>/dev/null; }
-lag_ticking() { ps -u "$U" -o pid=,args= | grep -Eq 'lag-box\.mjs tick( |$)'; }
+lag_ticking() { ps -u "$U" -o pid=,args= | grep -Eq "$LAG_TICK"; }
 
 busy() {
-  ps -u "$U" -o pid=,args= | awk '{
+  ps -u "$U" -o pid=,args= | awk -v tick="$LAG_TICK" -v only="${1-}" '{
     i = 2; n = $i; sub(/.*\//, "", n); sub(/\.(exe|cmd|js)$/, "", n)
     if (tolower(n) ~ /^node[0-9]*$/) { i = 3; n = $i; sub(/.*\//, "", n); sub(/\.(exe|cmd|js)$/, "", n) }
     v = $(i + 1)
     if ((n == "claude" && (v == "-p" || v == "--print")) || (n == "codex" && (v == "exec" || v == "e"))) { print $1; next }
-    if ($0 ~ /runner\.mjs run |lag-box\.mjs tick( |$)/) print $1
+    if ($0 ~ /runner\.mjs run / || (only != "sessions" && $0 ~ tick)) print $1
   }' | tr '\n' ' '
 }
 
@@ -76,7 +78,8 @@ drain() {
   user_ctl stop $TIMERS
   log "drain: stopped user timers ($TIMERS)"
 
-  local deadline=$(( $(date +%s) + WAIT_MIN * 60 )) running watcher host_stopped=0 empty=0
+  local started=$(date +%s) limit=$WAIT_MIN running watcher host_stopped=0 empty=0
+  local deadline=$(( started + limit * 60 ))
   while :; do
     running=$(busy)
     if ! dispatcher_alive && [ "$host_stopped" = 0 ]; then
@@ -91,9 +94,14 @@ drain() {
     if [ -z "$running" ] && [ "$host_stopped" = 1 ] && [ -z "$watcher" ]; then empty=$((empty + 1)); else empty=0; fi
     [ "$empty" -ge 2 ] && break
     if [ "$(date +%s)" -ge "$deadline" ]; then
-      log "drain: not drained after $WAIT_MIN min (busy: ${running:-none}; dispatcher alive: $(dispatcher_alive && echo yes || echo no)); restart skipped"
-      undo
-      return 0
+      if [ "$limit" = "$WAIT_MIN" ] && [ "$host_stopped" = 1 ] && [ -n "$running" ] && [ -z "$(busy sessions)" ]; then
+        limit=$LAG_WAIT_MIN deadline=$(( started + LAG_WAIT_MIN * 60 ))
+        log "drain: only the lag window's tick is running after $WAIT_MIN min; moved the limit once to $limit min from the drain's start"
+      else
+        log "drain: not drained after $limit min (busy: ${running:-none}; dispatcher alive: $(dispatcher_alive && echo yes || echo no)); restart skipped"
+        undo
+        return 0
+      fi
     fi
     sleep "$POLL_SEC"
   done

@@ -13,7 +13,7 @@ test("3.11 The desktop app's first launch asks for no factory folder: setting up
   t.after(() => removeTemp(dir));
   const unused = async () => { throw new Error("not used here"); };
   const launch = (storytreeHome: string) => setupHelpActions({
-    licenseFile: "", storytreeHome, chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); },
+    licenseFile: "", storytreeHome, chooseFolder: unused, copyText: unused, library: () => { throw new Error("not used here"); },
   });
 
   const home = path.join(dir, ".storytree", "0.3");
@@ -36,7 +36,7 @@ test("3.12 The app reads this computer's factory folder and imports or switches 
   const unused = async () => { throw new Error("not used here"); };
   let picked: string | undefined;
   const home = path.join(dir, ".storytree", "0.3");
-  const actions = setupHelpActions({ licenseFile: "", storytreeHome: home, chooseFolder: async () => picked, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
+  const actions = setupHelpActions({ licenseFile: "", storytreeHome: home, chooseFolder: async () => picked, copyText: unused, library: () => { throw new Error("not used here"); } });
 
   assert.deepEqual(await actions.factoryFolder(), { folder: path.join(dir, ".storytree", "your-factory"), chosen: false }, "storytree's own, made as the app starts");
   assert.equal(await actions.chooseFactory(), null, "a cancelled picker changes nothing");

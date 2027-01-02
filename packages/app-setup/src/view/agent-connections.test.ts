@@ -17,7 +17,7 @@ test("3.5 the first-run guide says Codex waits for the user to trust storytree's
   const codexHome = path.join(dir, ".codex");
   mkdirSync(codexHome, { recursive: true });
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome, codexHome, chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome, codexHome, chooseFolder: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
 
   assert.deepEqual(await help.agentConnections(), []);
   registerHooks({ codex: codexHome }, { node: process.execPath, script: path.join(dir, "storytree-hook.mjs") });
@@ -48,7 +48,7 @@ test("3.13 the guide's agents are the ones this computer runs, connected only wh
     throw new Error("not installed");
   };
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome, chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: own, connections: { home: user, env: {}, run } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome, chooseFolder: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: own, connections: { home: user, env: {}, run } });
   const listed = async () => {
     const offered = await help.agentsToConnect();
     assert.ok(Array.isArray(offered), "an installed copy is offered its agents");
@@ -77,7 +77,7 @@ test("3.13 a copy the installer did not deliver (no delivery record, no agent to
   t.after(() => removeTemp(dir));
   const user = path.join(dir, "user");
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: path.join(dir, "app", "agent-tools"), connections: { home: user, env: {}, run: unused } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: path.join(dir, "app", "agent-tools"), connections: { home: user, env: {}, run: unused } });
 
   const offered = await help.agentsToConnect();
   assert.ok(!Array.isArray(offered), "no list of agents to connect to tools that are not there");
@@ -94,7 +94,7 @@ test("3.20 an agent that has not answered within the search's bound reaches the 
   for (const file of [process.platform === "win32" ? "node.exe" : "node", "storytree-mcp.mjs"]) writeFileSync(path.join(own, file), "");
   const run: RunHarness = (executable) => executable === "claude" ? new Promise<string>(() => {}) : Promise.reject(new Error("not installed"));
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: own, connections: { home: user, env: {}, run, probeTimeoutMs: 50 } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: own, connections: { home: user, env: {}, run, probeTimeoutMs: 50 } });
 
   const offered = await help.agentsToConnect();
   assert.ok(Array.isArray(offered));
@@ -115,7 +115,7 @@ test("3.5 the first-run guide looks for Codex's hooks in the folder CODEX_HOME n
   process.env.HOME = user;
   process.env.USERPROFILE = user;
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
   const hook = { node: process.execPath, script: path.join(dir, "storytree-hook.mjs") };
   const states = async () => (await help.agentConnections()).map((connection) => `${connection.agent}: ${connection.state}`);
 

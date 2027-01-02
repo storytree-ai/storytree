@@ -26,7 +26,7 @@ test("3.3 a project added from the app and one set up in its folder (by the term
   });
   const picked = path.join(dir, fromApp);
   mkdirSync(picked);
-  const actions = setupHelpActions({ licenseFile: "", storytreeHome: home, chooseFolder: async () => picked, openExternal: async () => {}, copyText: async () => {}, library: () => library });
+  const actions = setupHelpActions({ licenseFile: "", storytreeHome: home, chooseFolder: async () => picked, copyText: async () => {}, library: () => library });
 
   assert.equal((await actions.addProject())?.project, fromApp);
   const folder = path.join(dir, "elsewhere");

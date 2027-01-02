@@ -97,6 +97,21 @@ test("7.29 · a storytree family the CLI lacks, a command no usage line of its f
   assert.ok(names.includes("storytree arc nope") && names.includes("storytree nofamily"), names.join(", "));
 });
 
+test("7.29 · behind env, a NAME=\"quoted value\" word, time, timeout, sudo or a keyword, a missing pnpm script and a missing storytree family, command or flag are reported as the bare command's are, and present ones are not", (t) => {
+  const commands = [
+    "pnpm nope", "pnpm storytree arc nope2", "storytree nofamily", "storytree arc list --nope",
+    "pnpm lint", "pnpm storytree arc list", "storytree arc increment show inc --json",
+  ];
+  const missing = ["--nope", "pnpm nope", "storytree arc nope2", "storytree nofamily"];
+  const forms = ["", "env A=1 ", 'A="x y" ', "time ", "timeout 600 ", "sudo ", "then "];
+  const found = forms.map((before) => [before, reported(t, commands.map((command) => `- \`${before}${command}\``))]);
+  assert.deepEqual(Object.fromEntries(found), Object.fromEntries(forms.map((before) => [before, missing])));
+});
+
+test("7.29 · a missing path inside a quoted argument of another command is reported", (t) => {
+  assert.deepEqual(reported(t, ['- `bash -c "node packages/gone.mjs"`']), ["packages/gone.mjs"]);
+});
+
 test("7.29 · with no usage given no storytree command is checked or reported, while a missing path and a missing pnpm script still are", (t) => {
   const root = plant(t, { "CLAUDE.md": "- `storytree nofamily` `storytree arc nope --nope` `packages/nope/x.mjs` `pnpm nope`\n" });
   assert.deepEqual(staleRefs(root, undefined).map(({ name }) => name).sort(), ["packages/nope/x.mjs", "pnpm nope"]);

@@ -384,20 +384,30 @@ test("1.17 the acceptance run sweeps a stopped run's leftover users before it no
   } finally { await removeTemp(r.root); }
 });
 
-test("1.17 the acceptance run reads the user's feedback and test command from a reply that sets them in markdown bold, and runs its evidence in the folder the user's turns built", { skip }, async () => {
-  const reply = "Done.\n\n**FEEDBACK TITLE:** Setup was smooth\n**FEEDBACK:** The doctor said I was signed out.\n**TEST COMMAND:** `npm test`";
-  const r = acceptance("", ["feedback", "verify"], {
+test("1.17 the acceptance run reads the user's test command from a reply that sets it in markdown bold, and runs its evidence in the folder the user's turns built", { skip }, async () => {
+  const reply = "Done.\n\nThe tip calculator is built.\n**TEST COMMAND:** `npm test`";
+  const r = acceptance("", ["verify"], {
     "turn-1.summary.json": JSON.stringify({ project: "D:\\work\\tip-calculator", reply: "built" }),
     "turn-2.summary.json": JSON.stringify({ reply }),
   });
   try {
     assert.equal(r.status, 0, r.log);
     const said = (file: string) => readFileSync(path.join(r.out, "steps", file), "utf8").trim();
-    assert.equal(said("feedback-title.txt"), "Setup was smooth");
-    assert.equal(said("feedback-body.txt"), "The doctor said I was signed out.");
     assert.equal(said("test-command.txt"), "npm test");
     assert.equal(said("project.txt"), "D:\\work\\tip-calculator");
-    assert.ok(r.calls.some((call) => /scp .*project\.txt/.test(call)), "the found folder goes to the laptop: " + r.calls.join("\n"));
+    for (const file of [/scp .*test-command\.txt/, /scp .*project\.txt/]) assert.ok(r.calls.some((call) => file.test(call)), `${file} goes to the laptop: ` + r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.17 the acceptance run's default phases go from before to judge with no feedback step, and nothing of feedback is sent to the laptop or typed into the app", { skip }, async () => {
+  const r = acceptance("signed in: yes", []);
+  try {
+    assert.deepEqual([...r.log.matchAll(/^\[[^\]]+\] phase (\S+)$/gm)].map((line) => line[1]), [
+      "before", "upgrade-user", "upgrade-prepare", "upgrade-install", "upgrade-seed", "upgrade", "upgrade-check", "upgrade-after",
+      "user", "prepare", "signin", "install", "app", "setup", "turn1", "shots1", "turn2", "verify", "after", "judge",
+    ], r.log);
+    assert.deepEqual(r.calls.filter((call) => /feedback/i.test(call)), []);
+    assert.ok(r.calls.includes("judged"), r.calls.join("\n"));
   } finally { await removeTemp(r.root); }
 });
 

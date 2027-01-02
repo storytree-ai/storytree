@@ -1,6 +1,5 @@
 import type { AgentOnOffer, SetupHelpBridge } from "./bridge.js";
 import type { JourneyBridge } from "../journey-events/bridge.js";
-import { draftSaid, feedbackText } from "../journey-events/feedback.js";
 import type { SetupLine } from "../setup/index.js";
 import { addedSentence } from "./add-project.js";
 import { guideOffered, rememberGuideDismissed } from "./first-run.js";
@@ -31,7 +30,6 @@ export function mountSetupHelp(host: HTMLElement, bridge: SetupHelpBridge & Part
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => panel.querySelector<T>(selector)!;
   const help: Help = { bridge, panel, stopped: () => stopped, get };
   const checkStatus = get("[data-check-status]");
-  const feedbackStatus = get("[data-feedback-status]");
   function page(name: string): void {
     for (const node of panel.querySelectorAll<HTMLElement>("[data-content]")) node.hidden = node.dataset.content !== name;
     for (const node of panel.querySelectorAll<HTMLElement>("[data-page]")) node.setAttribute("aria-pressed", String(node.dataset.page === name));
@@ -39,14 +37,12 @@ export function mountSetupHelp(host: HTMLElement, bridge: SetupHelpBridge & Part
     if (name === "license") void showLicense(help);
     if (name === "guide") { void showAgents(help); void offerAgents(help); }
   }
-  wireFeedbackForm(help, feedbackStatus);
   get("[data-request]").textContent = recoveryRequest;
   get("[data-recover]").addEventListener("click", () => { void copyPrepared(help, recoveryRequest, checkStatus); });
   wireSetupCheck(help, checkStatus);
   get("[data-guide-add-project]").addEventListener("click", () => { void addFromGuide(help); });
   get("[data-license-retry]").addEventListener("click", () => { void showLicense(help); });
   for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-page]")) button.addEventListener("click", () => page(button.dataset.page!));
-  get("[data-feedback]").addEventListener("click", () => { page("feedback"); get<HTMLInputElement>("[name=title]").focus(); });
   function open(): void {
     if (stopped || !panel.hidden) return;
     panel.hidden = false; launch?.setAttribute("aria-expanded", "true");
@@ -96,29 +92,17 @@ function helpPanelHtml(embedded: boolean | undefined, platform: GuidePlatform | 
     <nav class="setup-help-nav" aria-label="Help pages">
       <button type="button" data-page="guide" aria-pressed="true">First-run guide</button>
       <button type="button" data-page="license" aria-pressed="false">License</button>
-      <button type="button" data-page="feedback" aria-pressed="false">Send feedback</button>
     </nav>
     <div data-content="guide"><div class="setup-help-agents" data-agents role="status" hidden></div>${guideFor(platform)}
       <div class="setup-help-actions"><button type="button" data-check>${ACTIONS.checkFolder}</button><button type="button" data-recover>${ACTIONS.copyRequest}</button></div>
       <p data-check-status role="status"></p>
       <div class="setup-help-diagnostics" data-diagnostics hidden></div>
       <details><summary>Request to paste into your agent</summary><p data-request></p></details>
-      <p>Need help or have a suggestion? Use <button type="button" data-feedback>Send feedback</button> to prepare a GitHub issue.</p>
     </div>
     <div data-content="license" hidden><h3>Apache License 2.0</h3>
       <p>This copy travels with the app and is available offline.</p>
       <p data-license-status role="status"></p><button type="button" data-license-retry hidden>Retry reading license</button>
       <pre data-license></pre>
-    </div>
-    <div data-content="feedback" hidden><h3>Prepare a GitHub issue</h3>
-      <p>Review your message here, then open a draft on storytree-ai/storytree. You need a GitHub account to submit a public issue. Include only what you want to share.</p>
-      <p>Only the title and message you write are included. Project contents, paths, transcripts and logs are never attached automatically.</p>
-      <form data-feedback-form>
-        <label>Title<input name="title" required autocomplete="off"></label>
-        <label>Message<textarea name="body" required></textarea></label>
-        <div class="setup-help-actions"><button type="submit">Open GitHub draft</button><button type="button" data-copy-feedback>Copy prepared text</button></div>
-      </form>
-      <p data-feedback-status role="status"></p>
     </div>`;
 }
 
@@ -236,7 +220,7 @@ async function showLicense({ bridge, get }: Help): Promise<void> {
     say(licenseStatus, "");
   } catch (error) {
     console.error("app-setup help: the shipped license could not be read", error);
-    say(licenseStatus, "The shipped license could not be read. Try again or report the problem using Send feedback.", true);
+    say(licenseStatus, "The shipped license could not be read. Try again.", true);
     retry.hidden = false;
   }
 }
@@ -244,35 +228,6 @@ async function showLicense({ bridge, get }: Help): Promise<void> {
 async function copyPrepared({ bridge }: Help, text: string, status: HTMLElement): Promise<void> {
   try { await bridge.copyHelpText(text); say(status, "Copied. Paste the text where you want to use it."); }
   catch (error) { console.error("app-setup help: the text could not be copied", error); say(status, "Could not copy. Select and copy the text shown here, or try again.", true); }
-}
-
-function wireFeedbackForm(help: Help, feedbackStatus: HTMLElement): void {
-  const { bridge, get } = help;
-  const form = get<HTMLFormElement>("[data-feedback-form]");
-  const submit = get<HTMLButtonElement>("[type=submit]");
-  const draft = () => ({ title: get<HTMLInputElement>("[name=title]").value, body: get<HTMLTextAreaElement>("[name=body]").value });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled = true;
-    say(feedbackStatus, "Opening your draft…");
-    void (async () => {
-      try {
-        const result = await bridge.openFeedbackDraft(draft());
-        const opened = result.status === "opened";
-        say(feedbackStatus, draftSaid(result), !opened);
-        submit.textContent = opened ? "Open GitHub draft" : "Retry opening draft";
-      } catch (error) {
-        console.error("app-setup feedback: the GitHub draft could not be opened", error);
-        say(feedbackStatus, `The draft could not be opened: ${messageOf(error)}. Check the title and message, then retry or copy your prepared text.`, true);
-        submit.textContent = "Retry opening draft";
-      } finally { submit.disabled = false; }
-    })();
-  });
-  form.addEventListener("input", () => {
-    if (!submit.disabled) { say(feedbackStatus, ""); submit.textContent = "Open GitHub draft"; }
-  });
-  get("[data-copy-feedback]").addEventListener("click", () => { void copyPrepared(help, feedbackText(draft()), feedbackStatus); });
 }
 
 function diagnosticsList(lines: readonly SetupLine[]): HTMLUListElement {

@@ -6,7 +6,7 @@ export const inWorkspace = (file) => WORKSPACE_ROOTS.some((base) => file.startsW
 export const DOCS = "docs/";
 export const WORKFLOWS = ".github/workflows/";
 const WORKFLOW_TOKEN = /(?<![\w./-])\.github\/workflows[\w./*-]*/g;
-export const GUIDANCE = ["CLAUDE.md", "AGENTS.md", ".claude/agents/", ".codex/agents/", ".agents/skills/"];
+export const GUIDANCE = ["CLAUDE.md", "AGENTS.md", ".claude/agents/", ".claude/skills/", ".codex/agents/", ".agents/skills/"];
 export const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 export const RELATIVE_PATH = /["'`](\.{1,2}\/[^"'`$\r\n]*)["'`]/g;
 export const ROOTED = /\b(?:join|resolve)\(\s*[\w.]+(?:\(\))?\s*,\s*((?:["'`][^"'`$\r\n]*["'`]\s*,\s*)*["'`][^"'`$\r\n]*["'`])/g;

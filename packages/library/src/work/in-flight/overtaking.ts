@@ -1,15 +1,10 @@
 import type { Pool } from "pg";
 
 import { checkReference, SchemaError, type SchemaRecord, type RecordStore } from "../../records/index.js";
+import type { Overtaking } from "./overtaken-said.js";
 import type { Overtake } from "./work-in-flight-types.js";
 
-export interface Overtaking {
-  readonly id: string;
-  readonly title: string;
-  readonly date: string;
-  readonly extent: Overtake["extent"];
-  readonly noLongerHolds: string;
-}
+export { overtakenSaid, type Overtaking } from "./overtaken-said.js";
 
 export interface OvertakingMethods {
   overtakenBy(ids: readonly string[]): Promise<ReadonlyMap<string, readonly Overtaking[]>>;
@@ -35,10 +30,6 @@ export async function overtakingAtClose(records: RecordStore, { id, fields }: Sc
   const overtakes = mergedOvertakes(fields.overtakes, given);
   records.check("increment", { ...fields, overtakes });
   return { overtakes };
-}
-
-export function overtakenSaid({ id, title, date, extent, noLongerHolds }: Overtaking): string {
-  return `Overtaken ${extent === "whole" ? "whole" : "in part"} by ${id} "${title}", landed ${date}: ${noLongerHolds}`;
 }
 
 export function overtakingMethods(pool: Pick<Pool, "query">): OvertakingMethods {

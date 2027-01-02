@@ -1,5 +1,6 @@
 import type { ReadingKind, WriteOptions } from "../records/index.js";
-import { overtakenSaid, type OvertakingMethods } from "./in-flight/overtaking.js";
+import { overtakenSaid } from "./in-flight/overtaken-said.js";
+import type { OvertakingMethods } from "./in-flight/overtaking.js";
 import type { VerbInputs } from "../verbs/verb.js";
 import type { WorkInFlight } from "./in-flight/work-in-flight.js";
 import { openQuestion } from "./questions/open-question.js";

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { HealthRecord } from "../../map/index.js";
-import { BACKENDS, later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
+import { later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
 import type { FieldsOf } from "../../records/index.js";
 import { arcMessages } from "../in-flight/arc-messages.js";
+import { BACKENDS } from "../in-flight/testing/work-in-flight.js";
 import { WorkInFlight } from "../in-flight/work-in-flight.js";
 import { fyiMethods } from "../questions/fyi-inbox.js";
 import { VerdictTelling } from "./verdict-telling.js";
@@ -265,7 +266,9 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
     const recheck = await flight.addIncrement({ arc: arc.id, title: "Re-check the plus address", objective: "Do it", body: "The steps.", links: [sibling.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
     const unreleased = await fyis();
-    await new HealthRecord(records, work, new VerdictTelling(records)).recordVerified(sibling.id, "failing", { by: "a run with no work in flight" });
+    const telling = new VerdictTelling(records);
+    const alone = { afterVerdict: telling.afterVerdict.bind(telling), routed: async () => new Set<string>(), parked: async () => new Map<string, never>(), openWork: async () => new Map<string, never>() };
+    await new HealthRecord(records, work, alone).recordVerified(sibling.id, "failing", { by: "a run with no work in flight" });
     assert.equal((await fyis()).length, unreleased.length + 1, "a writer with no work in flight tells the red but releases nothing");
     const [releasing, ...others] = await flight.tellUntold(from);
     assert.deepEqual(others, []);

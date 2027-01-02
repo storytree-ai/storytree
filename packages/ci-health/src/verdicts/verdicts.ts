@@ -3,7 +3,7 @@ import "@storytree/map/code-survey";
 import { packageFolders } from "@storytree/map/package-of";
 import type { TestResult } from "../run-results/run-results.js";
 
-type PlannedContract = { readonly id: string; readonly title: string; readonly provedBy?: readonly string[] };
+type PlannedContract = { readonly id: string; readonly title: string; readonly provedBy?: readonly string[]; readonly proof?: { readonly by: string } };
 
 export type PlanTree = {
   readonly stories: readonly { readonly id: string; readonly title: string; readonly plugin?: string; readonly mapped?: { readonly folders: readonly string[] }; readonly folders?: readonly string[]; readonly capabilities: readonly { readonly id: string; readonly title: string; readonly covers?: readonly string[]; readonly contracts: readonly PlannedContract[] }[]; readonly edges?: readonly { readonly contracts: readonly PlannedContract[] }[] }[];

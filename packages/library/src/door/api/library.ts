@@ -1,10 +1,10 @@
-import { healthPruneMethods, healthRunMethods, type HealthPruneMethods, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
+import { healthPruneMethods, healthRunMethods, type HealthPruneMethods, type HealthReactionsStep, type PlanPendingStep, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
 import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type SnapshotPage, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
 import type { Pool } from "pg";
-import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, linkingInAll, naming, type Naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, linkingInAll, naming, type Naming, type RecordType, type SchemaRecord, stepsNamed, type WriteOptions } from "../../records/index.js";
 
 import { functionDescriptionMethods, type FunctionDescriptionMethods } from "../../knowledge/search/function-descriptions.js";
-import { fyiMethods, overtakingMethods, type OvertakingMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../../work/index.js";
+import { flightOn, fyiMethods, overtakingMethods, type OvertakingMethods, type FyiNote, type SurveyOptions, type WorkInFlight, type WorkSurvey } from "../../work/index.js";
 import { arcMessages as readArcMessages, type ArcMessage } from "../../work/in-flight/arc-messages.js";
 
 export interface Storytree {
@@ -29,7 +29,7 @@ const FROM_FLIGHT = [
   "addWait", "removeWait", "waitHolds", "addWaitFor", "removeWaitFor", "waitsFor", "holds", "tellUntold", "investigateFlake",
   "raiseQuestion", "settleQuestion", "questions", "heldOnQuestion", "checkQuestion", "renewQuestion", "editQuestion", "linkNamedEvidence", "moveQuestion", "lapsedQuestions",
   "predictQuestion", "questionPrediction", "scoreQuestion", "prepQuestion", "questionDeviation", "retireQuestionByRule", "questionsRetiredByRule",
-] as const satisfies readonly (keyof Project["flight"])[];
+] as const satisfies readonly (keyof WorkInFlight)[];
 const FROM_HEALTH = ["reportHealth", "recordVerified", "recordVerifiedAll", "recordObserved", "recordUnclaimed", "markVerifiedPending", "health", "healthHistory"] as const satisfies readonly (keyof Project["health"])[];
 const FROM_KNOWLEDGE = [
   "recordDecision", "setDecisionNumberFloor", "embedTexts",
@@ -42,7 +42,7 @@ const FROM_DATA = ["counts", "latestChanges", "findByTitle", "decisionNumbered"]
 export interface Library
   extends Pick<Project["records"], (typeof FROM_RECORDS)[number]>,
     Pick<Project["work"], (typeof FROM_WORK)[number]>,
-    Pick<Project["flight"], (typeof FROM_FLIGHT)[number]>,
+    Pick<WorkInFlight, (typeof FROM_FLIGHT)[number]>,
     Pick<Project["health"], (typeof FROM_HEALTH)[number]>,
     Pick<Project["knowledge"], (typeof FROM_KNOWLEDGE)[number]>,
     Pick<Project["lineage"], (typeof FROM_LINEAGE)[number]>,
@@ -101,6 +101,7 @@ async function emptyArcs(pool: Project["pool"], arcs: readonly string[]): Promis
 }
 
 function libraryOf(project: Project): Library {
+  const flight = flightOn(project.records, project.work);
   let factory: Library | undefined;
   const reached = new Map<Project, Library>();
   const other = (opened: Project): Library => {
@@ -114,7 +115,7 @@ function libraryOf(project: Project): Library {
     identity: project.identity,
     ...take(project.records, FROM_RECORDS),
     ...take(project.work, FROM_WORK),
-    ...take(project.flight, FROM_FLIGHT),
+    ...take(flight, FROM_FLIGHT),
     ...take(project.health, FROM_HEALTH),
     ...take(project.knowledge, FROM_KNOWLEDGE),
     ...take(project.lineage, FROM_LINEAGE),
@@ -130,23 +131,24 @@ function libraryOf(project: Project): Library {
     factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= { ...libraryOf(project.factory), close: async () => undefined })),
     reach: async (name) => other(await project.reach(name)),
     reachAll: async () => (await project.reachAll()).map((each) => (each.opened === undefined ? each : { project: each.project, opened: other(each.opened) })),
-    workSurvey: (at, options) => project.flight.workSurvey(at, { ...options, empty: (arcs) => emptyArcs(project.pool, arcs) }),
+    workSurvey: (at, options) => flight.workSurvey(at, { ...options, empty: (arcs) => emptyArcs(project.pool, arcs) }),
     async projectTree(options) {
-      const parked = await project.flight.parkedCapabilities();
+      const parked = await stepsNamed<HealthReactionsStep>("health reactions")[0]?.on(project.records, project.work).parked();
       if (options?.pendingOf === undefined || !couldBeId(options.pendingOf)) return project.health.annotate(undefined, parked);
       const tree = await project.work.projectTree();
-      return project.health.annotate((await project.flight.withPending(options.pendingOf, tree)) ?? tree, parked);
+      const pending = stepsNamed<PlanPendingStep>("plan pending")[0];
+      return project.health.annotate((await pending?.over(project.records, options.pendingOf, tree)) ?? tree, parked);
     },
     healthWorklist: (options) => project.health.worklist({ ...(options?.changed === undefined ? {} : { changed: options.changed }), ...(options?.named === undefined ? {} : { named: options.named }), ...(options?.plugins === undefined ? {} : { plugins: options.plugins }) }),
     ...pluginRecordMethods(project),
     inOneWrite: (work, options) => project.transactions.inOneWrite(work, options?.signal),
     async retireQuestion(id, reason, options) {
       if (!couldBeId(id)) return null;
-      return project.flight.retireQuestion(id, reason, options);
+      return flight.retireQuestion(id, reason, options);
     },
     async retire(id, reason, options) {
       if (!couldBeId(id)) return;
-      await project.flight.retire(id, reason, options);
+      await flight.retire(id, reason, options);
     },
     changesSince: (cursor, filter) => changesSince(project.records, cursor, filter),
     ...fyiMethods(project.records),

@@ -67,6 +67,26 @@ export interface ParkedOn {
   readonly title: string;
 }
 
+export interface OpenIncrement {
+  increment: string;
+  title: string;
+  active?: true;
+  waits?: OpenWait[];
+}
+
+export type OpenWait =
+  | { kind: "work"; on: string; title: string; state?: "active" | "ready" }
+  | { kind: "claim"; on: string; title: string }
+  | { kind: "question"; on: string }
+  | { kind: "owner" | "event"; note: string };
+
+declare module "../../map/health/health-record.js" {
+  interface PartWork {
+    parkedOn?: ParkedOn[];
+    openWork?: OpenIncrement[];
+  }
+}
+
 export interface ParkOptions extends WriteOptions {
   readonly until?: string;
 }

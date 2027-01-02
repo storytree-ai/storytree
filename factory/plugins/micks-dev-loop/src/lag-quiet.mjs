@@ -5,10 +5,12 @@ import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { poolConfig } from "micks-agent-runner/pool-config";
+
 import { heavyLockOf } from "./reach.mjs";
 
 const { heavyLockBusy } = await heavyLockOf().module();
-export const BOX = path.join(homedir(), "storytree-lanes", "lag-box");
+export const BOX = path.join(poolConfig().lanesDir, "lag-box");
 const QUIET_EVERY_MS = 60_000;
 
 function headlessEngine(args) {

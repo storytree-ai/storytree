@@ -477,7 +477,7 @@ test("6.3 · `schedule prep-wake --precheck` hands the launcher an unprepped que
 
 async function withCloudHome(box: { home: string }, fetchStub: typeof fetch, body: () => Promise<void>): Promise<void> {
   await mkdir(path.join(box.home, ".storytree"), { recursive: true });
-  await writeFile(path.join(box.home, ".storytree", "agent-pool.json"), JSON.stringify({ cloud: { enabled: true, cap: 3, trigger: "trig_01abc" }, engines: { claude: { active: true } } }));
+  await writeFile(path.join(box.home, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/storytree-lanes", cloud: { enabled: true, cap: 3, trigger: "trig_01abc" }, engines: { claude: { active: true } } }));
   await writeFile(path.join(box.home, ".storytree", "secrets.json"), JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-x" }));
   const saved = { config: process.env.AGENT_POOL_CONFIG, fetch: globalThis.fetch };
   delete process.env.AGENT_POOL_CONFIG;

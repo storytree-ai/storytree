@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -63,8 +64,17 @@ export async function poolCloud(home: string = homeDir()): Promise<PoolCloud | u
   return { trigger, token, cap: typeof cloud.cap === "number" ? cloud.cap : 2 };
 }
 
+export async function poolLanes(home: string = homeDir()): Promise<string> {
+  if (process.env.LANES_DIR) return process.env.LANES_DIR;
+  const named = process.env.AGENT_POOL_CONFIG;
+  const file = named || path.join(home, ".storytree", "agent-pool.json");
+  const pool = await readJson(file);
+  const unnamed = named || existsSync(file) ? "~/.storytree/agent-pool" : "~/storytree-lanes";
+  return expanded(typeof pool?.lanes === "string" ? pool.lanes : unnamed, home);
+}
+
 export async function liveCloudLanes(home: string = homeDir()): Promise<number> {
-  const ledger = await readJson(path.join(home, "storytree-lanes", "pool-cloud.json"));
+  const ledger = await readJson(path.join(await poolLanes(home), "pool-cloud.json"));
   return Array.isArray(ledger?.lanes) ? (ledger.lanes as readonly { readonly state?: unknown }[]).filter((lane) => lane?.state === "live").length : 0;
 }
 

@@ -351,11 +351,11 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
 
 export async function saveBrief(pool: Pool, brief: Brief, digest?: string, checkouts: readonly ReadCheckout[] = []): Promise<void> {
   await inTransaction(pool, async (client) => {
+    await fileApart(client, brief.project, brief.change, brief.apart ?? []);
     await client.query(
       `INSERT INTO quality_briefs (project, change, iteration, brief, drill, slice, size, digest) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (project, change, iteration) DO UPDATE SET brief = EXCLUDED.brief, at = now(), size = EXCLUDED.size, digest = EXCLUDED.digest`,
       [brief.project, brief.change, brief.iteration, JSON.stringify(checkouts.length === 0 ? brief : { ...brief, checkouts }), isDrill(brief.change), brief.slice ?? "whole", briefText(brief).length, digest ?? null],
     );
-    await fileApart(client, brief.project, brief.change, brief.apart ?? []);
   });
 }

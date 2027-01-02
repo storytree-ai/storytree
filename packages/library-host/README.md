@@ -181,6 +181,30 @@ database owner's role so the owner itself makes every grant. Its final query che
 `may_act_as_owner` and `may_create` must be false. Until the cloud environment's `PGUSER` and
 `PGPASSWORD` name it, cloud sessions still sign in as `storytree_library`.
 
+The fifth file, `cloud-session-measure-readings-grants.sql`, lets a cloud lane read stored
+measure readings, as `storytree code-measures story` does (contract 3.10 of Code measures runs
+the file as written, with only its database, account and project names filled in). It grants
+`CONNECT` on `storytree-measure-readings`, `USAGE` on schema `public` and `SELECT` on
+`storytree_setup`, `measure_readings` and `measure_recordings`, and enables row-level security on
+the last two, so the account reads only the rows of the project named in `cloud_project`. The
+owner's account owns the tables and passes through. The account adds, changes and removes no row
+and changes no table: it neither owns the tables nor may act as their owner, and the explicit
+`REVOKE CREATE ON SCHEMA public FROM PUBLIC` refuses it table creation. The file is safe to run
+again. Run it on Mint from the repository root, over the local socket as the box's own account,
+and `study-role.mjs` again right after it, since a table row-secured after that script's last run
+shows the study role no rows until it is:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d storytree-measure-readings -v cloud_role=storytree_cloud \
+  -v cloud_project=storytree -f packages/library-host/src/cloud-session-measure-readings-grants.sql
+node packages/library-host/src/study-role.mjs --dry-run
+node packages/library-host/src/study-role.mjs
+```
+
+Without `cloud_role` or `cloud_project`, the first statement fails and nothing changes. The file's
+final query checks the result: `may_connect`, `reads` and `rls` must be true; `writes`,
+`may_act_as_owner` and `may_create` must be false.
+
 How much of the server both CI roles may hold is `ci-role-limits.sql`: connection
 limits, a 60-second statement timeout, a 1 GB temporary-file limit, an idle-session
 timeout, and no temporary tables for PUBLIC. Only a superuser may set some of

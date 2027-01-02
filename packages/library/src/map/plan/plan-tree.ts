@@ -70,7 +70,7 @@ export interface ArcNode {
   stories: string[];
 }
 
-type PlanRecord = SchemaRecord<"story" | "capability" | "contract" | "arc">;
+type PlanRecord = SchemaRecord<"story" | "capability" | "contract">;
 type GroupedRecord = PlanRecord | SchemaRecord<"edge">;
 type NodeHead = Pick<StoryNode, "id" | "title" | "description">;
 
@@ -79,7 +79,7 @@ export interface PlanLists {
   readonly capabilities: SchemaRecord<"capability">[];
   readonly contracts: SchemaRecord<"contract">[];
   readonly edges: SchemaRecord<"edge">[];
-  readonly arcs: SchemaRecord<"arc">[];
+  readonly arcs: ArcNode[];
   readonly anchor: Anchor | undefined;
 }
 
@@ -124,7 +124,7 @@ export function treeOf({ stories, capabilities, contracts, edges, arcs, anchor }
           }
         : {}),
     })),
-    arcs: arcs.sort(byCreation).map((arc) => ({ ...nodeOf(arc), stories: [...(arc.fields.stories ?? [])] })),
+    arcs,
   };
 }
 

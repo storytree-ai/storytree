@@ -11,25 +11,28 @@
 #   phases, in order: before upgrade-user upgrade-prepare upgrade-install upgrade-seed upgrade upgrade-check
 #   upgrade-after user prepare signin install app setup turn1 shots1 turn2 feedback verify after judge
 #   (default all; naming some reruns only those, for a run's repair). Evidence stays out of the repository's
-#   history: by default ~/storytree-lanes/stable-acceptance/<UTC stamp>-<version>/.
+#   history: by default stable-acceptance/<UTC stamp>-<version>/ in the pool's lanes folder.
 #   The previous stable is STABLE_ACCEPTANCE_PREVIOUS (0.3.N), kept in the folder for a repair.
 # Exit 0 only when the judge says PASS and the run's last UPGRADE: line says PASS; 4 when the run's user is not signed
 # in, which judges nothing (PRECONDITION:).
 set -uo pipefail
 VERSION=${1:?usage: run.sh <0.3.N> [evidence folder] [phase...]}
 [[ $VERSION =~ ^0\.3\.[1-9][0-9]*$ ]] || { echo "not a 0.3.<n> version: $VERSION" >&2; exit 2; }
-OUT=${2:-$HOME/storytree-lanes/stable-acceptance/$(date -u +%Y%m%dT%H%M%SZ)-$VERSION}
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [[ -z ${2:-} || -z ${STABLE_ACCEPTANCE_HOST:-} || -z ${STABLE_ACCEPTANCE_TOKEN_FILE:-} ]]; then
+  LANES=$(node "$HERE/../../../../../factory/plugins/micks-agent-runner/src/lanes-folder.mjs") || exit 2
+fi
+OUT=${2:-$LANES/stable-acceptance/$(date -u +%Y%m%dT%H%M%SZ)-$VERSION}
 shift $(( $# >= 2 ? 2 : 1 ))
 PHASES=${*:-before upgrade-user upgrade-prepare upgrade-install upgrade-seed upgrade upgrade-check upgrade-after user prepare signin install app setup turn1 shots1 turn2 feedback verify after judge}
 # The laptop's ssh name, kept on this box beside the runs rather than in the repository.
-HOST=${STABLE_ACCEPTANCE_HOST:-$(cat "$HOME/storytree-lanes/stable-acceptance/host")}
-[[ -n $HOST ]] || { echo "no laptop to run on: set STABLE_ACCEPTANCE_HOST or write its ssh name to ~/storytree-lanes/stable-acceptance/host" >&2; exit 2; }
+HOST=${STABLE_ACCEPTANCE_HOST:-$(cat "$LANES/stable-acceptance/host")}
+[[ -n $HOST ]] || { echo "no laptop to run on: set STABLE_ACCEPTANCE_HOST or write its ssh name to $LANES/stable-acceptance/host" >&2; exit 2; }
 PORT=9333
-HERE=$(cd "$(dirname "$0")" && pwd)
 # The user's Claude Code signs in with a long-lived token made once for these runs (`claude setup-token`), kept on
 # this box and put in the run's folder only for its life. Never a copy of anyone's sign-in: on 2026-10-16 a copied
 # sign-in refreshed in a trial user rotated the token it came from, and the laptop's own Claude Code was signed out.
-TOKEN=${STABLE_ACCEPTANCE_TOKEN_FILE:-$HOME/storytree-lanes/secrets/stable-acceptance.claude-token}
+TOKEN=${STABLE_ACCEPTANCE_TOKEN_FILE:-$LANES/secrets/stable-acceptance.claude-token}
 mkdir -p "$OUT/steps" "$OUT/ev" "$OUT/upgrade"
 # A name of its own each run: a removed user's profile folder stays until the laptop restarts (user.ps1).
 [[ -s $OUT/user ]] || echo "st-${VERSION#0.3.}-$(date -u +%m%d%H%M)" > "$OUT/user"

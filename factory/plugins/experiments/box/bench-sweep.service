@@ -4,6 +4,4 @@ Description=storytree: sweep closed studies' benches
 [Service]
 Type=oneshot
 WorkingDirectory=%h/code/storytree03
-ExecStart=/bin/bash -c 'command -v pnpm >/dev/null || PATH="$$(ls -d "$$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$$PATH"; exec pnpm -s storytree experiment bench sweep --apply'
-StandardOutput=append:%h/storytree-lanes/sweep/bench-sweep.log
-StandardError=append:%h/storytree-lanes/sweep/bench-sweep.log
+ExecStart=/bin/bash -c 'command -v pnpm >/dev/null || PATH="$$(ls -d "$$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$$PATH"; lanes=$$(node factory/plugins/micks-agent-runner/src/lanes-folder.mjs) && exec pnpm -s storytree experiment bench sweep --apply >>"$$lanes/sweep/bench-sweep.log" 2>&1'

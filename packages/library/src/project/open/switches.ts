@@ -39,6 +39,10 @@ export class SwitchedRecords extends SchemaRecords {
     return this.#records.get(id);
   }
 
+  override getNote(id: string): Promise<SchemaRecord | null> {
+    return this.#records.getNote(id);
+  }
+
   override create<T extends RecordType>(type: T, fields: FieldsOf<T>, options?: CreateOptions): Promise<SchemaRecord<T>> {
     return this.#records.create(type, fields, options);
   }

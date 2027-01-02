@@ -91,6 +91,13 @@ export class InheritedRecords extends SchemaRecords {
     return theirs === undefined || (await this.#retiredHere(theirs.id)) ? null : theirs;
   }
 
+  override async getNote(id: string): Promise<SchemaRecord | null> {
+    const own = await super.get(id);
+    if (own !== null) return own;
+    const inherited = await this.#fromFactory(() => this.#factory.get(id), null);
+    return (inherited?.type as string | undefined) === "voice.note" ? inherited : null;
+  }
+
   override async edit(id: string, fields: FieldEdit, options: Parameters<SchemaRecords["edit"]>[2] = {}): Promise<SchemaRecord | null> {
     if ((await super.get(id)) !== null) return super.edit(id, fields, options);
     const target = await this.get(id);

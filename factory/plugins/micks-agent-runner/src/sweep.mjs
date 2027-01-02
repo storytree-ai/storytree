@@ -9,7 +9,8 @@ import { createGzip } from "node:zlib";
 
 import { renameIntoPlace } from "@storytree/file-replacement";
 
-const LANES = path.join(homedir(), "storytree-lanes");
+import { poolConfig } from "./pool-config.mjs";
+
 const DAY = 24 * 60 * 60 * 1000;
 const LANE_LOG = /^(pool|night|mintlib|gate)-.*\.(log|log\.gz|err|session)$/;
 const TIMER_LOG = path.join("factory-health", "timer.log");
@@ -88,7 +89,7 @@ const option = (args, name) => {
 function install(args) {
   const dry = args.includes("--dry-run");
   const say = (line) => console.log(dry ? `DRY RUN ${line}` : line);
-  const log = path.join(LANES, "sweep", "sweep.log");
+  const log = path.join(poolConfig().lanesDir, "sweep", "sweep.log");
   const linger = execFileSync("loginctl", ["show-user", userInfo().username, "-p", "Linger"], { encoding: "utf8" }).trim();
   if (linger !== "Linger=yes") throw new Error(`Linger is off, so a user timer stops at logout; the owner runs: sudo loginctl enable-linger ${userInfo().username}`);
   const service = [
@@ -128,7 +129,7 @@ async function main(args) {
   const bad = refused(args);
   if (bad !== undefined) throw new Error(`bad argument: ${bad}\n${USAGE}`);
   if (args[0] === "install") return install(args.slice(1));
-  await sweep({ lanesDir: option(args, "lanes") ?? LANES, dryRun: args.includes("--dry-run") });
+  await sweep({ lanesDir: option(args, "lanes") ?? poolConfig().lanesDir, dryRun: args.includes("--dry-run") });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

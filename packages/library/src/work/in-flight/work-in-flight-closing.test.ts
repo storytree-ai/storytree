@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { MissingReferenceError, type SchemaRecords } from "../../records/index.js";
+import { handStorySteps, MissingReferenceError, type SchemaRecords } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import { useStoryKinds, type ClosedIncrement, type ClosingStep } from "../../index.js";
-import { handClosingSteps } from "./closing-steps.js";
 import { ARC, BACKENDS, WORK } from "./testing/work-in-flight.js";
 import { withLibrary } from "./testing/with-library.js";
 
@@ -15,12 +14,12 @@ const remedied = async (records: SchemaRecords): Promise<string> => {
 
 const recording = (): { readonly step: ClosingStep; readonly closed: ClosedIncrement[] } => {
   const closed: ClosedIncrement[] = [];
-  return { step: { onIncrementClosed: async (one) => { closed.push(one); } }, closed };
+  return { step: { step: "increment closed", onIncrementClosed: async (one) => { closed.push(one); } }, closed };
 };
 
 for (const backend of BACKENDS) describe(backend.label, () => {
   test("10.68 closing an increment, or correcting its closure, runs each closing step handed to the library with the increment, its close and its earlier outcome; with none handed it writes no record its remedies name", () => withLibrary(backend, async ({ flight, records }) => {
-    handClosingSteps([]);
+    handStorySteps([]);
     try {
       const arc = await flight.createArc(ARC);
       const routed = await remedied(records);
@@ -34,7 +33,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       assert.deepEqual(await records.get(routed), before, "nor does correcting it back to landed");
 
       const { step, closed } = recording();
-      handClosingSteps([step]);
+      handStorySteps([step]);
       const fix = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [routed] });
       await flight.closeIncrement(fix.id, { pr: "#21", disposition: "landed" });
       assert.equal(closed.length, 1, "run once for the close");
@@ -55,23 +54,23 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       await flight.closeIncrement(failed.id, { note: "It did not work", disposition: "failed" });
       assert.deepEqual([closed[2]!.close, closed[2]!.previous], [{ note: "It did not work", disposition: "failed" }, undefined]);
     } finally {
-      handClosingSteps([]);
+      handStorySteps([]);
     }
   }));
 
   test("10.68 a closing step that throws does not fail the close or stop the steps after it, and a step handed twice through useStoryKinds runs once", () => withLibrary(backend, async ({ flight }) => {
-    handClosingSteps([]);
+    handStorySteps([]);
     try {
       const arc = await flight.createArc(ARC);
       const { step, closed } = recording();
-      const broken: ClosingStep = { onIncrementClosed: async () => { throw new Error("the step broke"); } };
-      handClosingSteps([broken, step]);
+      const broken: ClosingStep = { step: "increment closed", onIncrementClosed: async () => { throw new Error("the step broke"); } };
+      handStorySteps([broken, step]);
       const one = await flight.addIncrement({ arc: arc.id, ...WORK });
       const done = await flight.closeIncrement(one.id, { pr: "#3", disposition: "landed" });
       assert.equal(done?.fields.status, "closed");
       assert.deepEqual(closed.map(({ increment }) => increment.id), [one.id], "the step after the broken one still ran");
 
-      handClosingSteps([]);
+      handStorySteps([]);
       const again = recording();
       useStoryKinds([again.step, again.step]);
       useStoryKinds([again.step]);
@@ -79,12 +78,12 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       await flight.closeIncrement(two.id, { pr: "#4", disposition: "landed" });
       assert.deepEqual(again.closed.map(({ increment }) => increment.id), [two.id], "handed three times, run once");
     } finally {
-      handClosingSteps([]);
+      handStorySteps([]);
     }
   }));
 
   test("10.69 an increment's remedies name live records of the kind a handed closing step names for them, and any live record when no step names one; any other is refused with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
-    handClosingSteps([]);
+    handStorySteps([]);
     try {
       const arc = await flight.createArc(ARC);
       const story = await work.addStory({ title: "Visitor can sign up" });
@@ -92,10 +91,10 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
       const free = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [story.id, note] });
       assert.deepEqual(free.fields.remedies, [story.id, note], "with no step handed, any live record");
-      handClosingSteps([recording().step]);
+      handStorySteps([recording().step]);
       assert.deepEqual((await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [story.id] })).fields.remedies, [story.id], "a step naming no kind leaves it any live record");
 
-      handClosingSteps([{ remedies: "principle" }]);
+      handStorySteps([{ step: "increment closed", remedies: "principle" } as ClosingStep]);
       const target = await flight.addIncrement({ arc: arc.id, ...WORK });
       const history = await transactions.history();
       for (const remedies of [[story.id], [note, story.id], ["principle_000000000000"]]) {
@@ -106,11 +105,11 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       assert.deepEqual((await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [note] })).fields.remedies, [note], "a live record of the kind it names");
       assert.deepEqual((await flight.editIncrement(target.id, { remedies: [note] }))?.fields.remedies, [note]);
 
-      handClosingSteps([{ remedies: "story" }]);
+      handStorySteps([{ step: "increment closed", remedies: "story" } as ClosingStep]);
       assert.deepEqual((await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [story.id] })).fields.remedies, [story.id], "the kind is whichever the step names");
       await assert.rejects(flight.addIncrement({ arc: arc.id, ...WORK, remedies: [note] }), (error: unknown) => error instanceof MissingReferenceError && error.field === "remedies");
     } finally {
-      handClosingSteps([]);
+      handStorySteps([]);
     }
   }));
 });

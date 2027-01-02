@@ -7,7 +7,7 @@ import { Knowledge } from "../../knowledge/index.js";
 import { connect as connectProject, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, SchemaRecords } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
-import { WorkInFlight } from "../../work/index.js";
+import { flightOn, WorkInFlight } from "../../work/index.js";
 
 for (const backend of ["memory", "postgres", "public postgres"] as const) {
   test(`2.10 / 7.6 [${backend}] every write keeps its optional writer in history`, async () => {
@@ -20,7 +20,7 @@ for (const backend of ["memory", "postgres", "public postgres"] as const) {
       const lib = await api?.openProject(name);
       const reader = lib ?? records;
       const work: Pick<Library, "addStory" | "editStory" | "addCapability" | "editCapability" | "addContract" | "editContract"> = lib ?? project?.work ?? new WorkModel(records);
-      const flight: Pick<Library, "createArc" | "editArc" | "addIncrement" | "advanceIncrement" | "closeIncrement" | "editIncrement" | "parkArc" | "unparkArc" | "addWait" | "removeWait" | "raiseQuestion" | "settleQuestion" | "retire"> = lib ?? project?.flight ?? new WorkInFlight(records);
+      const flight: Pick<Library, "createArc" | "editArc" | "addIncrement" | "advanceIncrement" | "closeIncrement" | "editIncrement" | "parkArc" | "unparkArc" | "addWait" | "removeWait" | "raiseQuestion" | "settleQuestion" | "retire"> = lib ?? (project === undefined ? new WorkInFlight(records) : flightOn(project.records, project.work));
       const knowledge: Pick<Library, "recordDecision" | "defineTerm" | "writeKnowledge" | "editNote" | "composeStatement"> = lib ?? project?.knowledge ?? new Knowledge(records);
       const health = lib ?? project?.health ?? new HealthRecord(records, new WorkModel(records));
 

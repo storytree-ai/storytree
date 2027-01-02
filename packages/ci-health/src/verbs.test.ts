@@ -37,11 +37,52 @@ test("3.14 CI health declares the `health` verbs the command line mounts: `healt
   execFileSync("git", ["-C", folder, "init", "-q"]);
 
   const [health] = HEALTH_FAMILIES;
-  assert.deepEqual(health!.verbs.map((one) => "family" in one.command ? one.command.name : undefined), ["worklist", "ci", "times", "local", "plugin", "tell", "investigate"]);
+  assert.deepEqual(health!.verbs.map((one) => "family" in one.command ? one.command.name : undefined), ["worklist", "ci", "contracts", "times", "local", "plugin", "tell", "investigate"]);
   const ci = health!.verbs.find((one) => "name" in one.command && one.command.name === "ci")!;
   const answer = await ci.act({}, { library, project: name, session: "test", folder }, WORDS);
   assert.match(answer.text, /no GitHub origin/);
   assert.equal((await contractHealth(library).projectTree()).unverified, true, "nothing was written");
+});
+
+test("2.15 · `health contracts <increment> --commit <sha>` refuses in one line naming the linked contract its head cannot credit, then accepts and says every linked contract has a creditable test once that test is committed", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const name = `t-${randomBytes(4).toString("hex")}`;
+  const library = await storytree.openProject(name);
+  t.after(async () => {
+    try {
+      await storytree.dropProject(name);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const story = await library.addStory({ title: "Check out" });
+  const capability = await library.addCapability({ title: "1 · Checkout pages", story: story.id });
+  const title = "1.1 · The hand-over guarantee is tested";
+  const contract = await library.addContract({ title, capability: capability.id });
+  const arc = await library.createArc({ title: "Prove the work", intent: "Credit every guarantee", endState: "Every linked contract has proof" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Prove the work", objective: "Credit every guarantee", body: "Read the tests at the head.", links: [contract.id] });
+  const folder = mkdtempSync(path.join(tmpdir(), "ci-health-contracts-"));
+  t.after(() => removeTemp(folder));
+  const git = (...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("commit", "--allow-empty", "-q", "-m", "no tests");
+  const contracts = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "contracts");
+  assert.ok(contracts, "the health family declares `contracts`");
+  const act = (commit: string) => contracts.act({ increment: increment.id, commit }, { library, project: name, session: "test", folder }, WORDS);
+  await assert.rejects(act(git("rev-parse", "HEAD")), (error: Error) => {
+    assert.equal(error.message.split("\n").length, 1, error.message);
+    assert.ok(error.message.includes(title), error.message);
+    return true;
+  });
+
+  mkdirSync(path.join(folder, "packages/check-out/src"), { recursive: true });
+  writeFileSync(path.join(folder, "packages/check-out/src/checkout.test.js"), `import { test } from "node:test";\ntest("1.1 the hand-over guarantee is tested", () => {});\n`);
+  git("add", ".");
+  git("commit", "-q", "-m", "the numbered test");
+  const accepted = await act(git("rev-parse", "HEAD"));
+  assert.match(accepted.text, /every linked contract has a creditable test/i, accepted.text);
 });
 
 test("3.26 · `health ci` prints, after its summary line, each contract-numbered test of the newest run it credited to no story, with its reason and the one story its number would have matched", { skip: process.platform === "win32" && "platform:posix: a stand-in gh on PATH must be an .exe on Windows" }, async (t) => {

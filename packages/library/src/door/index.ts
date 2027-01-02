@@ -15,6 +15,8 @@ export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parse
 export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "../map/index.js";
 export { pluginSchema, useStoryKinds } from "../project/index.js";
 export type { StoryPart } from "../project/index.js";
+export type { StoryStep } from "../records/index.js";
+export type { PlanHoldStep } from "./commands/plan-hold.js";
 export { readOnlyReason } from "../work/in-flight/read-only-work.js";
 export type { ClosedIncrement, ClosingStep } from "../work/in-flight/closing-steps.js";
 export type { KnowledgeKind } from "../knowledge/index.js";
@@ -43,6 +45,7 @@ export type {
   IncrementStatus,
   NewArc,
   ParkedOn,
+  OpenWait,
   NewIncrement,
   Pended,
   PendingChange,
@@ -82,7 +85,6 @@ export type {
   AnnotatedTree,
   CapabilityStatus,
   CapabilityWhy,
-  OpenWait,
   HealthWorkItem,
   ChangedOnMain,
   NamedOnMain,

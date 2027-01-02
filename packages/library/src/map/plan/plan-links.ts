@@ -1,8 +1,11 @@
-import { type FieldsOf, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import type { z } from "zod";
+
+import { SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { facesOf, storyEdges } from "./plan-tree.js";
+import type { pendingChange } from "./schema.js";
 
-export type PendingPlanChange = NonNullable<FieldsOf<"increment">["pending"]>[number];
+export type PendingPlanChange = z.infer<typeof pendingChange>;
 
 export function isNew(change: PendingPlanChange): change is Extract<PendingPlanChange, { after: unknown }> & { base: 0 } {
   return change.base === 0 && "after" in change;

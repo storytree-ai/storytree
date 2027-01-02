@@ -3,14 +3,15 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
-import { PR_CUTOVER_ID } from "../../map/index.js";
-import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, isPlanRecordType, liveSaid, overtakenSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, waitingRecord, type NewRecord, type PlanEdit } from "../../work/index.js";
+import { PLAN_TYPES, PR_CUTOVER_ID, renumberedSaid } from "../../map/index.js";
+import { FYI_FAMILY, overtakenSaid } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, contractsListed, contractsNumbered, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
 import { decisionLinks, idsNamedBy, linkedFromLines, linkingLines, newestEntryLine, wholeRecord, withDependsOn, type Stored } from "./record-said.js";
 export { wholeRecord } from "./record-said.js";
 import { move } from "./move.js";
+import { planHold, type NewRecord, type PlanEdit } from "./plan-hold.js";
 export { mediaGuidance } from "./media.js";
 import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, noteTypes, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
 import { handedNoteKind, handedStoryKinds, inProject, LaterWriterError, StaleRevertError } from "../../records/index.js";
@@ -190,15 +191,15 @@ const create = verb({
       throw new VerbRefusal("an accepted decision carries its authority, whose call it was: record it with `storytree adr new … --basis <owner-directed|owner-ratified|agent-derived|agent-flipped> [--owner-said …]`, or give --authority @file holding its JSON", { misuse: true });
     }
     const target = kind !== "contract" ? undefined : typeof fields.capability === "string" ? fields.capability : typeof fields.edge === "string" ? fields.edge : undefined;
-    const refused = target === undefined ? undefined : await refuseHeldPlanWrite(context.library, await context.claims(), context.session, target);
+    const refused = target === undefined ? undefined : await planHold().refuseWrite(context.library, await context.claims(), context.session, target);
     if (refused !== undefined) throw new VerbRefusal(refused);
     if (kind === "edge" || kind === "contract") {
       const claims = await context.claims();
-      const held = await withIdLists(fields, (fields) => holdNewPlan(context.library, claims, context.session, { type: kind, fields } as unknown as NewRecord, context.writer!));
-      if (held !== undefined) return { text: `Your new ${kind} ${held.pending.record} waits: it is ${heldSaid(held.held)}`, next: [{ command: `library read ${held.held}`, why: "see what waits on it" }] };
+      const held = await withIdLists(fields, (fields) => planHold().holdNew(context.library, claims, context.session, { type: kind, fields } as unknown as NewRecord, context.writer!));
+      if (held !== undefined) return { text: `Your new ${kind} ${held.pending.record} waits: it is ${planHold().said(held.held)}`, next: [{ command: `library read ${held.held}`, why: "see what waits on it" }] };
     }
     const numbers = kind === "contract" && typeof fields.capability === "string" ? await context.testedNumbers(fields.capability) : undefined;
-    const pending = kind === "capability" || kind === "edge" ? { pending: await heldPending(context.library, await context.claims(), context.session) } : {};
+    const pending = kind === "capability" || kind === "edge" ? { pending: await planHold().pending(context.library, await context.claims(), context.session) } : {};
     const placed = arcOf === undefined ? {} : { arc: arcOf };
     const options = numbers === undefined ? { ...context.writer!, ...pending, ...placed } : { ...context.writer!, testedNumbers: [...numbers.tested], ...placed };
     const written = await withIdLists(fields, (fields) => write(context.library, fields, options));
@@ -284,12 +285,12 @@ const read = verb({
 });
 
 async function heldOnIncrement(context: LibraryVerbContext, change: PlanChange): Promise<string | undefined> {
-  const increment = await holdPlanChange(context.library, await context.claims(), context.session, change, context.writer!);
-  return increment === undefined ? undefined : heldSaid(increment);
+  const increment = await planHold().hold(context.library, await context.claims(), context.session, change, context.writer!);
+  return increment === undefined ? undefined : planHold().said(increment);
 }
 
 async function waitingAsRecord(context: LibraryVerbContext, id: string): Promise<Stored | null> {
-  const waiting = await waitingRecord(context.library, await context.claims(), context.session, id);
+  const waiting = await planHold().waiting(context.library, await context.claims(), context.session, id);
   return waiting === undefined ? null : ({ id, type: waiting.change.type, fields: waiting.change.after } as unknown as Stored);
 }
 
@@ -330,17 +331,17 @@ const edit = verb({
     if (Object.keys(fields).length === 0) return { text: `No fields given: ${id} is unchanged.` };
     if (record.type === "decision" && typeof fields.frontCoverOf === "string") fields.frontCoverOf = idList(fields.frontCoverOf, "frontCoverOf");
     const writer = context.writer!;
-    if (!PLAN_TYPES.has(record.type) && (readGiven !== undefined || !isPlanRecordType(record.type))) await refuseStaleEdit(library, id, writer, readGiven);
+    if (!PLAN_TYPES.has(record.type) && (readGiven !== undefined || !planHold().plans(record.type))) await refuseStaleEdit(library, id, writer, readGiven);
     const nesting = record.type === "capability" && typeof fields.parent === "string";
     if (nesting && fields.parent === "none") fields.parent = undefined;
     const parent = nesting ? (fields.parent as string | undefined) : undefined;
-    const pendingOf = parent === undefined || live ? undefined : heldIncrement((await context.claims()).filter((claim) => increment === undefined || claim.increment === increment), context.session);
+    const pendingOf = parent === undefined || live ? undefined : planHold().held((await context.claims()).filter((claim) => increment === undefined || claim.increment === increment), context.session);
     const levels = parent === undefined ? {} : { levels: (await context.levelsBehind?.(parent, pendingOf)) ?? [] };
     const moved = record.type === "contract" && typeof fields.capability === "string" && fields.title === undefined ? fields.capability : undefined;
     const numbers = moved === undefined ? {} : { testedNumbers: [...(await context.testedNumbers(moved)).tested] };
     const renumbered = (title: string | undefined, pending: boolean) => (moved === undefined ? "" : renumberedSaid((record.fields as { title: string }).title, title, pending));
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels, ...numbers });
+      if (planHold().plans(record.type)) return planHold().edit(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels, ...numbers });
       const edited =
         record.type === "question"
           ? await library.editQuestion(id, fields as never, writer)
@@ -350,14 +351,14 @@ const edit = verb({
       return edited === null ? null : { edited };
     });
     if (done === null) {
-      const written = record.type === "question" || isPlanRecordType(record.type) || noteTypes().includes(record.type as never);
+      const written = record.type === "question" || planHold().plans(record.type) || noteTypes().includes(record.type as never);
       if (written && (await library.get(id)) !== null) throw unwritable(record.type, id);
       throw new VerbRefusal(`no live ${record.type} "${id}"${inProject(library.name)}`);
     }
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)}${renumbered(done.title, true)}${stored === null ? "" : " To apply it now, run this edit again with --live: it takes these fields off that pending change."}`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${planHold().said(done.held)}${renumbered(done.title, true)}${stored === null ? "" : " To apply it now, run this edit again with --live: it takes these fields off that pending change."}`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }
@@ -368,7 +369,7 @@ const edit = verb({
     const renamed = renumbered((done.edited.fields as { title?: string }).title, false);
     const had = (record.fields as { frontCoverOf?: string[] }).frontCoverOf;
     const covered = record.type === "decision" && fields.frontCoverOf !== undefined
-      ? liveSaid(await context.claims(), context.session, `\`storytree library edit ${id} ${had?.length ? `--frontCoverOf ${had.join(",")}` : "--remove frontCoverOf"} --project ${context.library.name}\``)
+      ? planHold().liveSaid(await context.claims(), context.session, `\`storytree library edit ${id} ${had?.length ? `--frontCoverOf ${had.join(",")}` : "--remove frontCoverOf"} --project ${context.library.name}\``)
       : "";
     return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${renamed}${bare}${covered}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },
@@ -441,9 +442,9 @@ const retire = verb({
     const id = needed(given, "the record's id");
     const reason = needed(why, "--reason");
     const type = (await context.library.get(id))?.type ?? "";
-    const waiting = type === "" ? await waitingRecord(context.library, await context.claims(), context.session, id) : undefined;
+    const waiting = type === "" ? await planHold().waiting(context.library, await context.claims(), context.session, id) : undefined;
     if (type === "" && waiting === undefined) throw new VerbRefusal(`no live record "${id}"${inProject(context.library.name)}`);
-    const refused = (waiting?.change.type ?? type) === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
+    const refused = (waiting?.change.type ?? type) === "contract" ? await planHold().refuseWrite(context.library, await context.claims(), context.session, id) : undefined;
     if (refused !== undefined) throw new VerbRefusal(refused);
     if (waiting !== undefined) {
       await context.library.dropPending(waiting.increment, id, reason, context.writer!);
@@ -550,7 +551,7 @@ const revert = verb({
       return seq;
     }) as [number, number];
     const type = (await context.library.history({ id, newest: 1 })).at(0)?.type;
-    const increment = PLAN_TYPES.has(type ?? "") ? heldIncrement(await context.claims(), context.session) : undefined;
+    const increment = PLAN_TYPES.has(type ?? "") ? planHold().held(await context.claims(), context.session) : undefined;
     if (increment !== undefined) {
       throw new VerbRefusal(`${id} is a planned ${type}, and a revert cannot wait on increment ${increment} as an edit does: edit its fields to hold the change there, or revert it from a session holding no increment on a branch`);
     }
@@ -574,7 +575,7 @@ const undo = verb({
   },
   async act({ actor: given, reason }, context: LibraryVerbContext) {
     const actor = needed(given, "the writer");
-    const increment = heldIncrement(await context.claims(), context.session);
+    const increment = planHold().held(await context.claims(), context.session);
     const planned = increment === undefined ? undefined : (await context.library.writtenBy(actor)).find(({ type }) => PLAN_TYPES.has(type));
     if (planned !== undefined) {
       throw new VerbRefusal(`${actor} wrote ${planned.id}, a planned ${planned.type}, and an undo cannot wait on increment ${increment} as an edit does: undo from a session holding no increment on a branch`);
@@ -598,7 +599,8 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
-export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid, waitingRecord } from "../../work/index.js";
+export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, waitingRecord } from "../../work/index.js";
+export { renumberedSaid } from "../../map/index.js";
 export { mergedOvertakes, overtakenSaid } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {

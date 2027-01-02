@@ -5,7 +5,7 @@ import { connect } from "../../project/index.js";
 import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import type { WorkModel } from "../../map/index.js";
-import { WorkInFlight } from "../index.js";
+import { flightOn, WorkInFlight } from "../index.js";
 import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
 import { withLibrary } from "./testing/with-library.js";
 
@@ -1055,7 +1055,9 @@ test("10.92 [postgres] pending contract moves makes the same number of round tri
   const name = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {
-    const { work, flight, pool } = await storytree.openProject(name);
+    const project = await storytree.openProject(name);
+    const { work, pool } = project;
+    const flight = flightOn(project.records, project.work);
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "1 · Email form", story: story.id });
@@ -1115,7 +1117,9 @@ test("10.108 [postgres] a pending plan change naming a story, capability or edge
   const name = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {
-    const { work, flight, records, transactions } = await storytree.openProject(name);
+    const project = await storytree.openProject(name);
+    const { work, records, transactions } = project;
+    const flight = flightOn(project.records, project.work);
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });

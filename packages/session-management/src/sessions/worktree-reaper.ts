@@ -15,6 +15,11 @@ export interface ProcessFacts {
   readonly command: string;
 }
 
+interface Clock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
 export interface ReapWatch {
   readonly everyMs?: number;
   readonly protect?: readonly string[];
@@ -24,6 +29,7 @@ export interface ReapWatch {
   readonly processOf?: (pid: number, timeoutMs: number) => ProcessFacts;
   readonly kill?: (pid: number) => void;
   readonly inUse?: () => readonly string[] | undefined;
+  readonly clock?: Clock;
 }
 
 const EVERY_MS = 60_000;
@@ -34,6 +40,7 @@ const RELEASE_MS = 2_000;
 const RETRY_STOP_MS = 500;
 const PROBE_MS = 200;
 const TRASH = "storytree-reaped";
+const REAL_TIME: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}): Promise<string[]> {
   if (!due(`${context.project}-worktrees`, watch.everyMs ?? EVERY_MS)) return [];
@@ -65,12 +72,13 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
   });
   const looked = lookedAt(context.project);
   candidates.sort((a, b) => (looked[a.folder] ?? 0) - (looked[b.folder] ?? 0));
-  const deadline = Date.now() + budgetMs;
+  const clock = watch.clock ?? REAL_TIME;
+  const deadline = clock.now() + budgetMs;
   const reaped: Worktree[] = [];
   const listGit = gitWithin(budgetMs);
-  const asked = originTips(context.folder, deadline);
+  const asked = originTips(context.folder, deadline, clock);
   for (const tree of candidates) {
-    if (Date.now() > deadline) break;
+    if (clock.now() > deadline) break;
     looked[tree.folder] = Date.now();
     try {
       const torn = teardownState(tree.folder);
@@ -78,15 +86,15 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
       if (!inMain(tree.folder, main, git) && !(idleLongEnough(tree.folder, listGit) && onOrigin(tree.folder, asked, listGit))) continue;
       if (torn === "due") startTeardown(tree.folder);
       if (torn === "due" || torn === "running") continue;
-      const server = await stopTestServer(tree.folder, deadline, watch.processOf ?? processFacts, watch.kill ?? killProcess);
+      const server = await stopTestServer(tree.folder, deadline, clock, watch.processOf ?? processFacts, watch.kill ?? killProcess);
       if (server === "running") continue;
       mkdirSync(trash, { recursive: true });
-      await renameReleased(tree.folder, trash, server === "stopped" ? Date.now() + RELEASE_MS : Math.min(Date.now() + RELEASE_MS, deadline));
+      await renameReleased(tree.folder, trash, server === "stopped" ? clock.now() + RELEASE_MS : Math.min(clock.now() + RELEASE_MS, deadline), clock);
       reaped.push(tree);
     } catch {
     }
   }
-  if (checkout !== undefined) reaped.push(...(await sweepLeftovers(context, leftovers, { checkout, trash, deadline, budgetMs, idleMs: watch.idleMs ?? IDLE_MS })));
+  if (checkout !== undefined) reaped.push(...(await sweepLeftovers(context, leftovers, { checkout, trash, deadline, clock, budgetMs, idleMs: watch.idleMs ?? IDLE_MS })));
   remember(context.project, looked, trees);
   const quietly = (...args: string[]) => {
     try {
@@ -116,14 +124,14 @@ function idleLongEnough(folder: string, git: Git): boolean {
   return Date.now() - headMovedAt(folder, git) >= UNMERGED_IDLE_MS;
 }
 
-function originTips(folder: string, deadline: number): () => readonly string[] {
+function originTips(folder: string, deadline: number, clock: Clock): () => readonly string[] {
   let tips: readonly string[] | undefined;
   let failure: unknown;
   return () => {
     if (failure !== undefined) throw failure;
     if (tips === undefined) {
       try {
-        const git = gitWithin(Math.max(1, deadline - Date.now()));
+        const git = gitWithin(Math.max(1, deadline - clock.now()));
         const lines = git(folder, ["ls-remote", "--heads", "origin"]).split(/\r?\n/);
         const shas = [...new Set(lines.map((line) => line.split("\t")[0] ?? "").filter((sha) => /^[0-9a-f]{40,64}$/.test(sha)))];
         const checked = shas.length === 0 ? [] : git(folder, ["cat-file", "--batch-check"], shas.join("\n") + "\n").split(/\r?\n/);
@@ -144,7 +152,7 @@ function onOrigin(folder: string, tips: () => readonly string[], git: Git): bool
   return git(folder, ["rev-list", "--count", "HEAD", "--not", ...known]) === "0";
 }
 
-async function sweepLeftovers(context: MergeContext, folders: readonly string[], pass: { checkout: string; trash: string; deadline: number; budgetMs: number; idleMs: number }): Promise<Worktree[]> {
+async function sweepLeftovers(context: MergeContext, folders: readonly string[], pass: { checkout: string; trash: string; deadline: number; clock: Clock; budgetMs: number; idleMs: number }): Promise<Worktree[]> {
   if (folders.length === 0) return [];
   const inUse = foldersInUse();
   if (inUse === undefined) return [];
@@ -163,7 +171,7 @@ async function sweepLeftovers(context: MergeContext, folders: readonly string[],
   const reachable = () => (objects ??= reachableObjects(pass.checkout, git));
   const swept: Worktree[] = [];
   for (const folder of idle) {
-    if (Date.now() > pass.deadline) break;
+    if (pass.clock.now() > pass.deadline) break;
     if (written.some((line) => line.folder !== undefined && inside(folder, line.folder))) continue;
     try {
       if (holdsUnknownContent(folder, pass.checkout, gitDir, git, reachable)) continue;
@@ -176,19 +184,19 @@ async function sweepLeftovers(context: MergeContext, folders: readonly string[],
   return swept;
 }
 
-async function renameReleased(folder: string, trash: string, until: number): Promise<void> {
+async function renameReleased(folder: string, trash: string, until: number, clock: Clock): Promise<void> {
   for (;;) {
     try {
       renameSync(folder, path.join(trash, `${path.basename(folder)}-${Date.now()}`));
       return;
     } catch (error) {
-      if (Date.now() > until) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (clock.now() > until) throw error;
+      await clock.sleep(50);
     }
   }
 }
 
-async function stopTestServer(folder: string, deadline: number, processOf: (pid: number, timeoutMs: number) => ProcessFacts, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
+async function stopTestServer(folder: string, deadline: number, clock: Clock, processOf: (pid: number, timeoutMs: number) => ProcessFacts, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
   let lines: string[];
   try {
     lines = readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/);
@@ -200,9 +208,9 @@ async function stopTestServer(folder: string, deadline: number, processOf: (pid:
   let signalled = false;
   let tried = 0;
   while (isAlive(pid)) {
-    if (Date.now() > deadline) return "running";
+    if (clock.now() > deadline) return "running";
     if (Date.now() - tried >= RETRY_STOP_MS) {
-      const own = isOwnPostmaster(pid, lines, deadline, processOf);
+      const own = isOwnPostmaster(pid, lines, deadline, clock, processOf);
       if (own === false) break;
       if (own === true) {
         signalled = true;
@@ -216,8 +224,8 @@ async function stopTestServer(folder: string, deadline: number, processOf: (pid:
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   if (!signalled) return "none";
-  while (Number.isInteger(port) && port > 0 && !(await refuses(port, Math.min(PROBE_MS, Math.max(1, deadline - Date.now()))))) {
-    if (Date.now() > deadline) return "running";
+  while (Number.isInteger(port) && port > 0 && !(await refuses(port, Math.min(PROBE_MS, Math.max(1, deadline - clock.now()))))) {
+    if (clock.now() > deadline) return "running";
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return "stopped";
@@ -244,14 +252,14 @@ function killProcess(pid: number): void {
 const START_EARLY_MS = 60_000;
 const START_LATE_MS = 2_000;
 
-function isOwnPostmaster(pid: number, lines: readonly string[], deadline: number, processOf: (pid: number, timeoutMs: number) => ProcessFacts): boolean | "unknown" {
+function isOwnPostmaster(pid: number, lines: readonly string[], deadline: number, clock: Clock, processOf: (pid: number, timeoutMs: number) => ProcessFacts): boolean | "unknown" {
   if (!isAlive(pid)) return false;
   const dataDir = lines[1];
   const startedSec = Number(lines[2]);
   if (dataDir === undefined || dataDir === "" || lines[2] === undefined || lines[2].trim() === "" || !Number.isFinite(startedSec)) return false;
   let facts: ProcessFacts;
   try {
-    facts = processOf(pid, Math.max(1, deadline - Date.now()));
+    facts = processOf(pid, Math.max(1, deadline - clock.now()));
   } catch {
     return isAlive(pid) ? "unknown" : false;
   }

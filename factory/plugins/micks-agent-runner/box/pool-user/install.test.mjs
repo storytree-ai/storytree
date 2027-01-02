@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { COMMANDS, EXPORTER, NEW_CLAUDE_TOKEN, OWNER, OWNER_SECRET, PLUGIN, POOL_USER, PRIVATE_KEY, PUBLIC_KEY, sandbox } from "./fixtures/pool-user-system.mjs";
@@ -450,14 +450,21 @@ test("40.2 · undo preserves both users, clones, deploy keys, database roles and
   const box = await sandbox(t);
   succeeded(await box.run(["--apply"]), "setup before bounded undo");
   const keptSecrets = await readFile(join(box.ownerHome, ".storytree", "secrets.json"), "utf8");
+  const poolCredentials = [
+    join(box.poolHome, ".pgpass"),
+    join(box.poolHome, ".storytree", "library-host", "pgpass"),
+    join(box.poolHome, ".storytree", "library-host", "postgres-password")
+  ];
+  const keptPoolCredentials = await Promise.all(poolCredentials.map(async (path) => [path, await readFile(path, "utf8")]));
   const undone = await box.run(["--undo", "--apply"]);
   succeeded(undone, "bounded undo");
   const text = `${listed(undone.calls)}\n${undone.calls.map((call) => call.stdin).join("\n")}`;
   assert.equal(/(^|\s)(?:userdel|groupdel|dropuser|dropdb)(\s|$)/m.test(text), false, `undo deletes no user or database role: ${text}`);
   assert.equal(/\bDROP\s+ROLE\b/i.test(text), false, "no DROP ROLE hides in psql stdin");
-  for (const kept of [join(box.poolHome, "code"), join(box.poolHome, ".ssh"), join(box.poolHome, ".storytree", "secrets.json"), box.appFiles]) {
+  for (const kept of [join(box.poolHome, "code"), join(box.poolHome, ".ssh"), join(box.poolHome, ".storytree", "secrets.json"), ...poolCredentials, box.appFiles]) {
     for (const call of named(undone, "rm")) assert.equal(call.words.some((word) => word === kept || word.startsWith(`${kept}/`)), false, `undo preserves ${kept}: ${call.words.join(" ")}`);
   }
+  for (const [path, contents] of keptPoolCredentials) assert.ok(await readFile(path, "utf8") === contents, `undo preserves the generated pool sign-in ${path}`);
   assert.equal(await readFile(join(box.ownerHome, ".storytree", "secrets.json"), "utf8"), keptSecrets);
   await chmod(box.ownerHome, 0o700);
   const failed = await box.run(["--undo", "--apply"], { failAt: 1 });
@@ -474,6 +481,8 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   succeeded(done, "the confined working environment");
   const text = listed(done.calls);
   assert.ok(named(done, "useradd").some((call) => call.words.includes(POOL_USER) && call.words.some((word) => word === "--system" || /^-[a-zA-Z]*r/.test(word))), `a system pool user: ${text}`);
+  assert.ok(box.world().users.includes(POOL_USER), "the pool system account exists after apply");
+  assert.ok(box.world().groups.includes(POOL_USER), "the pool user's matching group exists after apply");
   assert.deepEqual(named(done, "usermod").find((call) => call.words.includes("--add-subuids"))?.words, ["usermod", "--add-subuids", "100000-165535", "--add-subgids", "100000-165535", POOL_USER], "the exact subordinate uid and gid ranges are configured");
   assert.ok(text.includes(join(box.nodeDir, "node")), `the discovered Node is installed for the pool: ${text}`);
   const installedNode = join(box.root, "fixed-runtime", "node");
@@ -666,7 +675,7 @@ test("40.3 · a failed role creation retries psql on rerun and reuses the genera
   noSecrets(retried);
 });
 
-test("40.3 · rerun preserves existing pool configuration and credentials and copies no owner engine, cloud or evidence credential", { skip }, async (t) => {
+test("40.3 · rerun preserves existing pool, Claude, library and SSH configuration and credentials and copies no owner engine, cloud or evidence credential", { skip }, async (t) => {
   const box = await sandbox(t, { poolExists: true });
   const settingsFolder = join(box.poolHome, ".storytree");
   const poolSettings = join(settingsFolder, "agent-pool.json");
@@ -674,12 +683,22 @@ test("40.3 · rerun preserves existing pool configuration and credentials and co
   await mkdir(settingsFolder, { recursive: true });
   await writeFile(poolSettings, JSON.stringify({ lanes: "keep-synthetic-lanes-setting", custom: "keep-me" }));
   await writeFile(poolSecrets, JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: "keep-synthetic-claude-token", cloud: "keep-synthetic-cloud-token" }));
+  const customConfiguration = [
+    [join(box.poolHome, ".claude", "settings.json"), "{\"custom\":\"keep-claude-settings\"}\n"],
+    [join(settingsFolder, "0.3", "settings.json"), "{\"custom\":\"keep-library-settings\"}\n"],
+    [join(box.poolHome, ".ssh", "config"), "Host custom.example.invalid\n  User custom\n"]
+  ];
+  for (const [path, contents] of customConfiguration) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, contents);
+  }
   const beforeSettings = await readFile(poolSettings, "utf8");
   const beforeSecrets = await readFile(poolSecrets, "utf8");
   const done = await box.run(["--apply"]);
   succeeded(done, "apply over existing pool configuration");
   assert.equal(await readFile(poolSettings, "utf8"), beforeSettings, "existing non-secret pool settings survive");
   assert.equal(await readFile(poolSecrets, "utf8"), beforeSecrets, "existing generated credentials survive");
+  for (const [path, contents] of customConfiguration) assert.ok(await readFile(path, "utf8") === contents, `existing configuration survives apply: ${path}`);
   const pgpass = join(box.poolHome, ".pgpass");
   const beforePgpass = await readFile(pgpass, "utf8");
   assert.equal(statSync(pgpass).mode & 0o777, 0o600, "the standard pgpass starts private");
@@ -687,6 +706,7 @@ test("40.3 · rerun preserves existing pool configuration and credentials and co
   succeeded(rerun, "rerun preserves the standard pgpass");
   assert.ok((await readFile(pgpass, "utf8")) === beforePgpass, "the standard pgpass survives rerun unchanged");
   assert.equal(statSync(pgpass).mode & 0o777, 0o600, "the standard pgpass remains private after rerun");
+  for (const [path, contents] of customConfiguration) assert.ok(await readFile(path, "utf8") === contents, `existing configuration survives rerun unchanged: ${path}`);
   noSecrets(rerun);
   for (const call of done.calls) {
     const source = call.words.find((word) => word.startsWith(`${box.ownerHome}/`));

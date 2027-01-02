@@ -275,7 +275,8 @@ async function standIn(root, name, args, command = name) {
   }
   if (name === "useradd" || name === "groupadd") {
     const user = args.at(-1);
-    if (!world.users.includes(user)) world.users.push(user);
+    if (name === "useradd" && !world.users.includes(user)) world.users.push(user);
+    if ((name === "groupadd" || args.includes("--user-group")) && !world.groups.includes(user)) world.groups.push(user);
     saveWorld(root, world);
     return 0;
   }
@@ -462,6 +463,7 @@ export async function sandbox(t, options = {}) {
   }
   const world = {
     users: [OWNER, "root", ...(options.poolExists ? [poolUser] : [])],
+    groups: [OWNER, "root", ...(options.poolExists ? [poolUser] : [])],
     poolUser,
     ownerHome,
     poolHome,

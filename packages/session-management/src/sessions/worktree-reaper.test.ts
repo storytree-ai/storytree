@@ -37,6 +37,31 @@ const postmasterPid = (dataDir: string, pid: number | undefined, startedSec: num
 
 const postgresOf = (dataDir: string, startedSec: number, skewMs = 0): ProcessFacts => ({ name: "postgres", startedAt: startedSec * 1000 + skewMs, command: `postgres -D ${dataDir}` });
 
+function holdTrash(repo: string, folder: string): () => void {
+  const trash = path.join(repo, ".git", "storytree-reaped");
+  const held = path.join(folder, ".pgtest", "held");
+  mkdirSync(held, { recursive: true });
+  symlinkSync(held, trash, "dir");
+  return () => {
+    rmSync(trash, { force: true });
+    mkdirSync(trash);
+  };
+}
+
+function steppedClock(releaseAfterMs: number, release: () => void, goneOnceStartedMs = 0) {
+  let reads = 0;
+  let slept = 0;
+  return {
+    slept: () => slept,
+    now: () => 1_000_000 + (reads++ === 0 ? 0 : goneOnceStartedMs) + slept,
+    sleep: async (ms: number) => {
+      const before = slept;
+      slept += ms;
+      if (before < releaseAfterMs && slept >= releaseAfterMs) release();
+    },
+  };
+}
+
 type StandIn = {
   readonly agoSec?: number | undefined;
   readonly stubborn?: boolean;
@@ -348,24 +373,21 @@ test("4.37 a worktree whose folder cannot be renamed for a moment after its test
       writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
       git(repo, "add", ".gitignore");
       git(repo, "commit", "-q", "-m", "first");
-      const trees = path.join(repo, ".claude", "worktrees");
-      const folder = path.join(trees, "released-late");
+      const folder = path.join(repo, ".claude", "worktrees", "released-late");
       git(repo, "worktree", "add", "-q", "-b", "claude/released-late", folder, "main");
       const server = await start({ dataDir: path.join(folder, ".pgtest", "data"), serverLog: path.join(dir, "pg.log"), toolLog: path.join(dir, "tools.log") });
-      chmodSync(trees, 0o555);
-      let release: NodeJS.Timeout | undefined;
       try {
+        const clock = steppedClock(400, holdTrash(repo, folder));
         const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
         await log.append(project, { ...here, session: "s-late", folder, branch: "claude/released-late", kind: "file-edited", files: ["x.ts"] });
         await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/released-late", open: false, how: "not-ahead" });
         await log.append(project, { ...here, session: "s-late", folder, branch: "claude/released-late", kind: "closed-out", safe: true, why: "merged", running: 0 });
-        const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
-        release = setTimeout(() => chmodSync(trees, 0o755), 400);
-        assert.deepEqual(await reapWorktrees({ log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" }, watch), [folder]);
+        const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }), clock };
+        const reaped = await reapWorktrees({ log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" }, watch);
+        assert.deepEqual(reaped, [folder], `the folder goes once its hold is released, 400 ms of sleeping on the watch's clock into the pass; slept ${clock.slept()} ms on it`);
         assert.equal(existsSync(folder), false);
+        assert.ok(clock.slept() > 0, "a rename was refused, so the pass slept on the watch's clock before the folder went");
       } finally {
-        clearTimeout(release);
-        chmodSync(trees, 0o755);
         await server.stop();
       }
     });
@@ -384,26 +406,20 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
       writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
       git(repo, "add", ".gitignore");
       git(repo, "commit", "-q", "-m", "first");
-      const trees = path.join(repo, ".claude", "worktrees");
-      const folder = path.join(trees, "gone-server");
+      const folder = path.join(repo, ".claude", "worktrees", "gone-server");
       git(repo, "worktree", "add", "-q", "-b", "claude/gone-server", folder, "main");
       mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
       writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${2 ** 31 - 1}\n`);
-      chmodSync(trees, 0o555);
-      let release: NodeJS.Timeout | undefined;
-      try {
-        const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
-        await log.append(project, { ...here, session: "s-gone", folder, branch: "claude/gone-server", kind: "file-edited", files: ["x.ts"] });
-        await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/gone-server", open: false, how: "not-ahead" });
-        await log.append(project, { ...here, session: "s-gone", folder, branch: "claude/gone-server", kind: "closed-out", safe: true, why: "merged", running: 0 });
-        const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
-        release = setTimeout(() => chmodSync(trees, 0o755), 400);
-        assert.deepEqual(await reapWorktrees({ log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" }, watch), [folder]);
-        assert.equal(existsSync(folder), false);
-      } finally {
-        clearTimeout(release);
-        chmodSync(trees, 0o755);
-      }
+      const clock = steppedClock(400, holdTrash(repo, folder));
+      const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+      await log.append(project, { ...here, session: "s-gone", folder, branch: "claude/gone-server", kind: "file-edited", files: ["x.ts"] });
+      await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/gone-server", open: false, how: "not-ahead" });
+      await log.append(project, { ...here, session: "s-gone", folder, branch: "claude/gone-server", kind: "closed-out", safe: true, why: "merged", running: 0 });
+      const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }), clock };
+      const reaped = await reapWorktrees({ log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" }, watch);
+      assert.deepEqual(reaped, [folder], `the folder goes in one pass once its hold is released, 400 ms of sleeping on the watch's clock into it; slept ${clock.slept()} ms on it`);
+      assert.equal(existsSync(folder), false);
+      assert.ok(clock.slept() > 0, "a rename was refused, so the pass slept on the watch's clock before the folder went");
     });
   } finally {
     await log.close();
@@ -425,30 +441,20 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
       git(repo, "worktree", "add", "-q", "-b", "claude/late-folder", folder, "main");
       mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
       writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${2 ** 31 - 1}\n`);
-      const trash = path.join(repo, ".git", "storytree-reaped");
-      const held = path.join(folder, ".pgtest", "held");
-      mkdirSync(held, { recursive: true });
-      symlinkSync(held, trash, "dir");
-      const releaseHold = () => rmSync(trash, { force: true });
-      let release: NodeJS.Timeout | undefined;
-      try {
-        const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
-        await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "file-edited", files: ["x.ts"] });
-        await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/late-folder", open: false, how: "not-ahead" });
-        await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "closed-out", safe: true, why: "merged", running: 0 });
-        const watch = { everyMs: 0, budgetMs: 1_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
-        release = setTimeout(releaseHold, 1_900);
-        const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
-        assert.deepEqual(await reapWorktrees(observer, watch), [], "the folder is still held when the pass's budget ends, so the pass leaves it");
-        assert.equal(existsSync(folder), true);
-        clearTimeout(release);
-        releaseHold();
-        assert.deepEqual(await reapWorktrees(observer, { ...watch, budgetMs: 60_000 }), [folder]);
-        assert.equal(existsSync(folder), false);
-      } finally {
-        clearTimeout(release);
-        releaseHold();
-      }
+      const releaseHold = holdTrash(repo, folder);
+      const clock = steppedClock(1_900, releaseHold, 59_000);
+      const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+      await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "file-edited", files: ["x.ts"] });
+      await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/late-folder", open: false, how: "not-ahead" });
+      await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "closed-out", safe: true, why: "merged", running: 0 });
+      const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
+      const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
+      assert.deepEqual(await reapWorktrees(observer, { ...watch, clock }), [], `the folder is still held when the pass's budget ends, so the pass leaves it; slept ${clock.slept()} ms on the watch's clock`);
+      assert.equal(existsSync(folder), true);
+      assert.ok(clock.slept() > 0, "a rename was refused, so the pass slept on the watch's clock before it left the folder");
+      releaseHold();
+      assert.deepEqual(await reapWorktrees(observer, watch), [folder]);
+      assert.equal(existsSync(folder), false);
     });
   } finally {
     await log.close();

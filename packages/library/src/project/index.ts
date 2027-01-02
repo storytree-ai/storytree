@@ -1,14 +1,14 @@
-export { connectionString, PASSWORD_KEY } from "./shared/address.js";
-export { ConnectionError } from "./shared/connection-error.js";
+export { connectionString, PASSWORD_KEY } from "@storytree/database-connection";
+export { ConnectionError } from "@storytree/database-connection";
 export { InheritedRecords } from "./open/factory.js";
 export type { FactoryLink, Reached } from "./open/factory.js";
 export { SEED_CONNECTION } from "../records/index.js";
-export type { ConnectionProblem } from "./shared/connection-error.js";
+export type { ConnectionProblem } from "@storytree/database-connection";
 export { ProjectGoneError, ProjectNameError } from "./open/names.js";
 export { fenceOutsideWriter } from "./shared/outside-writer.js";
 export type { OutsideWriter } from "./shared/outside-writer.js";
 export { RestoreRefusedError } from "./open/snapshot.js";
-export { CONNECT_TIMEOUT_MS, explainConnectTimeout } from "./shared/server.js";
+export { CONNECT_TIMEOUT_MS, explainConnectTimeout } from "@storytree/database-connection";
 export type { ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotFunctionDescription, SnapshotHead, SnapshotMedia, SnapshotPage, SnapshotRecord } from "./open/snapshot.js";
 export { connect } from "./open/storytree.js";
 export { backUp, BACKUPS_KEPT, newestSnapshot, readBackup, repairBackupPermissions } from "./backups/index.js";

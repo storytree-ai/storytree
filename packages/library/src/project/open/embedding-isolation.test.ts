@@ -7,6 +7,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import { addressServer } from "@storytree/database-connection";
+import { saveKey } from "@storytree/keys";
 import { removeTemp } from "@storytree/test-waits";
 
 import pg from "pg";
@@ -141,6 +143,36 @@ test("14.10 · server domains follow pg endpoint overrides, user and TLS trust w
     assert.notEqual(identity({ host: "victim.invalid", user: "one@example.invalid" }), identity({ host: "victim.invalid", user: "two@example.invalid" }));
   } finally {
     await Promise.all(pools.map(pool => pool.end()));
+  }
+});
+
+test("14.10 · a wss:// server's vector identity is 64 hex characters, the same for that server after its password changes, and another for another server", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "storytree-vector-wss-"));
+  const before = process.env.STORYTREE_HOME;
+  process.env.STORYTREE_HOME = home;
+  const identity = async (address: string, password: string) => {
+    saveKey("postgres", password, { home });
+    const server = addressServer(address);
+    try {
+      return vectorServerIdentity(server.admin);
+    } finally {
+      await server.admin.end();
+      server.close();
+    }
+  };
+  try {
+    for (const name of ["cf-access-client-id", "cf-access-client-secret"]) saveKey(name, `synthetic-${name}`, { home });
+    const address = "wss://someone@library.test/postgres";
+    const first = await identity(address, "synthetic-before-rotation");
+    assert.match(first, /^[0-9a-f]{64}$/);
+    assert.equal(await identity(address, "synthetic-after-rotation"), first, "the same server, after its password changed");
+    for (const another of ["wss://someone@another.test/postgres", "wss://someone@library.test:8443/postgres"]) {
+      assert.notEqual(await identity(another, "synthetic-after-rotation"), first, `${another} is not ${address}`);
+    }
+  } finally {
+    if (before === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = before;
+    await removeTemp(home);
   }
 });
 

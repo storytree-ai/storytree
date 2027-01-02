@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
-import { createDatabase, createDatabaseAs, quoteIdentifier } from "../open/databases.js";
-import type { SchemaMerged } from "../open/schema-merged.js";
-import { cannotCreateDatabases, isInsufficientPrivilege } from "./connection-error.js";
+import { createDatabase, createDatabaseAs, quoteIdentifier } from "./databases.js";
+import type { SchemaMerged } from "./schema-merged.js";
+import { cannotCreateDatabases, isInsufficientPrivilege } from "../reach/connection-error.js";
 import { setUpOwnDatabase } from "./own-database.js";
-import { PROJECT_DATABASE_PREFIX, type ServerAccess } from "./server.js";
+import { PROJECT_DATABASE_PREFIX, type ServerAccess } from "../reach/server.js";
 
 export interface OwnDatabaseOptions {
   readonly tables?: readonly string[];

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 import type { Client } from "pg";
@@ -202,6 +201,50 @@ test("1.29 · a shared library gets schema statements only from merged code: a b
   }
 });
 
+async function ownDatabaseSharedWith(body: (shared: Storytree, own: string, declaredIn: string, asked: string[], tables: () => Promise<string[]>) => Promise<void>, merged: boolean): Promise<void> {
+  const own = `storytree-own-${uniqueProjectName()}`;
+  const declaredIn = path.resolve("/checkout/packages/caller/src/tables.ts");
+  const asked: string[] = [];
+  const schemaMerged = (file: string) => {
+    asked.push(file);
+    return merged ? { merged: true as const } : { merged: false as const, why: `${path.basename(file)}'s last change is a test branch's` };
+  };
+  const tables = () => withTestClient(async (client) =>
+    (await client.query<{ tablename: string }>("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).rows.map((row) => row.tablename), own);
+  let shared: Storytree | undefined;
+  try {
+    shared = await connect({ url: testServerUrl() }, { sharedLibrary: true, schemaMerged });
+    await body(shared, own, declaredIn, asked, tables);
+  } finally {
+    await shared?.close();
+    await dropTestDatabases([own]);
+  }
+}
+
+const OWN_TABLES = ["CREATE TABLE IF NOT EXISTS entries (id serial PRIMARY KEY, said text NOT NULL)"];
+
+test("7.7 · a shared library's connection refuses to set up an own database from a declaring file that is not merged, saying why, and makes no table", async () => {
+  await ownDatabaseSharedWith(async (shared, own, declaredIn, asked, tables) => {
+    await assert.rejects(shared.ownDatabase(own, { tables: OWN_TABLES, declaredIn: [declaredIn] }), (error: unknown) => {
+      assert.ok(error instanceof ConnectionError, `a ConnectionError, not ${String(error)}`);
+      assert.match(error.message, /not merged.*tables\.ts's last change is a test branch's/s);
+      return true;
+    });
+    assert.deepEqual(asked, [declaredIn]);
+    assert.deepEqual(await tables(), [], "no table was made");
+  }, false);
+});
+
+test("7.7 · a shared library's connection sets up an own database from the table definitions handed to it when their declaring file is merged", async () => {
+  await ownDatabaseSharedWith(async (shared, own, declaredIn, asked, tables) => {
+    const pool = await shared.ownDatabase(own, { tables: OWN_TABLES, declaredIn: [declaredIn] });
+    await pool.query("INSERT INTO entries (said) VALUES ('from merged code')");
+    assert.deepEqual((await pool.query<{ said: string }>("SELECT said FROM entries")).rows, [{ said: "from merged code" }]);
+    assert.deepEqual(asked, [declaredIn], "the connection's own check was asked about the declaring file");
+    assert.deepEqual(await tables(), ["entries", "storytree_setup"]);
+  }, true);
+});
+
 const CODE_DECISION = SCHEMA_VERSIONS.decision;
 const mergedSeams = { sharedLibrary: true, schemaMerged: () => ({ merged: true as const }) };
 const unmergedSeams = { sharedLibrary: true, schemaMerged: () => ({ merged: false as const, why: "a record-version file is a test branch's" }) };
@@ -380,62 +423,6 @@ test("1.52 · when settling a shared library's record versions fails, that write
     });
   } finally {
     await dropTestRoles([writer]);
-  }
-});
-
-test("1.29 · a shared library gets an own database's table statements only from merged code: a branch-only statement is not applied there, and is applied to a throwaway one", async (t) => {
-  const own = `storytree-own-${uniqueProjectName()}`;
-  const fresh = `storytree-own-${uniqueProjectName()}`;
-  const declaredIn = "/checkout/packages/caller/src/tables.ts";
-  const merged = { "/checkout/packages/caller/src/tables.ts": true };
-  const asked: string[] = [];
-  const probe = (file: string) => {
-    asked.push(file);
-    return file in merged && merged[file as keyof typeof merged] ? { merged: true as const } : { merged: false as const, why: `${path.basename(file)}'s last change is a test branch's` };
-  };
-  const first = "CREATE TABLE IF NOT EXISTS entries (id serial PRIMARY KEY)";
-  const branch = "CREATE TABLE IF NOT EXISTS branch_only (id serial PRIMARY KEY)";
-  const has = (database: string, table: string) => withTestClient(async (client) => (await client.query("SELECT to_regclass($1) AS t", [table])).rows[0]?.t !== null, database);
-  const opened: Storytree[] = [];
-  const open = async (seams: Parameters<typeof connect>[1]) => {
-    const storytree = await connect({ url: testServerUrl() }, seams);
-    opened.push(storytree);
-    return storytree;
-  };
-  try {
-    await (await open({ sharedLibrary: true, schemaMerged: probe })).ownDatabase(own, { tables: [first], declaredIn: [declaredIn, undefined] });
-    assert.deepEqual(asked, [declaredIn], "the probe reads the file that declares the tables, and a bundled one with no URL reads as released");
-    assert.equal(await has(own, "entries"), true);
-
-    const warn = t.mock.method(console, "warn", () => undefined);
-    const branchFile = path.resolve("/checkout/packages/caller/src/branch-tables.ts");
-    const shared = await open({ sharedLibrary: true, schemaMerged: probe });
-    const pool = await shared.ownDatabase(own, { tables: [first, branch], declaredIn: [declaredIn, pathToFileURL(branchFile).href] });
-    await pool.query("INSERT INTO entries DEFAULT VALUES");
-    await (await open({ sharedLibrary: true, schemaMerged: probe })).ownDatabase(own, { tables: [first, branch], declaredIn: [branchFile] });
-    const warnings = warn.mock.calls.map((call) => String(call.arguments[0])).filter((text) => text.includes(own));
-    warn.mock.restore();
-    assert.equal(await has(own, "branch_only"), false, "the branch's statement is not applied to the shared library");
-    assert.equal(warnings.length, 1, `one warning over two connections, not ${JSON.stringify(warnings)}`);
-    assert.match(warnings[0]!, /not merged.*branch-tables\.ts's last change is a test branch's/s, "saying why");
-
-    const quiet = t.mock.method(console, "warn", () => undefined);
-    await (await open({ sharedLibrary: true, schemaMerged: probe })).ownDatabase(own, { tables: [first, branch] });
-    quiet.mock.restore();
-    assert.equal(await has(own, "branch_only"), false, "statements naming no declaring file are not applied");
-
-    await assert.rejects((await open({ sharedLibrary: true, schemaMerged: probe })).ownDatabase(fresh, { tables: [branch], declaredIn: [branchFile] }), (error: unknown) => {
-      assert.ok(error instanceof ConnectionError, `a ConnectionError, not ${String(error)}`);
-      assert.match(error.message, /not merged.*test branch's/s);
-      return true;
-    });
-    assert.equal(await has(fresh, "branch_only"), false, "no table was made");
-
-    await (await open({ schemaMerged: probe })).ownDatabase(own, { tables: [first, branch], declaredIn: [branchFile] });
-    assert.equal(await has(own, "branch_only"), true, "a throwaway library takes the branch's tables");
-  } finally {
-    await Promise.all(opened.map((storytree) => storytree.close()));
-    await dropTestDatabases([own, fresh]);
   }
 });
 

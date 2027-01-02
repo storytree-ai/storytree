@@ -10,7 +10,7 @@ const SOURCE = /\.(?:m?js|tsx?)$/;
 const TEST = /\.(?:test|spec)\./;
 
 export function pgPoolOutsideLibraryProblems(file, text) {
-  return text.split("\n").flatMap((line, index) => (POOL_CONSTRUCTION.test(line) ? [`${file}:${index + 1} opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)`] : []));
+  return text.split("\n").flatMap((line, index) => (POOL_CONSTRUCTION.test(line) ? [`${file}:${index + 1} opens a pg pool outside the shared slot-waiting pool (newPool in packages/database-connection/src/reach/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)`] : []));
 }
 
 export async function pgPoolOutsideLibraryRepoProblems(root) {

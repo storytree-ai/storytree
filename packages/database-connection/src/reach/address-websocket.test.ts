@@ -14,13 +14,12 @@ import { removeTemp } from "@storytree/test-waits";
 import { saveKey } from "@storytree/keys";
 import { WebSocketServer } from "ws";
 
-import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl, testServerUrl, uniqueProjectName } from "../testing/pg.js";
 import { addressServer, connectionString } from "./address.js";
 import { ConnectionError } from "./connection-error.js";
-import { vectorServerIdentity } from "../../knowledge/index.js";
 import { proxyFor } from "./websocket.js";
 
-const TLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "testing", "tls");
+const TLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "testing", "tls");
 const CA = readFileSync(path.join(TLS, "trusted-ca.crt"), "utf8");
 const [TOKEN_ID, TOKEN_SECRET] = ["synthetic-id.access", "synthetic-access-secret"];
 
@@ -111,7 +110,7 @@ function testServer(): { host: string; port: number } {
   return { host: url.hostname.replace(/^\[(.*)\]$/, "$1"), port: Number(url.port || 5432) };
 }
 
-test("28.24 a wss:// address is reached through HTTPS_PROXY and the gate with the Access token, at wsproxy's /v1 for 127.0.0.1:5432, signing in by SCRAM with the postgres key", async () => {
+test("2.5 · a wss:// address is reached through HTTPS_PROXY and the gate with the Access token, at wsproxy's /v1 for 127.0.0.1:5432, signing in by SCRAM with the postgres key", async () => {
   const run = uniqueProjectName();
   const [role, project, keys] = [`${run}-wss`, `storytree_${run}-wss`, home()];
   const [front, agent] = [await gate(testServer()), await proxy()];
@@ -128,7 +127,6 @@ test("28.24 a wss:// address is reached through HTTPS_PROXY and the gate with th
     const own = server.current.pool(project);
     assert.deepEqual((await own.query<{ db: string }>("SELECT current_database() AS db")).rows[0], { db: project });
     await own.end();
-    assert.match(vectorServerIdentity(admin), /^[0-9a-f]{64}$/);
 
     assert.ok(agent.connects.length > 0 && agent.connects.every((target) => target === `library.test:${front.port}`), agent.connects.join());
     assert.ok(front.upgrades.length > 0);
@@ -146,7 +144,7 @@ test("28.24 a wss:// address is reached through HTTPS_PROXY and the gate with th
   }
 });
 
-test("28.24 a wss:// address with no Access token is refused before anything is dialled, naming the variable to set and no secret", async () => {
+test("2.5 · a wss:// address with no Access token is refused before anything is dialled, naming the variable to set and no secret", async () => {
   const keys = home();
   try {
     saveKey("postgres", "synthetic-password", { home: keys });
@@ -165,7 +163,7 @@ test("28.24 a wss:// address with no Access token is refused before anything is 
   }
 });
 
-test("28.24 a wss:// address that sets sslmode or sslrootcert is refused, and has no connection string for psql", async () => {
+test("2.5 · a wss:// address that sets sslmode or sslrootcert is refused, and has no connection string for psql", async () => {
   const keys = home();
   try {
     saveKey("postgres", "synthetic-password", { home: keys });
@@ -181,7 +179,7 @@ test("28.24 a wss:// address that sets sslmode or sslrootcert is refused, and ha
   }
 });
 
-test("28.24 an upgrade the agent proxy refuses and one the gate refuses each say which hop refused it, never showing a secret", async () => {
+test("2.5 · an upgrade the agent proxy refuses and one the gate refuses each say which hop refused it, never showing a secret", async () => {
   const keys = home();
   const front = await gate(testServer());
   const agents = [await proxy([]), await proxy()];
@@ -223,7 +221,7 @@ test("28.24 an upgrade the agent proxy refuses and one the gate refuses each say
   }
 });
 
-test("28.24 a proxy that answers CONNECT with 502 or 503 is reported as the proxy's refusal naming HTTPS_PROXY, not the library's host being down", async () => {
+test("2.5 · a proxy that answers CONNECT with 502 or 503 is reported as the proxy's refusal naming HTTPS_PROXY, not the library's host being down", async () => {
   const keys = home();
   const front = await gate(testServer());
   try {
@@ -255,7 +253,7 @@ test("28.24 a proxy that answers CONNECT with 502 or 503 is reported as the prox
   }
 });
 
-test("28.24 an upgrade the gate answers 401 is an access refusal giving the status and naming the token's variables, never showing a secret", async () => {
+test("2.5 · an upgrade the gate answers 401 is an access refusal giving the status and naming the token's variables, never showing a secret", async () => {
   const keys = home();
   const [front, agent] = [await gate(testServer(), 401), await proxy()];
   let server: ReturnType<typeof addressServer> | undefined;
@@ -291,7 +289,7 @@ function resolveLibraryHere(t: TestContext): void {
   }) as typeof dns.lookup);
 }
 
-test("28.24 an upgrade answered 500, 502 or 530, through the agent proxy or direct, says the library's host is down or cannot be reached and to try again, never mentioning the token", async (t) => {
+test("2.5 · an upgrade answered 500, 502 or 530, through the agent proxy or direct, says the library's host is down or cannot be reached and to try again, never mentioning the token", async (t) => {
   resolveLibraryHere(t);
   const keys = home();
   const agent = await proxy();
@@ -340,7 +338,7 @@ test("28.24 an upgrade answered 500, 502 or 530, through the agent proxy or dire
   }
 });
 
-test("28.24 a wss:// library that asks for the password in plain text is refused before the password is sent", async () => {
+test("2.5 · a wss:// library that asks for the password in plain text is refused before the password is sent", async () => {
   const keys = home();
   const received: Buffer[] = [];
   const sockets = new Set<Socket>();
@@ -379,7 +377,7 @@ test("28.24 a wss:// library that asks for the password in plain text is refused
   }
 });
 
-test("28.24 a wss:// address skips HTTPS_PROXY for a loopback host and for a host NO_PROXY names, in its usual forms", () => {
+test("2.5 · a wss:// address skips HTTPS_PROXY for a loopback host and for a host NO_PROXY names, in its usual forms", () => {
   const proxy = "http://proxy.example:8080";
   const via = (address: string, noProxy?: string, lower = false) =>
     proxyFor(new URL(address), { HTTPS_PROXY: lower ? undefined : proxy, https_proxy: lower ? proxy : undefined, NO_PROXY: lower ? undefined : noProxy, no_proxy: lower ? noProxy : undefined });
@@ -422,7 +420,7 @@ async function listener(): Promise<{ port: number; dialled: () => number; close:
   };
 }
 
-test("28.24 with HTTPS_PROXY set, a wss:// address on a loopback host or one NO_PROXY names is dialled directly, and a remote one still through the proxy", async () => {
+test("2.5 · with HTTPS_PROXY set, a wss:// address on a loopback host or one NO_PROXY names is dialled directly, and a remote one still through the proxy", async () => {
   const keys = home();
   const direct = await listener();
   const agent = await proxy(["library.test", "127.0.0.1"]);

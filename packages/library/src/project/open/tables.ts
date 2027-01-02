@@ -1,11 +1,10 @@
 import type { Pool } from "pg";
 
+import { cannotSetUpProject, ConnectionError, isInsufficientPrivilege, quoteIdentifier, sqlState, type SchemaMerged } from "@storytree/database-connection";
+
 import { pendingMemories, upgradeMemories } from "../../knowledge/index.js";
 import { takeWriteLock } from "../../records/index.js";
-import { cannotSetUpProject, ConnectionError, isInsufficientPrivilege, sqlState } from "../shared/connection-error.js";
-import { quoteIdentifier } from "./databases.js";
 import { PROJECT_SCHEMA } from "./schema.js";
-import type { SchemaMerged } from "./schema-merged.js";
 
 export async function openTables(pool: Pool, name: string, merged: (() => SchemaMerged) | undefined): Promise<void> {
   if (await tablesCurrent(pool, name)) return;

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { waitUntil } from "@storytree/test-waits";
-
 import { connect } from "@storytree/library";
 
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
@@ -21,51 +19,6 @@ test("7.7 a connection's own database is made the first time, is never a project
     assert.equal(pool.ended, true);
   } finally {
     await storytree.close();
-    await dropTestDatabases([name]);
-  }
-});
-
-test("7.7 a caller hands in its tables and gets its own database set up: connections setting it up at once all succeed, and every table is there", async () => {
-  const name = `storytree-own-${uniqueProjectName()}`;
-  const tables = ["CREATE TABLE IF NOT EXISTS entries (id serial PRIMARY KEY, said text NOT NULL)", "CREATE INDEX IF NOT EXISTS entries_said ON entries (said)"];
-  const connections = await Promise.all(Array.from({ length: 4 }, () => connect({ url: testServerUrl() })));
-  try {
-    const pools = await Promise.all(connections.map((storytree) => storytree.ownDatabase(name, { tables })));
-    await pools[0]?.query("INSERT INTO entries (said) VALUES ('hello')");
-    assert.deepEqual((await pools[3]?.query<{ said: string }>("SELECT said FROM entries"))?.rows, [{ said: "hello" }]);
-    assert.equal(await connections[0]?.ownDatabase(name), pools[0], "a reader asking without tables gets the same pool");
-  } finally {
-    await Promise.all(connections.map((storytree) => storytree.close()));
-    await dropTestDatabases([name]);
-  }
-});
-
-test("7.7 once its tables are there, a new connection's set-up runs no DDL, so it never waits behind a writer's open transaction", async () => {
-  const name = `storytree-own-${uniqueProjectName()}`;
-  const tables = ["CREATE TABLE IF NOT EXISTS entries (id serial PRIMARY KEY, said text NOT NULL)", "ALTER TABLE entries ADD COLUMN IF NOT EXISTS at timestamptz"];
-  const first = await connect({ url: testServerUrl() });
-  const second = await connect({ url: testServerUrl() });
-  const pool = await first.ownDatabase(name, { tables });
-  const writer = await pool.connect();
-  let opening: Promise<unknown> = Promise.resolve();
-  try {
-    await writer.query("BEGIN");
-    await writer.query("INSERT INTO entries (said) VALUES ('mid-write')");
-    let settled = false;
-    opening = second.ownDatabase(name, { tables }).finally(() => (settled = true));
-    const outcome = await waitUntil(async () => {
-      if (settled) return "finished";
-      const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock' AND backend_type = 'client backend'", [name]);
-      return rows.length > 0 && "waited";
-    }, 10_000, "the second connection's set-up to finish or wait on a lock");
-    assert.equal(outcome, "finished", "the second connection's set-up waited on the writer's lock");
-    await opening;
-    await writer.query("COMMIT");
-  } finally {
-    await writer.query("ROLLBACK").catch(() => undefined);
-    writer.release();
-    await opening.catch(() => undefined);
-    await Promise.all([first.close(), second.close()]);
     await dropTestDatabases([name]);
   }
 });

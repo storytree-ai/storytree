@@ -5,7 +5,7 @@ import pg from "pg";
 
 import { ConnectionError, isUnreachable, LIBRARY_UNREACHABLE, outageSaidOnce, saysUnreachable } from "./connection-error.js";
 
-test("28.7 · a failure is told apart as the library being unreachable: a refusal for an unreachable or silent server, a network code, or pg's words for a connection timed out, lost or ended; one the user must fix is not", async () => {
+test("2.1 · a failure is told apart as the library being unreachable: a refusal for an unreachable or silent server, a network code, or pg's words for a connection timed out, lost or ended; one the user must fix is not", async () => {
   const pool = new pg.Pool();
   await pool.end();
   const ended = await pool.query("select 1").then(() => undefined, (error: unknown) => error);
@@ -23,7 +23,7 @@ test("28.7 · a failure is told apart as the library being unreachable: a refusa
   assert.ok(!saysUnreachable(new Error("fetch failed")));
 });
 
-test("28.8 · a polling surface says an unreachable library once per outage, as one line with no error, and its recovery once; any other failure each time, with its error", () => {
+test("2.2 · a polling surface says an unreachable library once per outage, as one line with no error, and its recovery once; any other failure each time, with its error", () => {
   const said: unknown[][] = [];
   const outage = outageSaidOnce((...parts) => { said.push(parts); });
   outage.answered();

@@ -1,0 +1,34 @@
+{
+  "name": "@storytree/database-connection",
+  "story": "story_9775854d55ab",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./connection-error": "./src/reach/connection-error.ts",
+    "./reads": "./src/reach/reads.ts",
+    "./testing": "./src/testing/pg.ts"
+  },
+  "scripts": {
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.0",
+    "@storytree/keys": "workspace:*",
+    "https-proxy-agent": "^9.1.0",
+    "pg": "^8.23.0",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "electron": "44.9.3",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

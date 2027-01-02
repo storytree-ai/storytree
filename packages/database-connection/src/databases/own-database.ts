@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 
-import type { SchemaMerged } from "../open/schema-merged.js";
-import { ConnectionError, isInsufficientPrivilege, sqlState } from "./connection-error.js";
+import type { SchemaMerged } from "./schema-merged.js";
+import { ConnectionError, isInsufficientPrivilege, sqlState } from "../reach/connection-error.js";
 
 const ownBehindWarned = new Set<string>();
 

@@ -135,8 +135,7 @@ test("4.56 · a browser unit killed at its deadline names the browser test still
   const run = at.run(["--full"], { deadlineOnHang: 10_000 });
   assert.equal(run.status, 1, run.output);
   const killed = String.raw`timed out after [\d.]+ s \(limit 10 s, set: a hang\), killed; still running: packages/web/src/a\.browser\.test\.ts › 1\.2 · never ends`;
-  const reason = process.platform === "darwin" ? `first try ${killed}; second try: ${killed}` : killed;
-  assert.match(run.output, new RegExp(`^ {2}FAIL +browser-tests — ${reason}$`, "m"));
+  assert.match(run.output, new RegExp(`^ {2}FAIL +browser-tests — ${killed}$`, "m"));
 });
 
 test("4.57 · a browser test file that does not load fails its run and is named, and costs no other browser file its results, in the run's records and in its junit report", (t) => {

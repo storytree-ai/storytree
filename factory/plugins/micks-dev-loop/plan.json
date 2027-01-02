@@ -2556,7 +2556,7 @@
           }
         },
         {
-          "title": "18.15 · Graduating a part of a check, or striking one, keeps a part another library instance graduates or strikes on the same check at the same moment",
+          "title": "18.17 · Graduating a part of a check, or striking one, keeps a part another library instance graduates or strikes on the same check at the same moment",
           "description": "Planned by storytree increment_a13473fb5791 (arc_b83fe9d0afbe), from voice.note_b07088a9cb7d: the library's write path keeps every entry added to a record's list.",
           "proof": {
             "by": "test-criterion",

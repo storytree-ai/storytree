@@ -387,11 +387,8 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
       const trees = path.join(repo, ".claude", "worktrees");
       const folder = path.join(trees, "gone-server");
       git(repo, "worktree", "add", "-q", "-b", "claude/gone-server", folder, "main");
-      const postmaster = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-      const exited = new Promise((resolve) => postmaster.once("exit", resolve));
-      await exited;
       mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
-      writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${postmaster.pid}\n`);
+      writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${2 ** 31 - 1}\n`);
       chmodSync(trees, 0o555);
       let release: NodeJS.Timeout | undefined;
       try {
@@ -426,11 +423,8 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
       const trees = path.join(repo, ".claude", "worktrees");
       const folder = path.join(trees, "late-folder");
       git(repo, "worktree", "add", "-q", "-b", "claude/late-folder", folder, "main");
-      const postmaster = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-      const exited = new Promise((resolve) => postmaster.once("exit", resolve));
-      await exited;
       mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
-      writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${postmaster.pid}\n`);
+      writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${2 ** 31 - 1}\n`);
       const trash = path.join(repo, ".git", "storytree-reaped");
       const held = path.join(folder, ".pgtest", "held");
       mkdirSync(held, { recursive: true });

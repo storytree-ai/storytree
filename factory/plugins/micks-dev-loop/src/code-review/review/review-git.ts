@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join, posix, resolve as resolvePath } from "node:path";
 
+import { movedBase } from "@storytree/base-dev-loop/repeat-new-tests";
 import type { PluginPlan, PluginPlanHeld } from "@storytree/library";
 import { pluginPlan, pluginPlanHeld } from "@storytree/plugin-loader/factory";
 
@@ -16,7 +17,7 @@ export function branchDiff(cwd: string, base = branchBase(cwd)?.ref): string {
     if (base !== undefined) from = git("merge-base", base, "HEAD").trim();
   } catch {
   }
-  return git("diff", from);
+  return git("diff", movedBase(cwd, from));
 }
 
 export function checkoutOf(folder: string): string {
@@ -46,14 +47,16 @@ export function worktreeChange(cwd: string): WorktreeChange {
     mark = { head, from };
   } catch {
   }
+  const parted = mark;
+  if (mark !== undefined) mark = { ...mark, from: movedBase(cwd, mark.from) };
   const up = git("rev-parse", "--show-cdup").trim();
   return {
     diff: branchDiff(cwd, base?.ref),
     ...(base === undefined ? {} : { base }),
     ...(mark === undefined ? {} : { mark }),
     root: up === "" ? cwd : resolvePath(cwd, up),
-    since: (earlier) => diffSince(git, earlier, (commit) => git("diff", commit)),
-    foreign: (earlier) => foreignTo(git, mark, earlier),
+    since: (earlier) => diffSince(git, earlier, (commit) => git("diff", movedBase(cwd, commit))),
+    foreign: (earlier) => foreignTo(git, parted, earlier),
   };
 }
 

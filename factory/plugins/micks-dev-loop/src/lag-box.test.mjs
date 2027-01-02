@@ -109,7 +109,9 @@ test("8.24 the box is busy while the heavy-run lease is held or a live run waits
   const previous = { home: process.env.STORYTREE_HOME, password: process.env.PGPASSWORD };
   process.env.STORYTREE_HOME = box;
   process.env.PGPASSWORD = credentials.PGPASSWORD;
-  const env = { ...process.env, STORYTREE_HOME: box, ...credentials };
+  const noRoom = path.join(box, "no-room-pool.json");
+  writeFileSync(noRoom, JSON.stringify({ reserve: { cores: 100000, memory: "100000G" } }));
+  const env = { ...process.env, STORYTREE_HOME: box, AGENT_POOL_CONFIG: noRoom, ...credentials };
   delete env.STORYTREE_HEAVY_LOCK_HOLDER;
   const lanes = [];
   const lane = () => {

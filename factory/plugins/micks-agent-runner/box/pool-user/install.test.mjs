@@ -528,7 +528,9 @@ Host github.com-storytree-bench-lhtb
   assert.equal(await readFile(sshConfig, "utf8"), expectedSshConfig, "all seven SSH aliases select their own deploy key and no other identity");
   assert.equal(statSync(sshConfig).mode & 0o777, 0o600, "the SSH alias configuration is private");
   assert.equal(await readlink(join(box.poolHome, ".storytree", "your-factory", "storytree")), join(box.poolHome, "code", "storytree03"), "the factory clone links to the pool's storytree checkout");
-  const sql = done.calls.filter((call) => basename(call.words[0]) === "psql").map((call) => call.stdin).join("\n");
+  const roleSql = done.calls.find((call) => basename(call.words[0]) === "psql" && /CREATE ROLE storytree_agents/i.test(call.stdin));
+  assert.ok(roleSql, `the owner runs the storytree_agents role mutation: ${text}`);
+  const sql = roleSql.stdin;
   const beginAt = sql.search(/BEGIN;/i);
   const panicAt = sql.search(/SET SESSION log_min_error_statement\s*=\s*panic/i);
   const createAt = sql.search(/CREATE ROLE storytree_agents/i);

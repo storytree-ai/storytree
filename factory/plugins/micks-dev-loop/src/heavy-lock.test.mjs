@@ -545,6 +545,7 @@ test("13.1 cancelling a running capture stops its child tree before releasing th
   assert.equal(await running, 130);
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   await until(() => pids.every(pid => !alive(pid)));
+  pids.length = 0;
   assert.deepEqual(await tickets(), []);
 });
 

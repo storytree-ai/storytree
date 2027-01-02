@@ -1,7 +1,7 @@
 import { readingKinds } from "../../records/rules/story-kinds.js";
 import { VerbRefusal, type VerbInputs } from "../../verbs/verb.js";
 import { WORK_PLACE_INPUTS } from "../../work/kinds.js";
-import { sqlState } from "./connection-error.js";
+import { sqlState } from "@storytree/database-connection/connection-error";
 
 export interface WhereLibrary<L> {
   readonly name: string;

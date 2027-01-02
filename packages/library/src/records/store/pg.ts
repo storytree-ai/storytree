@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { check, listFilter, saveAllInputs, editedRecord, historyEntry, historyFilter, now, numbered, outsideReadOf, revertedRecord, revertInput, revertReason, savedRecord, writesReverted, writtenBy } from "./records.js";
 import { inTurn } from "./turns.js";
-import { seconds, waitsOf } from "./waits.js";
+import { seconds, waitsOf } from "@storytree/database-connection";
 import type {
   EditInput,
   HistoryEntry,

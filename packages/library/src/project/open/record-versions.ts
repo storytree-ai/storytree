@@ -3,11 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
+import type { SchemaMerged } from "@storytree/database-connection";
+import { isInsufficientPrivilege } from "@storytree/database-connection/connection-error";
+
 import { handedStoryKinds } from "../../records/index.js";
 import type { EditInput, HistoryEntry, HistoryFilter, ListFilter, RecordEnvelope, RetireInput, RevertedWrite, RevertInput, RevertWritesInput, SaveInput, Transactions, Validate } from "../../records/index.js";
-import { isInsufficientPrivilege } from "../shared/connection-error.js";
 import { storySchema } from "./record-schemas.js";
-import type { SchemaMerged } from "./schema-merged.js";
 
 const VERSION_FILES = [
   "record-schemas.ts",

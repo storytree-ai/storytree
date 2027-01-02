@@ -1,8 +1,6 @@
 import type { ClientBase } from "pg";
 
-import { addressServer, type ConnectOptions } from "./address.js";
-import { ConnectionError } from "./connection-error.js";
-import { localServer, projectDatabase, type ServerAccess } from "./server.js";
+import { addressServer, ConnectionError, localServer, projectDatabase, type ConnectOptions, type ServerAccess } from "@storytree/database-connection";
 
 export interface OutsideWriter {
   readonly role: string;

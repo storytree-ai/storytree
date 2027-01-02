@@ -3,23 +3,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
+import { addressServer, ConnectionError, localServer, PROJECT_DATABASE_PREFIX, projectDatabase, schemaMergedOnce, ServerDatabases, sqlState, type ConnectOptions, type OwnDatabaseOptions, type SchemaMerged, type ServerAccess, type WaitBounds } from "@storytree/database-connection";
+
 import { HealthRecord, type HealthReactionsStep } from "../../map/index.js";
 import { Knowledge, modelsFolder, PgVectors, vectorServerIdentity, type EmbedderSource, type VectorDomain } from "../../knowledge/index.js";
 import { PgTransactions, type PluginRecordKind, SchemaRecords, stepsNamed, type Transactions } from "../../records/index.js";
 import { pluginSchema, storySchema } from "./record-schemas.js";
 import { WorkModel } from "../../map/index.js";
-import { addressServer, type ConnectOptions } from "../shared/address.js";
 import { CachedTransactions } from "./record-cache.js";
-import { ConnectionError, sqlState } from "../shared/connection-error.js";
 import { assertProjectName, ProjectGoneError } from "./names.js";
 import { FactoryCircle, InheritedRecords, OutsideCircleError, ProjectLineage, type Reached } from "./factory.js";
 import { SwitchedRecords, type SystemSwitches } from "./switches.js";
 import { openTables } from "./tables.js";
 import { recordVersioned } from "./record-versions.js";
-import { schemaMergedOnce, type SchemaMerged } from "./schema-merged.js";
 import { readSnapshot, readSnapshotPages, writeSnapshot, type ProjectSnapshot, type SnapshotPage } from "./snapshot.js";
-import { localServer, PROJECT_DATABASE_PREFIX, projectDatabase, type ServerAccess, type WaitBounds } from "../shared/server.js";
-import { ServerDatabases, type OwnDatabaseOptions } from "../shared/server-databases.js";
 
 export type { ConnectOptions, OwnDatabaseOptions };
 export interface OpenOptions {

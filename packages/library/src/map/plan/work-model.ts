@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
+import { isInsufficientPrivilege } from "@storytree/database-connection/connection-error";
 import { byCreation, checkReference, checkReferences, couldBeId, declaredEdit, DependencyLoopError, type FieldsOf, type ListChanges, inProject, inTurn, liveRecord, refuseUnread, loopThrough, type RecordStore, SchemaError, type SchemaRecord, stepsNamed, type WriteOptions } from "../../records/index.js";
 
 import { frontCovers } from "../../knowledge/notes/front-covers.js";

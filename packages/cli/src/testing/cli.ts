@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 
 import { setUpProject } from "@storytree/app-setup/project";
@@ -136,6 +137,10 @@ export function storytree(script: string, args: readonly string[], options: RunO
     child.on("error", reject);
     child.on("close", (code) => resolve({ code, stdout, stderr, ms: performance.now() - started }));
   });
+}
+
+export async function rerunOnConnectTimeout(_test: Pick<TestContext, "diagnostic" | "filePath">, _what: string, run: () => Promise<Ran>): Promise<Ran> {
+  return run();
 }
 
 export interface World {

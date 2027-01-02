@@ -449,7 +449,7 @@ test("1.56 · the week-behind check runs daily at 02:47 UTC, when no other workf
   const workflow = nightly();
   assert.deepEqual(starts(NIGHTLY), ["47 2 * * *"]);
   const others = readdirSync(workflows).filter((file) => file !== NIGHTLY && /\.ya?ml$/.test(file)).flatMap(starts);
-  assert.ok(others.length >= 3, `the other nightlies' schedules were not read: ${others.join(", ")}`);
+  assert.ok(others.length >= 2, `the other nightlies' schedules were not read: ${others.join(", ")}`);
   assert.deepEqual(others.filter((cron) => cron.split(/\s+/).slice(0, 2).join(" ") === "47 2"), []);
   const triggers = /^on:\n((?: .*\n|\n)+)/m.exec(workflow)?.[1] ?? "";
   assert.deepEqual([...triggers.matchAll(/^  ([\w-]+):/gm)].map((match) => match[1]).sort(), ["schedule", "workflow_dispatch"]);

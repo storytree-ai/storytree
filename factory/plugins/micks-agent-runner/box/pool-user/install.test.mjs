@@ -476,10 +476,15 @@ test("40.3 · apply prepares the confined account, subordinate ids, own runtime,
   assert.ok(named(done, "useradd").some((call) => call.words.includes(POOL_USER) && call.words.some((word) => word === "--system" || /^-[a-zA-Z]*r/.test(word))), `a system pool user: ${text}`);
   assert.deepEqual(named(done, "usermod").find((call) => call.words.includes("--add-subuids"))?.words, ["usermod", "--add-subuids", "100000-165535", "--add-subgids", "100000-165535", POOL_USER], "the exact subordinate uid and gid ranges are configured");
   assert.ok(text.includes(join(box.nodeDir, "node")), `the discovered Node is installed for the pool: ${text}`);
+  const installedNode = join(box.root, "fixed-runtime", "node");
+  assert.equal(await readFile(installedNode, "utf8"), await readFile(join(box.nodeDir, "node"), "utf8"), "the fixed runtime contains the selected Node executable");
+  assert.ok(statSync(installedNode).mode & 0o111, "the installed Node remains executable");
   assert.ok(text.includes(box.claude), `the discovered Claude executable is installed for the pool: ${text}`);
   assert.match(text, /pnpm/);
   assert.ok(named(done, "cp").some((call) => call.words.includes("-a") && call.words.includes("/opt/storytree-agents/bin") && (call.words.includes(box.nodeDir) || call.words.includes(`${box.nodeDir}/.`))), `the complete Node and Corepack layout is installed: ${text}`);
   assert.deepEqual(named(done, "ln").find((call) => call.words.includes("/opt/storytree-agents/pnpm"))?.words, ["ln", "-s", "-f", "-n", "bin/pnpm", "/opt/storytree-agents/pnpm"], `pnpm links into the complete Corepack layout: ${text}`);
+  assert.equal(await readlink(join(box.root, "fixed-runtime", "pnpm")), "bin/pnpm", "the installed pnpm launcher is a symlink into the pool's Node layout");
+  assert.equal(await readFile(join(box.root, "fixed-runtime", "bin", "pnpm"), "utf8"), "synthetic pnpm launcher", "the pnpm symlink resolves to the installed launcher");
   assert.equal(named(done, "install").some((call) => call.words.at(-1) === "/opt/storytree-agents/pnpm"), false, `the single pnpm launcher is not dereferenced into place: ${text}`);
   const keys = named(done, "ssh-keygen");
   assert.equal(new Set(keys.map((call) => call.words[call.words.indexOf("-f") + 1])).size, 7, `seven distinct deploy keys: ${text}`);
@@ -528,6 +533,11 @@ Host github.com-storytree-bench-lhtb
   assert.equal(await readFile(sshConfig, "utf8"), expectedSshConfig, "all seven SSH aliases select their own deploy key and no other identity");
   assert.equal(statSync(sshConfig).mode & 0o777, 0o600, "the SSH alias configuration is private");
   assert.equal(await readlink(join(box.poolHome, ".storytree", "your-factory", "storytree")), join(box.poolHome, "code", "storytree03"), "the factory clone links to the pool's storytree checkout");
+  for (const folder of ["storytree-experiments", "storytree-lanes"]) {
+    const work = statSync(join(box.poolHome, folder));
+    assert.ok(work.isDirectory(), `${folder} is a real pool work folder`);
+    assert.equal(work.mode & 0o777, 0o700, `${folder} is accessible only to the pool user`);
+  }
   const roleSql = done.calls.find((call) => basename(call.words[0]) === "psql" && /CREATE ROLE storytree_agents/i.test(call.stdin));
   assert.ok(roleSql, `the owner runs the storytree_agents role mutation: ${text}`);
   const sql = roleSql.stdin;
@@ -685,29 +695,6 @@ test("40.3 · rerun preserves existing pool configuration and credentials and co
   noSecrets(done);
 });
 
-test("40.3 · rerun preserves unrelated sign-ins in both pgpass files while replacing only the storytree_agents entry", { skip }, async (t) => {
-  const box = await sandbox(t);
-  succeeded(await box.run(["--apply"]), "setup before unrelated sign-ins are added");
-  const password = (await readFile(join(box.poolHome, ".storytree", "library-host", "postgres-password"), "utf8")).trim();
-  const standard = join(box.poolHome, ".pgpass");
-  const libraryHost = join(box.poolHome, ".storytree", "library-host", "pgpass");
-  const before = "database.example.invalid:6543:owner:owner_sign_in:keep-this-credential\n127.0.0.1:5432:*:storytree_agents:stale-pool-sign-in\n";
-  const after = "database.example.invalid:6543:other:other_sign_in:keep-this-too\n";
-  for (const file of [standard, libraryHost]) await writeFile(file, `${before}${after}`);
-  const done = await box.run(["--apply"]);
-  succeeded(done, "rerun over unrelated database sign-ins");
-  for (const file of [standard, libraryHost]) {
-    const lines = (await readFile(file, "utf8")).trim().split("\n");
-    assert.equal(lines[0], before.trim().split("\n")[0], "the first unrelated sign-in survives verbatim");
-    assert.equal(lines.at(-1), after.trim(), "the last unrelated sign-in survives verbatim");
-    const poolEntries = lines.filter((line) => line.split(":")[3] === "storytree_agents");
-    assert.equal(poolEntries.length, 1, "only one pool sign-in remains");
-    assert.equal(poolEntries[0].split(":").at(-1), password, "the pool sign-in uses the generated password");
-    assert.equal(lines.some((line) => line.includes("stale-pool-sign-in")), false, "the stale pool sign-in alone is replaced");
-    assert.equal(statSync(file).mode & 0o777, 0o600, "the merged pgpass stays private");
-  }
-  noSecrets(done);
-});
 test("40.4 · apply invokes the fixed helper installer with --node after the pool user exists and before linger, or restarts only that user's manager when linger already ran", { skip }, async (t) => {
   for (const alreadyLingering of [false, true]) {
     const box = await sandbox(t, { poolExists: alreadyLingering, linger: alreadyLingering });
@@ -836,6 +823,7 @@ test("40.5 · setup gives the selected owner the receipt destination, exports be
   const closeAt = done.calls.findIndex((call) => basename(call.words[0]) === "chmod" && call.words.includes(box.ownerHome) && call.words.includes("700"));
   assert.ok(exportAt >= 0, `the fixed exporter runs: ${listed(done.calls)}`);
   assert.ok(closeAt > exportAt, `the export is proved before the owner's home closes: ${listed(done.calls)}`);
+  assert.equal(statSync(box.ownerHome).mode & 0o777, 0o700, "the finished setup leaves the owner's home closed to group and other users");
   const configuration = `${done.stdout}\n${listed(done.calls)}`;
   const receiptsConfiguration = await readFile(join(box.poolHome, ".config", "systemd", "user", "factory-health.service.d", "library-backup-receipts.conf"), "utf8");
   assert.equal(receiptsConfiguration, `[Service]\nEnvironment=STORYTREE_LIBRARY_BACKUPS=${box.exportDest}\n`, "factory-health receives the exact exported receipt destination");

@@ -262,7 +262,7 @@ async function standIn(root, name, args, command = name) {
         superuserProbe ? (world.ownerNotSuperuser ? "f" : "t") : "",
         libraryProbe ? (world.missingLibraryRole ? "f" : "t") : ""
       ].filter((answer) => answer !== "");
-      console.log(answers.join("|"));
+      console.log(world.postgresProbeResult || answers.join("|"));
     }
     if (roleMutation && (world.ownerNotSuperuser || world.missingLibraryRole)) {
       console.error(world.ownerNotSuperuser ? "synthetic late role-creation failure: the selected owner is not a PostgreSQL superuser" : "synthetic late role-creation failure: storytree_library is absent");
@@ -356,7 +356,8 @@ async function standIn(root, name, args, command = name) {
   }
   if (name === "ln") {
     const paths = args.filter((word) => !word.startsWith("-"));
-    const [target, link] = paths.slice(-2);
+    const [target, destination] = paths.slice(-2);
+    const link = destination && sandboxPath(root, destination);
     if (link && inside(root, link)) {
       if (args.includes("-f")) rmSync(link, { force: true });
       symlinkSync(target, link);
@@ -480,6 +481,7 @@ export async function sandbox(t, options = {}) {
     lingerError: options.lingerError ?? "",
     ownerNotSuperuser: options.ownerNotSuperuser ?? false,
     missingLibraryRole: options.missingLibraryRole ?? false,
+    postgresProbeResult: options.postgresProbeResult ?? "",
     failAt: 0
   };
   saveWorld(root, world);

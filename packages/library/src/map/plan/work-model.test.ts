@@ -132,7 +132,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       [() => work.editCapability(a.id, { dependsOn: [a.id] }), [a.id, a.id]],
       [() => work.editCapability(a2.id, { dependsOn: [b2.id] }), [a2.id, b2.id, c2.id, a2.id]],
       [() => work.editCapability(a2.id, { title: "A2, renamed", dependsOn: [deadEnd.id, b.id, b2.id] }), [a2.id, b2.id, c2.id, a2.id]],
-      [() => work.editCapability(c2.id, { dependsOn: [a2.id, b2.id] }), [c2.id, b2.id, c2.id]],
+      [() => work.editCapability(c2.id, { dependsOn: [a2.id, b2.id] }, { read: { dependsOn: [a2.id] } }), [c2.id, b2.id, c2.id]],
     ];
     for (const [attempt, path] of loops) {
       await assert.rejects(attempt(), dependencyLoop(path));
@@ -149,7 +149,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(new Set((await work.editCapability(w.id, { dependsOn: [y.id, z.id] }))?.fields.dependsOn), new Set([y.id, z.id]));
     assert.deepEqual((await work.editCapability(x.id, { dependsOn: [deadEnd.id] }))?.fields.dependsOn, [deadEnd.id]);
     assert.equal((await work.editCapability(c2.id, { title: "C2, renamed" }))?.fields.title, "C2, renamed");
-    assert.deepEqual((await work.editCapability(b.id, { dependsOn: [] }))?.fields.dependsOn, []);
+    assert.deepEqual((await work.editCapability(b.id, { dependsOn: [] }, { read: { dependsOn: [a.id] } }))?.fields.dependsOn, []);
     assert.deepEqual((await work.editCapability(a.id, { dependsOn: [b.id] }))?.fields.dependsOn, [b.id]);
 
     const l1 = await add("L1");
@@ -157,8 +157,8 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     await records.edit(l1.id, { dependsOn: [l2.id] });
     const into = await add("Into");
     assert.deepEqual((await work.editCapability(into.id, { dependsOn: [l1.id] }))?.fields.dependsOn, [l1.id]);
-    await assert.rejects(work.editCapability(l1.id, { dependsOn: [into.id] }), dependencyLoop([l1.id, into.id, l1.id]));
-    assert.deepEqual((await work.editCapability(l2.id, { dependsOn: [] }))?.fields.dependsOn, []);
+    await assert.rejects(work.editCapability(l1.id, { dependsOn: [into.id] }, { read: { dependsOn: [l2.id] } }), dependencyLoop([l1.id, into.id, l1.id]));
+    assert.deepEqual((await work.editCapability(l2.id, { dependsOn: [] }, { read: { dependsOn: [l1.id] } }))?.fields.dependsOn, []);
 
     const p = await add("P");
     const q = await add("Q");

@@ -68,7 +68,7 @@ export async function setPolicy(library, { machine, values, said, by, writer }) 
   let fields = {};
   for (const name of names) fields = placed({ ...record.fields, ...fields }, name.split("."), valueOf(values[name]));
   const changed = Object.fromEntries([...new Set(names.map((name) => name.split(".")[0]))].map((field) => [field, fields[field]]));
-  return library.editStoryRecord(record.id, { ...changed, change: { by, fields: names, said, at: new Date().toISOString() } }, writer);
+  return library.editStoryRecord(record.id, { ...changed, change: { by, fields: names, said, at: new Date().toISOString() } }, { ...writer, read: record.fields });
 }
 
 export async function compilePolicy({ record, file }) {

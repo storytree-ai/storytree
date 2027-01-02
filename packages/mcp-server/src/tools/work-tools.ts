@@ -318,7 +318,8 @@ function correctQuestionTool(define: Define): void {
     async ({ question, ...wording }, { library, writer }) => {
       const fields = defined(wording);
       if (Object.keys(fields).length === 0) return { text: "Give the words to change: title, stakes, statement, context, options, analogy, diagram or recommendation, or a settled question's unbuilt capabilities.", refused: true };
-      const corrected = await workRecords(library).editQuestion(question, fields, writer);
+      const had = await library.get(question);
+      const corrected = await workRecords(library).editQuestion(question, fields, { ...writer, ...(had === null ? {} : { read: had.fields }) });
       if (corrected === null) return { text: `There is no question ${question}${inProject(library.name)}.`, refused: true };
       return { text: `Corrected ${quoted(corrected.fields.title)} (${question}).`, data: { id: question } };
     },

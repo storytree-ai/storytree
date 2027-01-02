@@ -221,7 +221,7 @@ async function update(run: PlanImport, record: SchemaRecord, fields: Record<stri
     done.kept.push(record.id);
     return;
   }
-  await run.records.edit(record.id, edit, run.options);
+  await run.records.edit(record.id, edit, { ...run.options, read: live });
   done.edited.push(record.id);
 }
 

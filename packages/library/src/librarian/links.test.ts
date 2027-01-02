@@ -135,7 +135,7 @@ test("35.6 the health report names a front cover naming a retired story or capab
     assert.deepEqual(await brokenEdges(library), []);
 
     const recorded = (await library.history({ id: cover.id }))[0]!.seq;
-    await library.editNote(cover.id, { frontCoverOf: capability.fields.story });
+    await library.editNote(cover.id, { frontCoverOf: capability.fields.story }, { read: { frontCoverOf: [capability.id] } });
     await library.retire(story.id, "wrongly recorded");
     await library.retire(capability.id, "wrongly recorded");
     await library.revert(cover.id, recorded, (await library.history({ id: cover.id })).at(-1)!.seq);
@@ -157,7 +157,7 @@ test("35.6 the health report names one broken edge per retired or missing id of 
     assert.deepEqual(await brokenEdges(library), [], "every id of the list is live");
 
     const recorded = (await library.history({ id: listed.id }))[0]!.seq;
-    await library.editNote(listed.id, { frontCoverOf: live.id });
+    await library.editNote(listed.id, { frontCoverOf: live.id }, { read: { frontCoverOf: [goneStory.id, liveCapability.id, goneCapability.id, live.id] } });
     await library.retire(goneStory.id, "wrongly recorded");
     await library.retire(goneCapability.id, "wrongly recorded");
     await library.revert(listed.id, recorded, (await library.history({ id: listed.id })).at(-1)!.seq);

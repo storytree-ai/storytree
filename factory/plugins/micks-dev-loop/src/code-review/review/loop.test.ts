@@ -100,7 +100,7 @@ test("17.7 · a contract found not met stops standing, and stops counting toward
 
     const story = (await library.get(capability))!.fields as { story: string };
     const kept = await library.addCapability({ title: "3 · Welcome page", story: story.story });
-    await workRecords(library).editIncrement(increment, { capabilities: [kept.id] });
+    await workRecords(library).editIncrement(increment, { capabilities: [kept.id] }, { read: { capabilities: [capability] } });
     assert.deepEqual(await reviews.unmet(library, increment), []);
     assert.match(standingText(await reviews.standing(library.name, increment), await reviews.unmet(library, increment)), /ready for the gate/);
     assert.equal((await reviews.brief(library, increment, DIFF)).iteration, REVIEW_LIMIT + 1);
@@ -1282,7 +1282,7 @@ test("17.13 · an owner's settled answer to a question that only held the capped
 
     const takenOff = await ask("A hold taken off?");
     await workRecords(library).editIncrement(increment, { heldOn: [takenOff] });
-    await workRecords(library).editIncrement(increment, { heldOn: undefined });
+    await workRecords(library).editIncrement(increment, { heldOn: undefined }, { read: { heldOn: [takenOff] } });
     await workRecords(library).settleQuestion(takenOff, { answer: "Yes" });
     await assert.rejects(reviews.grant(library, increment, takenOff), new RegExp(`does not link ${increment}`));
 
@@ -1290,7 +1290,7 @@ test("17.13 · an owner's settled answer to a question that only held the capped
     await workRecords(library).settleQuestion(addedAfter, { answer: "Yes" });
     await workRecords(library).editIncrement(increment, { heldOn: [addedAfter] });
     await assert.rejects(reviews.grant(library, increment, addedAfter), new RegExp(`does not link ${increment}`));
-    await workRecords(library).editIncrement(increment, { heldOn: undefined });
+    await workRecords(library).editIncrement(increment, { heldOn: undefined }, { read: { heldOn: [addedAfter] } });
 
     const onSecond = await ask("A hold on another increment?");
     await workRecords(library).editIncrement(second, { heldOn: [onSecond] });
@@ -1369,7 +1369,7 @@ test("17.26 · every refusal of an owner's grant names the command that puts it 
     assert.doesNotMatch(tooEarly, new RegExp(`--hold ${increment}#`));
 
     const links = / --links (\S+) --project /.exec(notLinked)![1]!.split(",");
-    await workRecords(library).editQuestion(linksOthers, { links });
+    await workRecords(library).editQuestion(linksOthers, { links }, { read: { links: [second!, third!] } });
     assert.deepEqual(await reviews.grant(library, codeChange, linksOthers), { question: linksOthers, answer: "Yes, link it", after: 1 });
   });
 });
@@ -1977,13 +1977,13 @@ test("17.17 · a slice whose diff has not changed since its last review taken bu
     const story = (await library.get(capability))!.fields as { story: string };
     const added = await library.addCapability({ title: "3 · Welcome page", story: story.story });
     const welcome = await library.addContract({ capability: added.id, title: "3.1 · A new visitor is greeted by name" });
-    await workRecords(library).editIncrement(increment, { capabilities: [capability, added.id] });
+    await workRecords(library).editIncrement(increment, { capabilities: [capability, added.id] }, { read: { capabilities: [capability] } });
     const second = await reviews.brief(library, codeChange, DIFF);
     assert.equal(second.iteration, 2);
     assert.deepEqual(second.contracts.map(({ id }) => id).sort(), [...contracts, welcome.id].sort());
     await reviews.take(library.name, codeChange, sliceReturn(second));
 
-    await workRecords(library).editIncrement(increment, { capabilities: [added.id] });
+    await workRecords(library).editIncrement(increment, { capabilities: [added.id] }, { read: { capabilities: [capability, added.id] } });
     const third = await reviews.brief(library, codeChange, DIFF);
     assert.equal(third.iteration, 3);
     assert.deepEqual(third.contracts.map(({ id }) => id), [welcome.id]);
@@ -2092,7 +2092,7 @@ test("17.17 · a code slice whose diff has not changed since its last review tak
     assert.deepEqual(first.answer, [kept]);
     await reviews.take(library.name, codeChange, sliceReturn(first));
 
-    await workRecords(library).editIncrement(increment, { links: [] });
+    await workRecords(library).editIncrement(increment, { links: [] }, { read: { links: [kept!] } });
     const second = await reviews.brief(library, codeChange, CODE_HUNK);
     assert.equal(second.iteration, 2);
     assert.equal(second.diff, first.diff);
@@ -2146,7 +2146,7 @@ test("17.17 · a test slice whose diff has not changed since its last review tak
     await reviews.take(library.name, testChange, sliceReturn(second));
     await assert.rejects(reviews.brief(library, testChange, diff), refused);
 
-    await workRecords(library).editIncrement(increment, { links: [] });
+    await workRecords(library).editIncrement(increment, { links: [] }, { read: { links: [kept!] } });
     const third = await reviews.brief(library, testChange, diff);
     assert.equal(third.iteration, 3);
     assert.equal(third.diff, first.diff);

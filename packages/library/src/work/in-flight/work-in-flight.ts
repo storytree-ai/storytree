@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, type FieldsOf, inTurn, liveRecord, SchemaError, type RecordStore, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, declaredEdit, type FieldsOf, inTurn, type ListChanges, liveRecord, SchemaError, type RecordStore, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 import * as overlap from "./capability-overlap.js";
 import * as routing from "./routed-capabilities.js";
 import { handedClosingSteps } from "./closing-steps.js";
@@ -223,9 +223,13 @@ export class WorkInFlight implements VerdictReactions {
     });
   }
 
-  editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+  editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"increment"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => this.#editIncrement(id, change, options)));
+  }
+
+  #editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
     const reading = typeof change !== "function" && change.appendBody !== undefined ? () => change : change;
-    return this.#serially(() => questions.changing(this.#records, reading, async (fieldsFrom) => {
+    return questions.changing(this.#records, reading, async (fieldsFrom) => {
       if (typeof change !== "function") refuseUneditable(change);
       const increment = await liveRecord(this.#records, id, ["increment"]);
       if (increment === null) return null;
@@ -241,7 +245,7 @@ export class WorkInFlight implements VerdictReactions {
       await this.#checkLeftOut(edit.leavesOut, increment.fields.arc);
       await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...edit });
       return (await this.#records.edit(id, edit, options)) as SchemaRecord<"increment"> | null;
-    }, options?.signal));
+    }, options?.signal);
   }
 
   pendChange(id: string, change: PlanChange, options?: pending.PendOptions): Promise<Pended | null> {
@@ -329,8 +333,8 @@ export class WorkInFlight implements VerdictReactions {
     return this.#serially(() => questions.renewQuestion(this.#records, id, options));
   }
 
-  editQuestion(id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
-    return this.#serially(() => questions.editQuestion(this.#records, id, change, options));
+  editQuestion(id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"question"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => questions.editQuestion(this.#records, id, change, options)));
   }
 
   linkNamedEvidence(id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
@@ -440,8 +444,12 @@ export class WorkInFlight implements VerdictReactions {
     });
   }
 
-  editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
-    return this.#serially(() => questions.changing(this.#records, change, async (fieldsFrom) => {
+  editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"arc"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => this.#editArc(id, change, options)));
+  }
+
+  #editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
+    return questions.changing(this.#records, change, async (fieldsFrom) => {
       const arc = await liveRecord(this.#records, id, ["arc"]);
       if (arc === null) return null;
       const fields = fieldsFrom(arc.fields);
@@ -449,7 +457,7 @@ export class WorkInFlight implements VerdictReactions {
       await checkReferences(this.#records, "links", fields.links, "record");
       if (fields.rules !== undefined && fields.rules !== arc.fields.rules) await checkArcRules(this.#records, id, fields.rules);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc"> | null;
-    }, options?.signal));
+    }, options?.signal);
   }
 
   async arcsFor(storyId: string): Promise<SchemaRecord<"arc">[]> {

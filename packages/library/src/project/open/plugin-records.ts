@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { couldBeId, isPluginKind, UnknownTypeError, type FieldEdit, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { couldBeId, isPluginKind, UnknownTypeError, type FieldEdit, type FieldsOf, type ListChanges, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 import { SCHEMA_VERSIONS } from "./record-schemas.js";
 import type { Project } from "./storytree.js";
 
@@ -17,8 +17,8 @@ export interface DormantKind {
 export interface PluginRecordMethods {
   createPluginRecord(kind: string, fields: Record<string, unknown>, options?: WriteOptions): Promise<SchemaRecord>;
   createStoryRecord<K extends RecordType>(kind: K, fields: FieldsOf<K>, options?: WriteOptions): Promise<SchemaRecord<K>>;
-  editPluginRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
-  editStoryRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
+  editPluginRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & ListChanges & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
+  editStoryRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & ListChanges & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
   pluginRecords(plugin: string): Promise<PluginRecords>;
   removePluginRecords(listed: PluginRecords, reason: string, options?: WriteOptions): Promise<PluginRecords>;
   dormantKinds(): Promise<readonly DormantKind[]>;

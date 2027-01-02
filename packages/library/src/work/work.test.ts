@@ -108,11 +108,11 @@ test("32.3 · an increment carries the default rules it leaves out, in its order
     await assert.rejects(flight.editIncrement(increment.id, { leavesOut: [plainLanguage] } as never), (error: unknown) => error instanceof Error && error.message.includes(plainLanguage));
     assert.deepEqual((await project.records.get(increment.id))?.fields, fieldsBefore, "a refused edit writes nothing");
 
-    const edited = await flight.editIncrement(increment.id, { leavesOut: [referenceDontRestate] } as never);
+    const edited = await flight.editIncrement(increment.id, { leavesOut: [referenceDontRestate] } as never, { read: { leavesOut: [minimumToRed, slowGrowth] } });
     assert.deepEqual((edited?.fields as { leavesOut?: string[] }).leavesOut, [referenceDontRestate], "an edit replaces the list");
     assert.equal(edited?.fields.body, "The steps.");
 
-    await flight.editIncrement(increment.id, { leavesOut: undefined } as never);
+    await flight.editIncrement(increment.id, { leavesOut: undefined } as never, { read: { leavesOut: [referenceDontRestate] } });
     const cleared = (await project.records.get(increment.id))!.fields as Record<string, unknown>;
     assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
     assert.equal(cleared.title, "Mailer");

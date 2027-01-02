@@ -33,7 +33,7 @@ test("7.4 editArc changes only the fields it names, checks a new reference as ad
     const contract = await lib.addContract({ title: "Rejects a bad email", capability: form.id, description: "Before sending" });
     const arc = await lib.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
 
-    assert.deepEqual((await lib.editArc(arc.id, { stories: [story.id, other.id], description: "The first release" }))?.fields, {
+    assert.deepEqual((await lib.editArc(arc.id, { stories: [story.id, other.id], description: "The first release" }, { read: { stories: [story.id] } }))?.fields, {
       title: "Launch v1",
       intent: "An intent",
       endState: "An end state",

@@ -55,6 +55,10 @@ export class SwitchedRecords extends SchemaRecords {
     return this.#records.retire(...args);
   }
 
+  override hasRead(id: string): boolean {
+    return this.#records.hasRead(id);
+  }
+
   override history(filter?: HistoryFilter): Promise<HistoryEntry[]> {
     return this.#records.history(filter);
   }

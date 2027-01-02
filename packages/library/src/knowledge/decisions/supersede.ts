@@ -1,5 +1,5 @@
 import type { Knowledge, Note, NoteEdit } from "../index.js";
-import { inProject, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { inProject, type ListChanges, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import type { NewDecision } from "./decision-log.js";
 
@@ -67,12 +67,13 @@ export async function recordDecision(library: Superseding, fields: NewDecision, 
     : library.recordDecision(fields, writer);
 }
 
-export function editDecision(library: Superseding, id: string, changes: NoteEdit, writer?: WriteOptions): Promise<Note | null> {
+export function editDecision(library: Superseding, id: string, changes: NoteEdit, writer?: WriteOptions & Pick<ListChanges, "read">): Promise<Note | null> {
   return library.inOneWrite(async () => {
     const edited = await library.editNote(id, changes, writer);
     if (edited?.type !== "decision" || !("supersedes" in changes || "status" in changes)) return edited;
     const supersedes = edited.fields.supersedes ?? [];
-    return edited.fields.status === "accepted" && supersedes.length > 0 ? supersede(library, supersedes, id, writer) : edited;
+    const { read: _read, ...after } = writer ?? {};
+    return edited.fields.status === "accepted" && supersedes.length > 0 ? supersede(library, supersedes, id, after) : edited;
   }, writer?.signal === undefined ? undefined : { signal: writer.signal });
 }
 

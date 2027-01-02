@@ -153,4 +153,8 @@ class VersionedTransactions implements Transactions {
   inOneWrite<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     return this.#inner.inOneWrite(work, signal);
   }
+
+  hasRead(id: string): boolean {
+    return this.#inner.hasRead(id);
+  }
 }

@@ -198,13 +198,14 @@ async function takeInto(library: Library, include: readonly string[]): Promise<S
   const took: { added: StarterPackRecord[]; replaced: StarterPackRecord[]; kept: (StarterPackRecord & { newer: Fields })[] } = { added: [], replaced: [], kept: [] };
   const take = async (record: PackRecord) => {
     const { kind, fields } = record;
+    const judged = holding.get(kind)!.get(fields.title);
     const verdict = await verdictOf(library, holding, record);
     const id = verdict.id ?? (await library.writeKnowledge(kind, fields as never, { actor: ACTOR })).id;
     ids.set(fields.title, id);
     const named = { kind, title: fields.title, id };
     if (verdict.action === "add") took.added.push(named);
     if (verdict.action === "replace") {
-      await library.editNote(id, fields as never, { actor: ACTOR });
+      await library.editNote(id, fields as never, { actor: ACTOR, read: judged!.fields });
       took.replaced.push(named);
     }
     if (verdict.action === "keep") took.kept.push({ ...named, newer: fields });

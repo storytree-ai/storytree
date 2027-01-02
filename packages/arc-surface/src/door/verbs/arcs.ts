@@ -190,7 +190,9 @@ const edit = verb({
   writes: true,
   async act({ arc: id, stories: given, priority, rules, ...rest }, context: ArcVerbContext) {
     const stories = listOf(given, "stories");
-    const edited = await workRecords(context.library).editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority), ...rulesOf(rules) } as never, context.writer);
+    const had = await context.library.get(id);
+    const writer = { ...context.writer, ...(had === null ? {} : { read: had.fields }) };
+    const edited = await workRecords(context.library).editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority), ...rulesOf(rules) } as never, writer);
     if (edited === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Edited arc ${id}.`, next: [{ command: `arc show ${id}`, why: "see it whole" }] };
   },

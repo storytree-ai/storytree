@@ -168,7 +168,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
   test("4.54 a story planned with folders keeps them, editStory replaces them, the tree node carries folders and no mapped, and folders given with mapped or a blank folder are refused with nothing written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Checkout", folders: ["src/checkout", "."] });
     assert.deepEqual((await records.get(story.id))?.fields, { title: "Checkout", folders: ["src/checkout", "."] });
-    await work.editStory(story.id, { folders: ["tests"] });
+    await work.editStory(story.id, { folders: ["tests"] }, { read: { folders: ["src/checkout", "."] } });
     assert.deepEqual((await records.get(story.id))?.fields, { title: "Checkout", folders: ["tests"] });
     const node = (await work.projectTree()).stories.find((each) => each.id === story.id)!;
     assert.deepEqual(node.folders, ["tests"]);
@@ -222,8 +222,8 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     const charts = await work.addCapability({ title: "Charts", story: app!.id, covers: ["app/charts"] });
     await assert.rejects(work.editCapability(charts.id, { covers: ["app/charts", "app/stats/chart.ts"] }), schemaError("capability", ["covers"]));
     await assert.rejects(work.editCapability(charts.id, { covers: undefined }), schemaError("capability", ["covers"]), "nor is an imported story's capability left covering nothing");
-    assert.deepEqual((await work.editCapability(stats.id, { covers: ["app/stats"] }))?.fields.covers, ["app/stats"], "a capability's own paths never overlap itself");
-    assert.deepEqual((await work.editCapability(charts.id, { covers: ["app/charts", "lib/stats.ts"] }))?.fields.covers, ["app/charts", "lib/stats.ts"], "a path its owner let go is free");
+    assert.deepEqual((await work.editCapability(stats.id, { covers: ["app/stats"] }, { read: { covers: ["app/stats", "lib/stats.ts"] } }))?.fields.covers, ["app/stats"], "a capability's own paths never overlap itself");
+    assert.deepEqual((await work.editCapability(charts.id, { covers: ["app/charts", "lib/stats.ts"] }, { read: { covers: ["app/charts"] } }))?.fields.covers, ["app/charts", "lib/stats.ts"], "a path its owner let go is free");
     assert.deepEqual(((await records.get(charts.id)) as SchemaRecord<"capability">).fields.covers, ["app/charts", "lib/stats.ts"]);
     const { stories } = await work.projectTree();
     const covers = new Map(stories.find((story) => story.id === app!.id)?.capabilities.map((capability) => [capability.id, capability.covers]));
@@ -239,11 +239,11 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
     const before = await transactions.history();
     for (const bad of [{ ...read, cites: [] }, { ...read, cites: ["src/retrieve.py"] }, { ...read, direction: "reads" }, { ...read, table: "" }]) {
-      await assert.rejects(work.editCapability(retrieval.id, { storeLinks: [bad as typeof read] }), schemaError("capability", ["storeLinks"]), JSON.stringify(bad));
+      await assert.rejects(work.editCapability(retrieval.id, { storeLinks: [bad as typeof read] }, { read: { storeLinks: linked!.fields.storeLinks } }), schemaError("capability", ["storeLinks"]), JSON.stringify(bad));
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
 
-    await work.editCapability(retrieval.id, { storeLinks: [{ ...read, direction: "both" }] });
+    await work.editCapability(retrieval.id, { storeLinks: [{ ...read, direction: "both" }] }, { read: { storeLinks: linked!.fields.storeLinks } });
     assert.deepEqual(((await records.get(retrieval.id)) as SchemaRecord<"capability">).fields.storeLinks, [{ ...read, direction: "both" }], "a correction replaces the list");
     const { stories } = await work.projectTree();
     assert.deepEqual(stories.find((story) => story.id === app!.id)?.capabilities.find((one) => one.id === retrieval.id)?.storeLinks, [{ ...read, direction: "both" }], "the plan's tree carries them");
@@ -318,7 +318,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual((await contracts())[1], { id: plain.id, title: "1.2 · Rounds to the cent", provedBy: ["tests/test_total.py::TestRounding", "rounds a half cent up"] }, "an edit replaces them");
     const before = await transactions.history();
     await assert.rejects(work.addContract({ title: "Empty", capability: capability.id, provedBy: [] }), schemaError("contract", ["provedBy"]));
-    await assert.rejects(work.editContract(proved.id, { provedBy: [""] }), schemaError("contract", ["provedBy"]));
+    await assert.rejects(work.editContract(proved.id, { provedBy: [""] }, { read: { provedBy: ["tests/test_total.py::test_sums"] } }), schemaError("contract", ["provedBy"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
   }));
 

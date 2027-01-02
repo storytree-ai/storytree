@@ -346,14 +346,15 @@ const edit = verb({
     const moved = record.type === "contract" && typeof fields.capability === "string" && fields.title === undefined ? fields.capability : undefined;
     const numbers = moved === undefined ? {} : { testedNumbers: [...(await context.testedNumbers(moved)).tested] };
     const renumbered = (title: string | undefined, pending: boolean) => (moved === undefined ? "" : renumberedSaid((record.fields as { title: string }).title, title, pending));
+    const read = stored === null ? {} : { read: record.type === "capability" ? { ...stored.fields, dependsOn: await library.dependsOn(id) } : stored.fields };
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (planHold().plans(record.type)) return planHold().edit(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels, ...numbers });
+      if (planHold().plans(record.type)) return planHold().edit(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...read, ...levels, ...numbers });
       const edited =
         record.type === "question"
-          ? await library.editQuestion(id, fields as never, writer)
+          ? await library.editQuestion(id, fields as never, { ...writer, ...read })
           : record.type === "decision"
-            ? await editDecision(library, id, fields as never, writer)
-            : await library.editNote(id, fields as never, writer);
+            ? await editDecision(library, id, fields as never, { ...writer, ...read })
+            : await library.editNote(id, fields as never, { ...writer, ...read });
       return edited === null ? null : { edited };
     });
     if (done === null) {
@@ -424,7 +425,9 @@ const refile = verb({
     const to = needed(kind, "the kind it becomes");
     let refiled;
     try {
-      refiled = await withIdLists(placedOnly(to, fieldsOf(values, to)), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
+      const had = await context.library.get(id);
+      const writer = { ...context.writer!, ...(had === null ? {} : { read: had.fields }) };
+      refiled = await withIdLists(placedOnly(to, fieldsOf(values, to)), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, writer));
     } catch (error) {
       if (error instanceof RangeError) throw new VerbRefusal(error.message, { misuse: true });
       if ((error as { code?: unknown }).code !== "42501") throw error;

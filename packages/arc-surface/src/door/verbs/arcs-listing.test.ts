@@ -61,7 +61,7 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   assert.equal(again.text, `Edited increment ${second.id}.`, "a capability it already listed is not told of again");
 
   const label = await library.addCapability({ title: "Label", story: story.id });
-  await workRecords(library).editIncrement(first.id, { capabilities: [form.id, label.id] });
+  await workRecords(library).editIncrement(first.id, { capabilities: [form.id, label.id] }, { read: { capabilities: [form.id] } });
   const third = await workRecords(library).addIncrement({ arc: drain.id, title: "Route the label", objective: "Route it", body: "…" });
   const both = (await edit.act({ increment: third.id, capabilities: `${form.id},${label.id}` }, context, WORDS)).text.split("\n");
   assert.ok(both.some((line) => line.includes(first.id) && line.includes(`${form.id}, ${label.id} are also`)), `two capabilities another lists are told together: ${both.join("\n")}`);

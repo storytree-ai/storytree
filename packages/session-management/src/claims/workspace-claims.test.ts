@@ -442,7 +442,7 @@ test("5.89 · a workspace for work made read-only by its arc's rules claims the 
       await workRecords(library).editIncrement(id, { capabilities: [form, mail] });
       if (rules !== undefined) {
         const listed = (await library.history({ id })).at(-1)!.seq;
-        await workRecords(library).editIncrement(id, { capabilities: [] });
+        await workRecords(library).editIncrement(id, { capabilities: [] }, { read: { capabilities: [form, mail] } });
         await workRecords(library).editArc(arc, { rules });
         await library.revert(id, listed, (await library.history({ id })).at(-1)!.seq);
       }
@@ -492,7 +492,7 @@ test("5.89 · an attached Codex workspace for read-only work claims the incremen
     const { id: increment } = await workRecords(library).addIncrement({ arc, title: "study the mail", objective: "study", body: "Read the mail" });
     await workRecords(library).editIncrement(increment, { capabilities: [mail] });
     const listed = (await library.history({ id: increment })).at(-1)!.seq;
-    await workRecords(library).editIncrement(increment, { capabilities: [] });
+    await workRecords(library).editIncrement(increment, { capabilities: [] }, { read: { capabilities: [mail] } });
     await workRecords(library).editArc(arc, { rules: "- Read-only: study the mail." });
     await library.revert(increment, listed, (await library.history({ id: increment })).at(-1)!.seq);
     assert.equal((await claim({ ...as("A"), branch: "claude/mail" }, mail, "the mail")).ok, true);
@@ -542,5 +542,30 @@ test("5.89 · a workspace for read-only work fills no empty capabilities list fr
       assert.deepEqual(await claimed(), [id], title);
       await release(as("A"), id);
     }
+  });
+});
+
+test("library 7.102 · a workspace's fill of an increment's empty capabilities list keeps a list another session filled in while the workspace was being made", async () => {
+  await withWorld(async ({ library, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = (await library.addCapability({ title: "Form", story: story.id })).id;
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id: increment } = await workRecords(library).addIncrement({ arc, title: "named", objective: "named", body: `Build it. Touches ${form}.` });
+    const get = library.get.bind(library);
+    let filledMeanwhile = false;
+    library.get = async (id) => {
+      if (id === form && !filledMeanwhile) {
+        filledMeanwhile = true;
+        await workRecords(library).editIncrement(increment, { capabilities: [mail] }, { actor: "session:B" });
+      }
+      return get(id);
+    };
+
+    const made = await makeWorkspace(as("A"), increment, "building the named one");
+
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.ok(filledMeanwhile, "the other session filled the list after this one had read it empty");
+    assert.deepEqual(((await get(increment))?.fields as { capabilities?: string[] }).capabilities, [mail]);
   });
 });

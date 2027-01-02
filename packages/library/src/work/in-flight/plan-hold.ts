@@ -1,4 +1,4 @@
-import type { RecordStore } from "../../records/index.js";
+import type { ListChanges, RecordStore } from "../../records/index.js";
 import type { NewRecord, Pended, PendingChange, PendOptions, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";
 import { isNew, PLAN_TYPES, type ContractWriteOptions, type WorkModel } from "../../map/index.js";
@@ -123,10 +123,11 @@ export async function holdPlanChange(library: PlanEditors, claims: readonly Plan
   return (await pendHeld(library, claims, session, change, writer, named))?.held;
 }
 
-async function pendHeld(library: PlanEditors, claims: readonly PlanClaim[], session: string, change: PlanChange, writer: PendOptions, named: string | undefined): Promise<{ readonly held: string; readonly pending: PendingChange } | undefined> {
+async function pendHeld(library: PlanEditors, claims: readonly PlanClaim[], session: string, change: PlanChange, writer: PendOptions & Pick<ListChanges, "read">, named: string | undefined): Promise<{ readonly held: string; readonly pending: PendingChange } | undefined> {
   const increment = named ?? heldIncrement(claims, session);
   if (increment === undefined) return undefined;
-  const pended = await library.pendChange(increment, change, writer);
+  const { read: _read, ...write } = writer;
+  const pended = await library.pendChange(increment, change, write);
   return pended !== null && "pending" in pended ? { held: increment, pending: pended.pending } : undefined;
 }
 
@@ -195,7 +196,7 @@ export async function editPlanRecord(
   claims: readonly PlanClaim[],
   session: string,
   { type, id, fields, live = false, increment }: { readonly type: PlanRecordType; readonly id: string; readonly fields: Record<string, unknown>; readonly live?: boolean; readonly increment?: string | undefined },
-  writer: ContractWriteOptions,
+  writer: ContractWriteOptions & Pick<ListChanges, "read">,
 ): Promise<PlanEdit | null> {
   if (type === "contract") {
     for (const target of [id, fields.capability, fields.edge]) {
@@ -234,7 +235,7 @@ export async function editPlanRecord(
             : await library.editIncrement(id, edit, writer);
   if (edited !== null && PLAN_TYPES.has(type) && live && !session.startsWith("person:")) {
     const held = namedHold(claims, session, increment).pend ?? heldIncrement(claims, session);
-    const { testedNumbers: _, ...write } = writer;
+    const { testedNumbers: _, read: _read, ...write } = writer;
     if (held !== undefined) await library.trimPending(held, id, Object.keys(fields), write);
   }
   return edited === null ? null : { edited };

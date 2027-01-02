@@ -82,7 +82,7 @@ interface EventRow {
 
 export class PgTransactions implements Transactions {
   readonly #pool: Pool;
-  readonly #open = new AsyncLocalStorage<PoolClient>();
+  readonly #open = new AsyncLocalStorage<{ readonly client: PoolClient; readonly seen: Set<string> }>();
   #marks: Promise<boolean> | undefined;
   #quiets: Promise<boolean> | undefined;
 
@@ -97,7 +97,7 @@ export class PgTransactions implements Transactions {
         if (held.rows.length > 0) throw new RangeError(`${input.id} already exists in history; this setting can only be written once`);
       }
       const current = await lockCurrent(client, input.id);
-      const record = savedRecord(await numberedIn(client, input), current, now());
+      const record = savedRecord(await numberedIn(client, input), current, now(), this.hasRead(input.id));
       check(record, input.validate);
       const quiet = current !== undefined && input.history === false;
       if (!quiet) {
@@ -105,6 +105,7 @@ export class PgTransactions implements Transactions {
       }
       await putRecord(client, record);
       if (quiet && (await this.#quietIt())) await markQuiet(client, [record.id]);
+      this.#saw(record.id);
       return record;
     }, input.signal);
   }
@@ -118,7 +119,7 @@ export class PgTransactions implements Transactions {
       const at = now();
       const writes: { action: HistoryEntry["action"]; record: RecordEnvelope; actor: string | undefined; history: boolean | undefined; mark: string[] | undefined }[] = [];
       for (const input of inputs) {
-        const record = savedRecord(input, current.get(input.id), at);
+        const record = savedRecord(input, current.get(input.id), at, this.hasRead(input.id));
         check(record, input.validate);
         writes.push({ action: current.has(input.id) ? "updated" : "created", record, actor: input.actor, history: input.history, mark: await this.#mark(input.outsideRead, record.type) });
       }
@@ -130,6 +131,7 @@ export class PgTransactions implements Transactions {
         const quiet = chunk.filter(({ action, history }) => action === "updated" && history === false);
         if (quiet.length > 0 && (await this.#quietIt())) await markQuiet(client, quiet.map(({ record }) => record.id));
       }
+      for (const { record } of writes) this.#saw(record.id);
       return writes.map(({ record }) => record);
     }, signal);
   }
@@ -138,6 +140,7 @@ export class PgTransactions implements Transactions {
     if (id.includes("\u0000")) return null;
     const { rows } = await this.#reader().query<RecordRow>(`SELECT ${RECORD_COLUMNS} FROM record WHERE id = $1`, [id]);
     const row = rows[0];
+    this.#saw(id);
     return row === undefined ? null : recordOf(row);
   }
 
@@ -184,20 +187,23 @@ export class PgTransactions implements Transactions {
     const { rows } = await this.#reader().query<RecordRow>(
       `SELECT ${columns} FROM record WHERE ${clauses.join(" AND ")} ORDER BY id COLLATE "C"${limit}`, params,
     );
-    return rows.map(recordOf);
+    const found = rows.map(recordOf);
+    if (filter.projection === undefined) for (const { id } of found) this.#saw(id);
+    return found;
   }
 
   edit(input: EditInput): Promise<RecordEnvelope | null> {
     return this.#write(async (client) => {
       const current = await lockCurrent(client, input.id);
       if (current === undefined) return null;
-      const record = editedRecord(current, input, now());
+      const record = editedRecord(current, input, now(), this.hasRead(input.id));
       if (input.sequence !== undefined) {
         record.fields = (await numberedIn(client, { ...record, sequence: input.sequence, sequenceNeverHeld: input.sequenceNeverHeld === true })).fields;
       }
       check(record, input.validate);
       await appendEvent(client, "updated", record, record.updatedAt, input.actor, input.reason, await this.#mark(input.outsideRead, record.type));
       await putRecord(client, record);
+      this.#saw(record.id);
       return record;
     }, input.signal);
   }
@@ -295,15 +301,23 @@ export class PgTransactions implements Transactions {
       const query = client.query.bind(client) as (...asked: unknown[]) => Promise<unknown>;
       const inside = { query: (...asked: unknown[]) => turn(() => query(...asked)) } as unknown as PoolClient;
       try {
-        return await this.#open.run(inside, work);
+        return await this.#open.run({ client: inside, seen: new Set() }, work);
       } finally {
         await turn(async () => undefined);
       }
     }, signal);
   }
 
+  hasRead(id: string): boolean {
+    return this.#open.getStore()?.seen.has(id) === true;
+  }
+
+  #saw(id: string): void {
+    this.#open.getStore()?.seen.add(id);
+  }
+
   #reader(): Pool | PoolClient {
-    return this.#open.getStore() ?? this.#pool;
+    return this.#open.getStore()?.client ?? this.#pool;
   }
 
   #marksIt(): Promise<boolean> {
@@ -327,7 +341,7 @@ export class PgTransactions implements Transactions {
 
   async #write<T>(work: (client: PoolClient) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const open = this.#open.getStore();
-    if (open !== undefined) return work(open);
+    if (open !== undefined) return work(open.client);
     signal?.throwIfAborted();
     const client = await this.#pool.connect();
     let broken = false;

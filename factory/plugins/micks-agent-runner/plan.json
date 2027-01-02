@@ -1667,6 +1667,30 @@
             "by": "test-criterion",
             "reason": "A test can run the drain beside a stand-in fix session and check it lives on and no reboot is recorded."
           }
+        },
+        {
+          "title": "41.3 · The drain pauses the pool itself, taking over a lag window's pause and leaving a person's",
+          "description": "With no pool-stop, or with one the lag window wrote (it starts \"lag:box window\"), storytree-planned-restart drain writes its own pool-stop and the marker that lets the boot remove it; any other pool-stop stays as it is, with no marker. It stops the service host only once the dispatcher has gone.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the drain with each kind of pool-stop and read the files and the order of the recorded stops."
+          }
+        },
+        {
+          "title": "41.4 · At boot, resume removes only the planned restart's own pause",
+          "description": "storytree-planned-restart resume, with the drain's marker there, removes pool-stop when it is the drain's own and leaves anyone else's, then removes the marker; with no marker it changes nothing.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run resume on a scratch lanes folder with each kind of pool-stop."
+          }
+        },
+        {
+          "title": "41.5 · A drain that is interrupted or skips the restart gives the pool back",
+          "description": "On TERM or INT, or at its limit, storytree-planned-restart drain removes its own pool-stop and marker and starts the service host and timers again, without rebooting; when it had taken over the pause of a lag window that is still running, it writes that window's pool-stop back instead. A person's pool-stop stays.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can interrupt the drain, or run it to its limit, and read the files and the recorded starts."
+          }
         }
       ]
     }

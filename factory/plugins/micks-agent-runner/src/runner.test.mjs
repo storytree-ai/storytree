@@ -24,7 +24,7 @@ import { APP, KEYS } from "./fixtures/github-app.mjs";
 import { leaseOpener, newKey, queuedRuns, storytreeHomeOnTestLibrary, ticketsOf, unreachableLeases } from "./fixtures/leases.mjs";
 import { NO_ROOM, NO_ROOM_TEXT, readingWith, ROOMY, ROOMY_TEXT, TWO_ROOM } from "./fixtures/readings.mjs";
 import { GH_WRAPPER } from "./github-app.mjs";
-import { openedBrief } from "./lane-session.mjs";
+import { openedBrief, textsBrief } from "./lane-session.mjs";
 import { reserveCap } from "./command.mjs";
 import { FACTORY } from "./pool-config.mjs";
 import * as poolConfig from "./pool-config.mjs";
@@ -62,12 +62,6 @@ async function lane(t) {
     pulls: async () => [], git: async () => "", handover: async () => {} };
 }
 
-function pastTextsParagraph(brief, folder) {
-  const end = brief.indexOf("\n\n");
-  assert.ok(end > 0 && brief.slice(0, end).includes(folder), `the brief opens with one paragraph naming ${folder}:\n${brief}`);
-  return brief.slice(end + 2);
-}
-
 test("1.6 · foreground engines receive the exact brief, model, directories and login environment in the current folder", async (t) => {
   const options = await lane(t);
   for (const engine of ["codex", "claude"]) {
@@ -75,9 +69,8 @@ test("1.6 · foreground engines receive the exact brief, model, directories and 
     assert.equal(await runLane(options), 0);
     const result = JSON.parse(await readFile(options.log, "utf8"));
     const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
-    const brief = await readFile(options.brief, "utf8");
-    const [verb, sent, ...rest] = result.args;
-    assert.deepEqual([verb, pastTextsParagraph(sent, join(options.lanesDir, "lane.texts")), ...rest], engine === "codex"
+    const brief = textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8");
+    assert.deepEqual(result.args, engine === "codex"
       ? ["exec", brief, "--model", "codex-model", "--sandbox", "danger-full-access", "--dangerously-bypass-hook-trust", ...adds, "--json"]
       : ["-p", brief, "--model", "claude-model", "--permission-mode", "bypassPermissions", ...adds, "--plugin-dir", PLUGIN_FOLDER, "--output-format", "stream-json", "--verbose"]);
     assert.equal(await realpath(result.cwd), await realpath(options.cwd));
@@ -470,7 +463,7 @@ test("1.11 · a lane that exits 0 having left no report or push is resumed once,
 
   assert.equal(await runLane(options), 1, "a lane that left nothing twice is not counted done");
   const [first, second] = await calls();
-  assert.equal(pastTextsParagraph(first[1], join(options.lanesDir, "lane.texts")), await readFile(options.brief, "utf8"));
+  assert.equal(first[1], textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8"));
   assert.equal(second[0], "-p"); assert.match(second[1], /ended your turn while your work was unfinished: continue/);
   assert.deepEqual(second.slice(2, 4), ["--resume", session]);
   assert.deepEqual(told.find((args) => args[1] === "release"), ["workspace", "release", "increment_abc", "--holder", session, "--reason", told.find((args) => args[1] === "release")[6]]);
@@ -952,6 +945,7 @@ test("1.20 · A lane cut off by a lost connection is held until the library and 
   assert.equal(again[3], session);
   assert.ok(!fresh.includes("--resume"), "a resume that left nothing hands the lane to a fresh one");
   assert.match(fresh[1], /lost its connection/); assert.match(fresh[1], /git worktree list/); assert.match(fresh[1], /idle.*claiming it again/);
+  assert.ok(fresh[1].includes(join(options.lanesDir, "lane.texts")), `the fresh session's brief names the run's texts folder:\n${fresh[1]}`);
   assert.ok(fresh[1].endsWith(first[1]), "carrying the original brief");
   const residue = told.find((args) => args[0] === "arc");
   assert.match(residue[5], /^The breakdown\.\n\nResidue \(lane runner, \d{4}-\d\d-\d\d\): .*lost its connection.*resumed.*fresh lane/s);
@@ -1426,7 +1420,7 @@ test("14.1 · a pool lane's engine starts as the session that holds its incremen
   assert.equal(made.cwd, options.cwd, "the workspace is made from the main checkout");
   assert.deepEqual(ran.args.slice(2, 4), ["--session-id", made.as], "the engine runs as the session that claimed");
   assert.equal(await realpath(ran.cwd), await realpath(options.cwd), "and starts in the main checkout (ADR-1229)");
-  assert.match(pastTextsParagraph(ran.args[1], join(options.lanesDir, "lane.texts")), /^## Started for you by the lane runner\n\n.*holds increment_abc and every capability in its queue-time prediction \(a Codex session from its first event\)\. The taking session still claims what it actually needs, including capabilities discovered mid-work\. .*\/checkout\/\.claude\/worktrees\/abc, on branch claude\/increment-abc-1/);
+  assert.match(ran.args[1].slice(textsBrief(join(options.lanesDir, "lane.texts")).length), /^## Started for you by the lane runner\n\n.*holds increment_abc and every capability in its queue-time prediction \(a Codex session from its first event\)\. The taking session still claims what it actually needs, including capabilities discovered mid-work\. .*\/checkout\/\.claude\/worktrees\/abc, on branch claude\/increment-abc-1/);
   assert.ok(!ran.args[1].includes("every capability on its list"), ran.args[1]);
   assert.ok(ran.args[1].endsWith(await readFile(options.brief, "utf8")), "followed by the brief it was given");
   assert.ok(!options.lines.some((line) => /not recorded|claims moved/.test(line)), "a Claude engine's id is never heard for: it was chosen");
@@ -1659,7 +1653,7 @@ test("14.5 · a read-only or blind pool lane's engine starts as the session hold
     { args: "session name Look at the thing", as: ran.args[3], harness: "claude-code", cwd: options.cwd },
   ], "claimed where it starts, never a worktree, and named as the engine's session");
   assert.equal(ran.args[2], "--session-id");
-  assert.match(pastTextsParagraph(ran.args[1], join(options.lanesDir, "lane.texts")), /^## Started for you by the lane runner\n\n.*"Look at the thing" and holds increment_abc \(.*No worktree was made: this lane writes no code/);
+  assert.match(ran.args[1].slice(textsBrief(join(options.lanesDir, "lane.texts")).length), /^## Started for you by the lane runner\n\n.*"Look at the thing" and holds increment_abc \(.*No worktree was made: this lane writes no code/);
 
   await rm(options.env.LANE_ARGS);
   await force(options, "codex");
@@ -2188,7 +2182,7 @@ test("22.2 · a kimi lane validates the advertised model before commands.kimi ru
   options.commands.kimi = command(envReceipt([...KIMI_VARIABLES, "KIMI_API_KEY"], receipt));
   const exits = [];
   options.exited = async (line) => { exits.push(line); };
-  const brief = await readFile(options.brief, "utf8");
+  const brief = textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8");
   const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
   const expected = (baseUrl, model, window) => ({
     ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "kimi-test-key", ANTHROPIC_AUTH_TOKEN: null, CLAUDE_CODE_OAUTH_TOKEN: null, KIMI_API_KEY: null,
@@ -2222,7 +2216,6 @@ test("22.2 · a kimi lane validates the advertised model before commands.kimi ru
     assert.notEqual(at, -1, "the engine receives the configured model");
     assert.equal(result.args[at + 1], model, "a kimi lane never asks for the Claude engine's model or strips its configured suffix");
     const args = [...result.args.slice(0, at), ...result.args.slice(at + 2)];
-    args[1] = pastTextsParagraph(args[1], join(options.lanesDir, "lane.texts"));
     assert.deepEqual(args, ["-p", brief, "--permission-mode", "bypassPermissions", ...adds, "--plugin-dir", PLUGIN_FOLDER, "--output-format", "stream-json", "--verbose"]);
     assert.deepEqual(result.env, env);
     assert.deepEqual(exits.map((line) => [line.session, line.harness]), [[kimiSession, "claude-code"]]);
@@ -2611,9 +2604,8 @@ test("22.7 · under kimi-first a lane whose Kimi model validation rejects the mo
     assert.equal(spawns, 1);
     await assert.rejects(readFile(kimiRan), { code: "ENOENT" }, "no kimi engine started");
     const result = JSON.parse(await readFile(options.log, "utf8"));
-    const brief = await readFile(options.brief, "utf8");
+    const brief = textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8");
     const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
-    result.args[1] = pastTextsParagraph(result.args[1], join(options.lanesDir, "lane.texts"));
     assert.deepEqual(result.args, ["-p", brief, "--model", "claude-model", "--permission-mode", "bypassPermissions", ...adds, "--plugin-dir", PLUGIN_FOLDER, "--output-format", "stream-json", "--verbose"]);
     assert.deepEqual(result.env, { ...Object.fromEntries(names.map((name) => [name, null])), CLAUDE_CODE_OAUTH_TOKEN: "test-login" });
     await assert.rejects(readFile(join(options.lanesDir, "kimi-backoff-until"), "utf8"), { code: "ENOENT" });

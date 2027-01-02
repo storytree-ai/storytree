@@ -16,8 +16,8 @@ export interface Launch {
   readonly args: readonly string[];
 }
 
-export function thisBuild({ execPath, argv, appImage }: { execPath: string; argv: readonly string[]; appImage?: string }): Launch {
-  return { execPath: appImage ?? execPath, args: argv.slice(1).filter((arg) => arg !== "--background") };
+export function thisBuild({ execPath, argv }: { execPath: string; argv: readonly string[] }): Launch {
+  return { execPath, args: argv.slice(1).filter((arg) => arg !== "--background") };
 }
 
 export interface Background {

@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { outageSaidOnce } from "@storytree/library/connection-error";
 
 export const RELEASE_CHECK_EVERY_MS = 3 * 60_000;
@@ -24,20 +22,10 @@ export function keepCheckingReleases({ updater, log, waiting, every = RELEASE_CH
   return { stop: () => { clearInterval(timer); updater.stop(); } };
 }
 
-export async function refreshAgentTools({ platform, appImage, refresh, follow, log }: {
-  platform: NodeJS.Platform;
-  appImage: string | undefined;
-  refresh: (folder: string) => boolean;
-  follow?: () => Promise<{ readonly moved: readonly string[]; readonly notMoved: readonly { readonly agent: string; readonly reason: string }[] } | undefined>;
+export async function followAgentTools({ follow, log }: {
+  follow: () => Promise<{ readonly moved: readonly string[]; readonly notMoved: readonly { readonly agent: string; readonly reason: string }[] } | undefined>;
   log: { log(line: string): void; error(line: string): void };
 }): Promise<void> {
-  if (platform === "linux") {
-    if (appImage === undefined) return;
-    try {
-      if (refresh(path.dirname(appImage))) log.log("Agent tools updated to this build's");
-    } catch (error) { log.error(`Agent tools could not be updated: ${error instanceof Error ? error.message : String(error)}`); }
-  } else if (platform !== "win32" && platform !== "darwin") return;
-  if (follow === undefined) return;
   try {
     const followed = await follow();
     if (followed !== undefined && followed.moved.length > 0) {
@@ -48,13 +36,6 @@ export async function refreshAgentTools({ platform, appImage, refresh, follow, l
   } catch (error) { log.error(`Agent tools could not be pointed at this build's: ${error instanceof Error ? error.message : String(error)}`); }
 }
 
-export function installationFolder({ platform, execPath, appImage }: { platform: NodeJS.Platform; execPath: string; appImage: string | undefined }): string {
-  const paths = platform === "win32" ? path.win32 : path.posix;
-  if (platform === "linux" && appImage !== undefined) return paths.dirname(appImage);
-  if (platform === "darwin") return paths.dirname(paths.dirname(paths.dirname(execPath)));
-  return paths.dirname(execPath);
-}
-
-export function channelOffered({ smoke, followsReleases }: { smoke: boolean; followsReleases: boolean }): boolean {
-  return !smoke && followsReleases;
+export function channelOffered({ smoke, installed }: { smoke: boolean; installed: boolean }): boolean {
+  return !smoke && installed;
 }

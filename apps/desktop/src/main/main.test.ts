@@ -95,13 +95,13 @@ const BrowserWindow = function () {
 BrowserWindow.getAllWindows = () => windows.map(standIn);
 const installed = process.env.STAND_IN_INSTALLED !== undefined;
 if (installed) {
-  const bundle = path.join(dir, "storytree.app");
-  process.resourcesPath = path.join(bundle, "Contents", "Resources");
+  process.resourcesPath = path.join(dir, "resources");
   fs.mkdirSync(process.resourcesPath, { recursive: true });
   fs.writeFileSync(path.join(process.resourcesPath, "storytree-installed"), "");
-  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ storytree: { macSigning: "developer-id" } }));
-  fs.writeFileSync(path.join(process.env.STORYTREE_HOME, "delivery.json"), JSON.stringify({ schema: 1, installDir: process.platform === "darwin" ? bundle : dir }));
-  process.env.APPIMAGE = path.join(dir, "storytree-0.3");
+  const exeFolder = path.join(dir, "Programs", "storytree-0.3");
+  fs.mkdirSync(exeFolder, { recursive: true });
+  process.execPath = path.join(exeFolder, "storytree-0.3.exe");
+  fs.writeFileSync(path.join(process.env.STORYTREE_HOME, "delivery.json"), JSON.stringify({ schema: 1, installDir: exeFolder }));
   globalThis.fetch = async () => { throw new Error("a test reaches no network"); };
 }
 const handlers = new Map();
@@ -117,6 +117,7 @@ const answer = async ({ id, channel, args }) => {
 };
 const app = standIn(Object.assign(new EventEmitter(), {
   isPackaged: installed,
+  setLoginItemSettings: (item) => process.send({ loginItem: item }),
   getVersion: () => "0.0.0",
   getAppPath: () => {
     if (process.env.STAND_IN_QUITS_AS_BUILD_IS_READ && libraryFailed && waitsAtQuit === undefined) quitAndEndTheHeldWaits();
@@ -271,7 +272,9 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   const loaded: string[] = [];
   let stallRead = false;
   const answers = new Map<number, { answer?: unknown; refused?: string }>();
-  child.on("message", (heard: { loaded?: string; stallRead?: boolean; id?: number; answer?: unknown; refused?: string }) => {
+  const loginItems: unknown[] = [];
+  child.on("message", (heard: { loaded?: string; stallRead?: boolean; id?: number; answer?: unknown; refused?: string; loginItem?: unknown }) => {
+    if (heard.loginItem !== undefined) loginItems.push(heard.loginItem);
     if (heard.id !== undefined) answers.set(heard.id, heard);
     if (heard.loaded !== undefined) loaded.push(heard.loaded);
     if (heard.stallRead) stallRead = true;
@@ -301,7 +304,7 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
     return answer;
   };
   const waitingForTheLibrary = () => until(() => loaded.some((url) => new URL(url).searchParams.has("waiting")), "the page to show the wait for the library", 30_000);
-  return { say: (what: string, ms = 0) => child.send([what, ms]), ask, waitingForTheLibrary, until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home };
+  return { say: (what: string, ms = 0) => child.send([what, ms]), ask, waitingForTheLibrary, until, loaded, loginItems, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home, dist };
 }
 
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
@@ -396,6 +399,14 @@ test("4.13 · 4.24 · 1.12 · in an installed copy that follows releases, while 
   assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: true });
   await app.ask("storytree:set-sign-in", false);
   assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: false });
+  assert.deepEqual(app.loginItems, [{ openAtLogin: false, args: ["--background"], name: "storytree 0.3" }], "the gear's change is registered as Electron's own login item");
+});
+
+test("4.42 · an installed app's start points the agents at the tools of the installation in its exe's folder", { timeout: 120_000 }, async (t) => {
+  const app = await running(t, [], { STAND_IN_INSTALLED: "yes" });
+  const manifest = path.join(app.dist, "Programs", "storytree-0.3", "resources", "agent-tools", "payload.json");
+  const failure = `Agent tools could not be pointed at this build's: ENOENT: no such file or directory, open '${manifest}'`;
+  await app.until(() => app.said().includes(failure), "the start to read the tools of the installation in the exe's folder", 30_000);
 });
 
 test("4.13 · 4.24 · 1.12 · once the library has failed for good and the window shows the problem, the gear's install choice, update channel, sign-in and update status still answer", { timeout: 120_000 }, async (t) => {

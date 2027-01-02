@@ -43,7 +43,7 @@ test("1.17 · a change of the taskbar's setting while running changes the icon, 
   assert.deepEqual(worn, ["day", "night", "day"]);
 });
 
-test("1.17 · the installer, the Windows app and the macOS bundle carry the mark's day colourway files", () => {
+test("1.17 · the installer and the Windows app carry the mark's day colourway files", () => {
   const desktop = path.join(import.meta.dirname, "..", "..");
   const { build } = JSON.parse(readFileSync(path.join(desktop, "package.json"), "utf8"));
   const file = (relative: string) => readFileSync(path.resolve(desktop, relative));
@@ -51,5 +51,4 @@ test("1.17 · the installer, the Windows app and the macOS bundle carry the mark
   assert.deepEqual(file(build.win.icon), ico, "the Windows app");
   assert.deepEqual(file(build.nsis.installerIcon), ico, "the installer");
   assert.deepEqual(file(build.nsis.uninstallerIcon), ico, "the uninstaller");
-  assert.deepEqual(file(build.mac.icon), readFileSync(iconPath("day", "mark.icns")), "the macOS bundle");
 });

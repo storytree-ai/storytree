@@ -84,6 +84,7 @@ test("7.1 Windows CI at the same commit verifies Get storytree 1.9 and Front doo
         { ...evidence, results: [{ ...test, status: "passed" }, { ...test, status: "failed" }] },
       ]) assert.equal((await record(windows)).state, "not-checked");
       assert.equal((await record(evidence, [{ ...skipped, message: "owner: needs a real install" }])).state, "not-checked");
+      assert.equal((await record(evidence, [{ ...skipped, message: "platform:linux: needs the Linux shell" }])).state, "not-checked", "Windows evidence cannot credit another system's skip");
       assert.equal((await record(evidence, [skipped, { ...skipped, name: `${number} another Windows proof` }])).state, "not-checked", "every skipped test needs its own proof");
       assert.equal((await record(evidence, [skipped, { ...skipped, name: `${number} local failure`, status: "failed" }])).state, "failing", "Windows cannot erase a local failure");
       const verified = await record(evidence);
@@ -105,49 +106,6 @@ test("7.1 Windows CI at the same commit verifies Get storytree 1.9 and Front doo
       assert.equal(readCiEvidence(directory, { commit, run: windowsRun, platform: "win32" }), undefined, "incomplete evidence grants no credit");
     });
   }
-});
-
-test("7.1 macOS CI at the same commit verifies Get storytree 1.11's Apple Silicon test, naming its run; Windows evidence cannot credit it, macOS evidence cannot credit a Windows skip, and a run that saw no macOS leaves that pass standing", async (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), "own-health-macos-"));
-  t.after(() => removeTemp(root));
-  const commit = "c".repeat(40);
-  const ciRun = "https://github.com/storytree-ai/storytree/actions/runs/456/attempts/1";
-  const quiet = { log: () => {}, error: () => {} };
-  mkdirSync(path.join(root, "packages", "app-setup", "src"), { recursive: true });
-  await withLibrary(async (lib) => {
-    const story = await lib.addStory({ title: "The app setup" });
-    const capability = await lib.addCapability({ story: story.id, title: "1 · Get storytree" });
-    const contract = await lib.addContract({ capability: capability.id, title: "1.11 · Apple Silicon payload" });
-    const planned = (await lib.projectTree()).stories[0];
-    const test = { name: "1.11: the pinned darwin-arm64 runtime runs on an Apple Silicon Mac", suites: [], file: "packages/app-setup/src/deliver/runtime.test.ts" };
-    const skipped = { ...test, file: path.join(root, test.file), status: "skipped", message: "platform:darwin-arm64: only an Apple Silicon Mac can run Node's darwin-arm64 build" };
-    const passedHere = { ...test, name: "1.11: a Mac runtime is staged from Node's pinned darwin-arm64 archive", file: path.join(root, test.file), status: "passed" };
-    const mac = { platform: "darwin", commit, run: ciRun, unit: "app-setup", code: 0, results: [{ ...test, status: "passed" }] };
-    const directories = { darwin: path.join(root, "macos-evidence"), win32: path.join(root, "windows-evidence") };
-    const record = async (reports, results = [skipped, passedHere]) => {
-      for (const directory of Object.values(directories)) await removeTemp(directory);
-      for (const report of reports) {
-        mkdirSync(path.join(directories[report.platform] ?? directories.darwin, "unit-1"), { recursive: true });
-        writeFileSync(path.join(directories[report.platform] ?? directories.darwin, "unit-1", "result.json"), JSON.stringify(report));
-      }
-      const evidence = Object.entries(directories).map(([platform, directory]) => readCiEvidence(directory, { commit, run: ciRun, platform }));
-      await checkStory(lib, planned, { by: "storytree test run on CI", commit }, { root, platform: "linux", ...quiet, evidence, runTests: async () => ({ code: 0, results }) });
-      return (await contractHealth(lib).health(contract.id)).verified;
-    };
-    for (const reports of [[], [{ ...mac, platform: "win32" }], [{ ...mac, platform: "linux" }], [{ ...mac, results: [{ ...test, status: "skipped" }] }], [{ ...mac, commit: "d".repeat(40) }]]) {
-      const verified = await record(reports);
-      assert.equal(verified.state, "not-checked", JSON.stringify(reports));
-      assert.equal(verified.skip, "platform:darwin");
-    }
-    assert.equal((await record([mac], [{ ...skipped, message: "platform:win32: needs Windows" }])).state, "not-checked", "macOS evidence cannot credit a Windows skip");
-    const verified = await record([mac]);
-    assert.equal(verified.state, "passing");
-    assert.match(verified.note, /2\/2 tests passed; macOS: /);
-    assert.equal(verified.note.split("; macOS: ")[1], `${ciRun}, at commit ${commit}`, "names the actual macOS run");
-    assert.equal((await record([])).state, "passing", "a run without macOS evidence cannot re-run it, so the macOS pass stands");
-    assert.equal((await record([{ ...mac, platform: "win32", results: [{ ...test, status: "passed" }] }])).state, "passing", "Windows evidence alone does not take a macOS pass away");
-    assert.equal((await record([{ ...mac, results: [{ ...test, status: "failed" }] }])).state, "not-checked", "macOS evidence that does not prove it takes the pass away");
-  });
 });
 
 test("7.15 · a Windows run that skips a Linux-only test leaves the Mint box's Linux pass of it standing; a Linux run that skips it takes the pass away", async (t) => {

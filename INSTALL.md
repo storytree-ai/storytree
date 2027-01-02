@@ -1,9 +1,8 @@
 # Installing storytree
 
 This page is written for the agent a user asked to install storytree, and for anyone installing it by hand.
-Follow it from the top: check what the computer needs, run the one command for its platform, and if a
-check stops the install, tell the user what the step below says. What the commands do and check, in more
-detail: [apps/desktop/README.md](apps/desktop/README.md).
+Follow it from the top: check what the computer needs, run the one command, and if a check stops
+the install, tell the user what the step below says. What the command does and checks, in more detail: [apps/desktop/README.md](apps/desktop/README.md).
 
 Install only from this repository, [github.com/storytree-ai/storytree](https://github.com/storytree-ai/storytree).
 Storytree is not published on npm, PyPI, Homebrew, winget, Docker Hub or any MCP registry: a package there
@@ -13,15 +12,14 @@ under its name is not storytree's, so never install one (see [Official sources](
 
 - **An agent.** The user needs Claude Code or Codex, installed and signed in. Storytree runs on their own
   subscription and includes none.
-- **A supported computer.** Windows x64 (an arm64 build is included but not yet tested); a Mac with Apple
-  Silicon (M1 or later; Intel Macs are not supported); or Linux x64 (x86_64). On anything else, stop and
-  tell the user storytree does not install there yet.
+- **A supported computer.** Windows x64 (an arm64 build is included but not yet tested). On anything else,
+  a Mac and Linux included, stop and tell the user storytree installs only on Windows.
 - **No clone.** The install needs no checkout of this repository, no npm and no global Node. Do not clone it
   to install: an agent opened in a clone takes on storytree's own development guidance (its CLAUDE.md and
   AGENTS.md, a session-start hook and a tool server). Cloning is for working on storytree itself, or for
   changing it for your own use; see [How changes land](CONTRIBUTING.md#how-changes-land).
 
-## Windows
+## The command
 
 In Windows PowerShell (5.1+) or PowerShell 7, run:
 
@@ -44,58 +42,17 @@ opens it.
   before that update, turning it back on needs a reset or reinstall of Windows. It is their choice: do not
   change the setting for them. If they would rather keep it on, they wait for a signed release.
 
-## Mac
-
-On a Mac with Apple Silicon, in a terminal, run:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/storytree-ai/storytree/release-channel-stable/install-storytree.sh | sh
-```
-
-- **Apple Silicon only.** On an Intel Mac the command stops and says storytree needs Apple Silicon. Tell the
-  user an Intel Mac is not supported.
-- **Signed by storytree.** The command installs only an app signed by storytree's Apple team. If it says
-  macOS does not yet accept the downloaded app, Apple may still be checking a new release: nothing was
-  installed, so run the same command again in an hour.
-
-## Linux
-
-On an x64 computer, in a terminal, run the same command:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/storytree-ai/storytree/release-channel-stable/install-storytree.sh | sh
-```
-
-- **An ordinary user.** Run it as the user, not as root or with sudo: the app and its database both refuse
-  to run as root. If the session is root, tell the user to run it from their own account.
-- **A desktop session.** The installer opens the app's window to start its database, so it needs a display
-  (`DISPLAY` or `WAYLAND_DISPLAY` set). On a machine with no desktop (a server, a container, WSL without
-  its graphics layer, a box reached over ssh) the install cannot finish: tell the user to run it in a
-  terminal on their desktop.
-- **libfuse2.** The app is an AppImage, which mounts itself through FUSE. Where libfuse2 is missing, or FUSE
-  is present but cannot be used (as in many containers), the installer says so and sets the app to run
-  unpacked each time it starts (`APPIMAGE_EXTRACT_AND_RUN=1`, in its menu entry too), which needs no FUSE.
-  To let it mount normally, the user adds libfuse2 with `sudo apt install libfuse2t64` (on Ubuntu before
-  24.04, `sudo apt install libfuse2`). Storytree never runs sudo itself: offer the command, and let the
-  user run it.
-
 ## Stable or alpha
 
-The commands above install the stable channel: a build that was tried before it was offered, which can be
+The command above installs the stable channel: a build that was tried before it was offered, which can be
 weeks and hundreds of releases behind the newest. As it downloads, the command says which stable build it installs
 and the day that build was published; the [stable channel's page](https://github.com/storytree-ai/storytree/tree/release-channel-stable)
 says the same. Work that landed after that day is only in alpha. Install the alpha channel only when the user asks to
 follow every release as soon as it is published, or needs work that landed after stable's day (a fix or a language
-they are waiting for): say that day and offer alpha, and let them choose. On Windows:
+they are waiting for): say that day and offer alpha, and let them choose:
 
 ```powershell
 & ([scriptblock]::Create((Invoke-RestMethod 'https://github.com/storytree-ai/storytree/releases/latest/download/install-storytree.ps1'))) -Channel alpha
-```
-
-On a Mac or Linux:
-
-```sh
-curl -fsSL https://github.com/storytree-ai/storytree/releases/latest/download/install-storytree.sh | sh -s -- --channel alpha
 ```
 
 An installation keeps its channel, so neither command switches one already installed: it stops and says the
@@ -105,7 +62,7 @@ command.
 
 ## When a step fails
 
-Every command names the step it stopped at and why, then says to run the same command again; a failed run
+The command names the step it stopped at and why, then says to run the same command again; a failed run
 never replaces the user's projects or agent settings. Tell the user that message in plain words, fix what it
 names if the user agrees (or say what they must do), and run the command again.
 
@@ -146,5 +103,5 @@ Once storytree opens on the new build, the agent sessions can be opened again.
 The command opens the app. **Help → First-run guide** in the app covers setup, connection checks and the
 offline license, and is there before the user has a project. To check a download by hand,
 compare its SHA-256 with the digest beside it on the
-[release page](https://github.com/storytree-ai/storytree/releases); the commands make this check
-themselves.
+[release page](https://github.com/storytree-ai/storytree/releases); the command makes this check
+itself.

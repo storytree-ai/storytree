@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -14,41 +12,16 @@ import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 
 import { NodeHttpExecutor } from "builder-util/out/nodeHttpExecutor.js";
-import { AppImageUpdater, MacUpdater, NsisUpdater } from "electron-updater";
+import { NsisUpdater } from "electron-updater";
 import { ElectronHttpExecutor } from "electron-updater/out/electronHttpExecutor.js";
 
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { background, type Launch } from "../lifecycle/background.js";
 import { keepBackups } from "../lifecycle/backups.js";
-import { ReleaseUpdater, releaseBase } from "./releases.js";
+import { ReleaseUpdater } from "./releases.js";
 import { publishStable } from "./stable-github.js";
 import { pinStable } from "./stable-pin.js";
-
-type Platform = "win32" | "darwin" | "linux";
-const PLATFORMS: readonly Platform[] = ["win32", "darwin", "linux"];
-const hostRuns = (platform: Platform) => ({ skip: platform === "linux" && process.platform === "win32" ? "platform:posix: the AppImage install needs a POSIX mv, which Windows lacks" : false });
-
-class Squirrel extends EventEmitter {
-  staged: Buffer | undefined;
-  private feed: { url: string; headers?: Record<string, string> } | undefined;
-  setFeedURL(feed: { url: string; headers?: Record<string, string> }): void { this.feed = feed; }
-  checkForUpdates(): void {
-    void (async () => {
-      const offer = await fetch(this.feed!.url, { headers: this.feed!.headers ?? {} });
-      const { url } = await offer.json() as { url: string };
-      this.staged = Buffer.from(await (await fetch(url)).arrayBuffer());
-      this.emit("update-downloaded");
-    })().catch((error: unknown) => this.emit("error", error));
-  }
-  quitAndInstall(): void { assert.fail("Squirrel's own quit bypasses the lifecycle"); }
-}
-const electron: { autoUpdater?: Squirrel } = {};
-{
-  const require = createRequire(createRequire(import.meta.url).resolve("electron-updater"));
-  const id = require.resolve("electron");
-  require.cache[id] = { id, filename: id, loaded: true, exports: electron } as NodeJS.Module;
-}
 
 test("4.15 stable downloads only the pinned artifact while alpha continues to advance; no stable feed never falls back", async (t) => {
   const feed = await fixture(t);
@@ -95,10 +68,8 @@ async function pinnedBranch(installer: Buffer, version: string): Promise<Map<str
     previous: async () => undefined,
     formerPin: async () => undefined,
     swept: async () => "question_pin: passed",
-    macos: async () => ({ tested: true, evidence: "macOS nightly run 1 tested this build" }),
     candidate: async () => ({ version, commit: "a".repeat(40), channelSchema: 1, draft: false, prerelease: false,
-      installers: ["x64", "arm64"].map(arch => ({ url: at(`windows-${arch}-setup.exe`), sha256: "a".repeat(64), ...digest })), bootstrap: { ps1: "bootstrap" },
-      feeds: { mac: { version, files: [{ url: at("mac.zip"), ...digest }] }, linux: { version, files: [{ url: at("linux-x86_64.AppImage"), ...digest }] } } }),
+      installers: ["x64", "arm64"].map(arch => ({ url: at(`windows-${arch}-setup.exe`), sha256: "a".repeat(64), ...digest })), bootstrap: { ps1: "bootstrap" } }),
     pullRequests: async () => new Set(), increments: async () => [], publish: async () => {}, now: () => "2026-10-16T00:00:00.000Z",
   }, true);
   const branch = new Map<string, string>();
@@ -109,141 +80,112 @@ async function pinnedBranch(installer: Buffer, version: string): Promise<Map<str
   return branch;
 }
 
-test("4.15 a stable Windows, Mac and Linux install each take only the pinned build, Windows its own architecture's installer, from the feeds the pin wrote, while development moves on", async (t) => {
-  const windowsFeed = await fixture(t, "win32");
-  windowsFeed.version = "0.3.9";
-  windowsFeed.stableBranch = await pinnedBranch(windowsFeed.installer, "0.3.2");
-  const windows = windowsFeed.updater(async () => {}, async () => false, async () => false, "stable");
-  assert.equal(await windows.check(), "waiting");
-  assert.equal(windows.request("status").nextBuild, "0.3.2");
-  assert.deepEqual(windowsFeed.fetched, [`/release/storytree-ai/storytree/releases/download/v0.3.2/storytree-0.3-0.3.2-windows-${process.arch}-setup.exe`]);
-
-  const feed = await fixture(t, "darwin");
+test("4.15 a stable install takes only the pinned build, its own architecture's installer, from the branch the pin wrote, while development moves on", async (t) => {
+  const feed = await fixture(t);
   feed.version = "0.3.9";
-  feed.stableBranch = windowsFeed.stableBranch;
-  const mac = feed.updater(async () => {}, async () => false, async () => false, "stable");
-  assert.equal(await mac.check(), "waiting");
-  assert.equal(mac.request("status").nextBuild, "0.3.2");
-  assert.deepEqual(feed.fetched, ["/release/storytree-ai/storytree/releases/download/v0.3.2/storytree-0.3-0.3.2-mac.zip"]);
-
-  const linuxFeed = await fixture(t, "linux");
-  linuxFeed.version = "0.3.9";
-  linuxFeed.stableBranch = feed.stableBranch;
-  const linux = linuxFeed.updater(async () => {}, async () => false, async () => false, "stable");
-  assert.equal(await linux.check(), "waiting");
-  assert.equal(linux.request("status").nextBuild, "0.3.2");
-  assert.deepEqual(linuxFeed.fetched, ["/release/storytree-ai/storytree/releases/download/v0.3.2/storytree-0.3-0.3.2-linux-x86_64.AppImage"]);
+  feed.stableBranch = await pinnedBranch(feed.installer, "0.3.2");
+  const updater = feed.updater(async () => {}, async () => false, async () => false, "stable");
+  assert.equal(await updater.check(), "waiting");
+  assert.equal(updater.request("status").nextBuild, "0.3.2");
+  assert.deepEqual(feed.fetched, [`/release/storytree-ai/storytree/releases/download/v0.3.2/storytree-0.3-0.3.2-windows-${process.arch}-setup.exe`]);
 });
 
-test("4.4 the platform picks the updater's base: NSIS on Windows, Squirrel.Mac on macOS, the AppImage's own on Linux, none elsewhere", () => {
-  assert.equal(Object.getPrototypeOf(releaseBase("win32")), NsisUpdater);
-  assert.equal(Object.getPrototypeOf(releaseBase("darwin")), MacUpdater);
-  assert.equal(Object.getPrototypeOf(releaseBase("linux")), AppImageUpdater);
-  for (const platform of ["freebsd", "aix"] as const) assert.equal(releaseBase(platform), undefined);
-  assert.throws(() => new ReleaseUpdater({ restart: async () => {}, canRestart: async () => true, quiet: async () => true }, undefined, "freebsd"), /freebsd/);
+test("4.4 the updater installs through NSIS, whatever system the app says it is on", async (t) => {
+  const feed = await fixture(t);
+  const { base } = feed.updater(async () => {}, async () => true);
+  assert.equal(base instanceof NsisUpdater, true, `the updater built on ${process.platform} is a ${Object.getPrototypeOf(Object.getPrototypeOf(base)).constructor.name}`);
 });
 
-for (const platform of PLATFORMS) {
-  test(`4.4 ${platform}: an installed app downloads a newer release, waits for a seed, stops its database and restarts through ${{ win32: "NSIS", darwin: "Squirrel.Mac", linux: "the replaced AppImage" }[platform]}`, hostRuns(platform), async (t) => {
-    const feed = await fixture(t, platform);
-    let writing = true;
-    let finishStop!: () => void;
-    const stopped = new Promise<void>((resolve) => { finishStop = resolve; });
-    const events: string[] = [];
-    let target: Launch | undefined;
+test("4.4 an installed app downloads a newer release, waits for a seed, stops its database and restarts through NSIS", async (t) => {
+  const feed = await fixture(t);
+  let writing = true;
+  let finishStop!: () => void;
+  const stopped = new Promise<void>((resolve) => { finishStop = resolve; });
+  const events: string[] = [];
+  let target: Launch | undefined;
+  const lifecycle = background({
+    stopDatabase: async () => { events.push("stopping"); await stopped; events.push("stopped"); },
+    relaunch: (next, inBackground) => { target = next; assert.equal(inBackground, false); events.push("installer"); },
+    exit: () => { events.push("exit"); },
+  });
+  const updater = feed.updater(lifecycle.restart, async () => !writing);
+  assert.equal(await updater.check(), "current");
+  feed.version = "0.3.2";
+  assert.equal(await updater.check(), "waiting");
+  assert.deepEqual(events, []);
+  writing = false;
+  const applying = updater.check();
+  let settled = false;
+  applying.then(() => { settled = true; }, () => { settled = true; });
+  await waitUntil(() => events.length > 0 || settled, 10_000, "the release install to record its first event or settle");
+  if (events.length === 0) await applying;
+  assert.deepEqual(events, ["stopping"]);
+  finishStop();
+  assert.equal(await applying, "restarting");
+  assert.deepEqual(events, ["stopping", "stopped", "installer", "exit"]);
+  assert.deepEqual(await readFile(target!.execPath), feed.installer);
+  assert.equal(feed.downloads, 1);
+});
+
+test("4.4 a downloaded release waits for a quiet moment, says it is pending, and installs when the user asks", async (t) => {
+  const feed = await fixture(t);
+  feed.version = "0.3.2";
+  const launches: Launch[] = [];
+  const updater = feed.updater(async (target) => { launches.push(target); }, async () => true, async () => false);
+  assert.equal(await updater.check(), "waiting");
+  assert.equal(await updater.check(), "waiting");
+  assert.deepEqual(launches, []);
+  assert.deepEqual(updater.request("status"), { phase: "pending", runningBuild: "0.3.1", nextBuild: "0.3.2" });
+  updater.request("install");
+  assert.equal(await updater.check(), "restarting");
+  assert.equal(launches.length, 1);
+  assert.equal(feed.downloads, 1);
+});
+
+for (const entry of ["automatic", "menu"] as const) {
+  test(`4.8 the ${entry} release restart keeps its window open while a snapshot is being written`, async (t) => {
+    const feed = await fixture(t);
+    feed.version = "0.3.2";
+    let finishSnapshot!: () => void;
+    const writing = new Promise<void>(resolve => { finishSnapshot = resolve; });
+    let backups: ReturnType<typeof keepBackups> | undefined;
+    t.after(() => backups?.stop());
+    const startBackup = () => backups ??= keepBackups({ dir: path.join(feed.holds, "backups"), log: () => {}, storytree: {
+      listProjects: async () => ["project"],
+      snapshotPages: async function* () {
+        await writing;
+        yield { head: { format: "storytree-project-snapshot", version: 1, project: "project", takenAt: new Date().toISOString() } };
+      },
+    } });
+    let windowOpen = true, restarts = 0;
     const lifecycle = background({
-      stopDatabase: async () => { events.push("stopping"); await stopped; events.push("stopped"); },
-      relaunch: (next, inBackground) => { target = next; assert.equal(inBackground, false); events.push("installer"); },
-      exit: () => { events.push("exit"); },
+      stopPages: () => { windowOpen = false; }, stopDatabase: async () => { backups?.stop(); },
+      relaunch: () => { restarts++; }, exit: () => {},
     });
-    const updater = feed.updater(lifecycle.restart, async () => !writing);
-    assert.equal(await updater.check(), "current");
-    feed.version = "0.3.2";
-    assert.equal(await updater.check(), "waiting");
-    assert.deepEqual(events, []);
-    writing = false;
-    const applying = updater.check();
-    let settled = false;
-    applying.then(() => { settled = true; }, () => { settled = true; });
-    await waitUntil(() => events.length > 0 || settled, 10_000, `the ${platform} release install to record its first event or settle`);
-    if (events.length === 0) await applying;
-    assert.deepEqual(events, ["stopping"]);
-    finishStop();
-    assert.equal(await applying, "restarting");
-    assert.deepEqual(events, ["stopping", "stopped", "installer", "exit"]);
-    if (platform === "win32") {
-      assert.deepEqual(await readFile(target!.execPath), feed.installer);
-    } else if (platform === "linux") {
-      assert.deepEqual(target, { execPath: feed.appImage, args: [] });
-      assert.deepEqual(await readFile(feed.appImage), feed.installer);
-    } else {
-      assert.deepEqual(feed.squirrel?.staged, feed.installer);
-      assert.equal(target?.execPath, "/bin/sh");
-      assert.deepEqual(target?.args.slice(2), ["storytree-update", "/Applications/storytree 0.3.app"]);
-    }
-    assert.equal(feed.downloads, 1);
-  });
-
-  test(`4.4 ${platform}: a downloaded release waits for a quiet moment, says it is pending, and installs when the user asks`, hostRuns(platform), async (t) => {
-    const feed = await fixture(t, platform);
-    feed.version = "0.3.2";
-    const launches: Launch[] = [];
-    const updater = feed.updater(async (target) => { launches.push(target); }, async () => true, async () => false);
-    assert.equal(await updater.check(), "waiting");
-    assert.equal(await updater.check(), "waiting");
-    assert.deepEqual(launches, []);
-    assert.deepEqual(updater.request("status"), { phase: "pending", runningBuild: "0.3.1", nextBuild: "0.3.2" });
-    updater.request("install");
-    assert.equal(await updater.check(), "restarting");
-    assert.equal(launches.length, 1);
-    assert.equal(feed.downloads, 1);
-  });
-
-  for (const entry of ["automatic", "menu"] as const) {
-    test(`4.8 ${platform}: the ${entry} release restart keeps its window open while a snapshot is being written`, hostRuns(platform), async (t) => {
-      const feed = await fixture(t, platform);
-      feed.version = "0.3.2";
-      let finishSnapshot!: () => void;
-      const writing = new Promise<void>(resolve => { finishSnapshot = resolve; });
-      let backups: ReturnType<typeof keepBackups> | undefined;
-      t.after(() => backups?.stop());
-      const startBackup = () => backups ??= keepBackups({ dir: path.join(feed.holds, "backups"), log: () => {}, storytree: {
-        listProjects: async () => ["project"],
-        snapshotPages: async function* () {
-          await writing;
-          yield { head: { format: "storytree-project-snapshot", version: 1, project: "project", takenAt: new Date().toISOString() } };
-        },
-      } });
-      let windowOpen = true, restarts = 0;
-      const lifecycle = background({
-        stopPages: () => { windowOpen = false; }, stopDatabase: async () => { backups?.stop(); },
-        relaunch: () => { restarts++; }, exit: () => {},
-      });
-      const updater = feed.updater(lifecycle.restart, async () => backups?.canRestart() ?? true, async () => {
-        startBackup();
-        await new Promise(resolve => setImmediate(resolve));
-        return true;
-      });
-      t.after(() => updater.stop());
-      if (entry === "menu") { startBackup(); updater.request("install"); }
-      const result = await updater.check();
-      assert.equal(windowOpen, true, "a snapshot never strands the user in shutdown");
-      assert.equal(result, "waiting");
-      assert.equal(updater.request("status").phase, entry === "menu" ? "ready" : "pending");
-      assert.match(updater.request("status").reason ?? "", /library.*writing/i);
-      finishSnapshot();
+    const updater = feed.updater(lifecycle.restart, async () => backups?.canRestart() ?? true, async () => {
+      startBackup();
       await new Promise(resolve => setImmediate(resolve));
-      assert.equal(await updater.check(), "restarting");
-      await updater.check();
-      assert.equal(windowOpen, false);
-      assert.equal(restarts, 1);
-      assert.equal(feed.downloads, 1);
+      return true;
     });
-  }
+    t.after(() => updater.stop());
+    if (entry === "menu") { startBackup(); updater.request("install"); }
+    const result = await updater.check();
+    assert.equal(windowOpen, true, "a snapshot never strands the user in shutdown");
+    assert.equal(result, "waiting");
+    assert.equal(updater.request("status").phase, entry === "menu" ? "ready" : "pending");
+    assert.match(updater.request("status").reason ?? "", /library.*writing/i);
+    finishSnapshot();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await updater.check(), "restarting");
+    await updater.check();
+    assert.equal(windowOpen, false);
+    assert.equal(restarts, 1);
+    assert.equal(feed.downloads, 1);
+  });
 }
 
 test("4.40 win32: a release installs through its installer's own progress window, as an update that starts the new build", async (t) => {
-  const feed = await fixture(t, "win32");
+  const feed = await fixture(t);
   let target: Launch | undefined;
   const lifecycle = background({ stopDatabase: async () => {}, relaunch: (next) => { target = next; }, exit: () => {} });
   feed.version = "0.3.2";
@@ -252,7 +194,7 @@ test("4.40 win32: a release installs through its installer's own progress window
 });
 
 test("4.41 win32: before the handoff, the install is marked underway, naming the next build and its installer", async (t) => {
-  const feed = await fixture(t, "win32");
+  const feed = await fixture(t);
   let target: Launch | undefined;
   let marked: unknown;
   const lifecycle = background({
@@ -266,16 +208,6 @@ test("4.41 win32: before the handoff, the install is marked underway, naming the
   const { at, ...named } = marked as { at: number };
   assert.deepEqual(named, { nextBuild: "0.3.2", installer: target?.execPath });
   assert.ok(at >= before && at <= Date.now(), `marked at ${at}, while the install started`);
-});
-
-test("4.4 linux: an AppImage its menu entry started with --no-sandbox, where the kernel blocks the sandbox, restarts the replaced AppImage with it", hostRuns("linux"), async (t) => {
-  const feed = await fixture(t, "linux");
-  feed.sandboxOff = true;
-  feed.version = "0.3.2";
-  const launches: Launch[] = [];
-  const updater = feed.updater(async (target) => { launches.push(target); }, async () => true);
-  assert.equal(await updater.check(), "restarting");
-  assert.deepEqual(launches, [{ execPath: feed.appImage, args: ["--no-sandbox"] }]);
 });
 
 test("4.7 Check for updates checks the release feed now, shares a check already running, and says the app is up to date with its running build, its channel and when it checked", async (t) => {
@@ -389,53 +321,51 @@ test("4.4 a restart the user asked for while a seed was writing says it waits, a
   assert.equal(launches, 1);
 });
 
-for (const platform of PLATFORMS) {
-  test(`4.5 ${platform}: a failed feed or corrupt download leaves the app running and can be retried; equal and older releases never restart it`, hostRuns(platform), async (t) => {
-    const feed = await fixture(t, platform);
-    const launches: Launch[] = [];
-    const updater = feed.updater(async (target) => { launches.push(target); }, async () => true);
-    feed.offline = true;
-    await assert.rejects(updater.check());
-    feed.offline = false;
-    feed.version = "0.3.0";
-    assert.equal(await updater.check(), "current");
-    feed.version = "0.3.2";
-    feed.corrupt = true;
-    await assert.rejects(updater.check(), /checksum/i);
-    assert.deepEqual(launches, []);
-    feed.corrupt = false;
-    assert.equal(await updater.check(), "restarting");
-    assert.equal(launches.length, 1);
-  });
+test("4.5 a failed feed or corrupt download leaves the app running and can be retried; equal and older releases never restart it", async (t) => {
+  const feed = await fixture(t);
+  const launches: Launch[] = [];
+  const updater = feed.updater(async (target) => { launches.push(target); }, async () => true);
+  feed.offline = true;
+  await assert.rejects(updater.check());
+  feed.offline = false;
+  feed.version = "0.3.0";
+  assert.equal(await updater.check(), "current");
+  feed.version = "0.3.2";
+  feed.corrupt = true;
+  await assert.rejects(updater.check(), /checksum/i);
+  assert.deepEqual(launches, []);
+  feed.corrupt = false;
+  assert.equal(await updater.check(), "restarting");
+  assert.equal(launches.length, 1);
+});
 
-  test(`4.5 ${platform}: repeated checks share one download and quitting prevents a pending install`, hostRuns(platform), async (t) => {
-    const feed = await fixture(t, platform);
-    feed.version = "0.3.2";
-    const updater = feed.updater(async () => { assert.fail("must not restart after stopping updates"); }, async () => false);
-    assert.deepEqual(await Promise.all([updater.check(), updater.check()]), ["waiting", "waiting"]);
-    assert.equal(feed.downloads, 1);
-    updater.stop();
-    assert.equal(await updater.check(), "stopped");
-  });
+test("4.5 repeated checks share one download and quitting prevents a pending install", async (t) => {
+  const feed = await fixture(t);
+  feed.version = "0.3.2";
+  const updater = feed.updater(async () => { assert.fail("must not restart after stopping updates"); }, async () => false);
+  assert.deepEqual(await Promise.all([updater.check(), updater.check()]), ["waiting", "waiting"]);
+  assert.equal(feed.downloads, 1);
+  updater.stop();
+  assert.equal(await updater.check(), "stopped");
+});
 
-  test(`4.5 ${platform}: an update whose files are not in that version's own release on storytree's GitHub is refused before anything downloads`, hostRuns(platform), async (t) => {
-    const feed = await fixture(t, platform);
-    feed.version = "0.3.2";
-    let installed = 0;
-    const updater = feed.updater(async () => { installed++; }, async () => true);
-    const port = new URL(`http://${feed.host}`).port;
-    for (const elsewhere of [`http://127.0.0.1:${port}/`, "https://github.com/storytree-ai/storytree/releases/download/v0.3.1/", "https://github.com/someone/storytree/releases/download/v0.3.2/"]) {
-      feed.elsewhere = elsewhere;
-      await assert.rejects(updater.check(), /not served from storytree's releases/, elsewhere);
-      assert.equal(updater.request("status").phase, "failed");
-    }
-    assert.equal(feed.downloads, 0);
-    assert.equal(installed, 0);
-    feed.elsewhere = undefined;
-    assert.equal(await updater.check(), "restarting");
-    assert.equal(installed, 1);
-  });
-}
+test("4.5 an update whose files are not in that version's own release on storytree's GitHub is refused before anything downloads", async (t) => {
+  const feed = await fixture(t);
+  feed.version = "0.3.2";
+  let installed = 0;
+  const updater = feed.updater(async () => { installed++; }, async () => true);
+  const port = new URL(`http://${feed.host}`).port;
+  for (const elsewhere of [`http://127.0.0.1:${port}/`, "https://github.com/storytree-ai/storytree/releases/download/v0.3.1/", "https://github.com/someone/storytree/releases/download/v0.3.2/"]) {
+    feed.elsewhere = elsewhere;
+    await assert.rejects(updater.check(), /not served from storytree's releases/, elsewhere);
+    assert.equal(updater.request("status").phase, "failed");
+  }
+  assert.equal(feed.downloads, 0);
+  assert.equal(installed, 0);
+  feed.elsewhere = undefined;
+  assert.equal(await updater.check(), "restarting");
+  assert.equal(installed, 1);
+});
 
 test("4.24 a channel switch takes effect on the next check: the other channel's download is dropped and the running build is never downgraded", async (t) => {
   const feed = await fixture(t);
@@ -507,7 +437,7 @@ test("4.27 a Windows update downloads only its changed blocks and verifies, even
     const updater = new ReleaseUpdater({ restart: async () => assert.fail("no quiet moment, so no restart"), canRestart: async () => true, quiet: async () => false, home: dir }, {
       version: "0.3.1", name: "storytree-test", isPackaged: true, appUpdateConfigPath: config, userDataPath: dir, baseCachePath: dir,
       whenReady: async () => {}, relaunch: () => assert.fail("separate relaunch"), quit: () => assert.fail("separate quit"), onQuit: () => {},
-    }, "win32");
+    });
     t.after(() => updater.stop());
     Object.assign(updater.base, { httpExecutor: Object.assign(new ElectronHttpExecutor(), { createRequest }), _testOnlyOptions: { platform: "win32", isUseDifferentialDownload: true } });
     updater.logger = null;
@@ -527,7 +457,7 @@ function pendingInstaller(dir: string, version: string): boolean {
   return existsSync(path.join(dir, "updates", "pending", `storytree-${version}-setup.exe`));
 }
 
-async function fixture(t: test.TestContext, platform: Platform = "win32") {
+async function fixture(t: test.TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "storytree-release-"));
   const teardown: (() => unknown)[] = [() => removeTemp(dir)];
   t.after(async () => {
@@ -536,8 +466,8 @@ async function fixture(t: test.TestContext, platform: Platform = "win32") {
     if (errors.length > 0) throw errors[0];
   });
   const installer = Buffer.from("fixture release payload — never executed");
-  const state = { version: "0.3.1", running: "0.3.1", stable: undefined as string | undefined, stableBranch: undefined as Map<string, string> | undefined, fetched: [] as string[], offline: false, corrupt: false, checks: 0, downloads: 0, installer, squirrel: undefined as Squirrel | undefined, sandboxOff: false, recheck: undefined as number | undefined, elsewhere: undefined as string | undefined };
-  const files = (version: string) => ["setup.exe", "storytree-mac.zip", "storytree-linux.AppImage"].map(url => ({ url: `${state.elsewhere ?? `https://github.com/storytree-ai/storytree/releases/download/v${version}/`}${url}`, size: installer.length, sha512: createHash("sha512").update(installer).digest("base64") }));
+  const state = { version: "0.3.1", running: "0.3.1", stable: undefined as string | undefined, stableBranch: undefined as Map<string, string> | undefined, fetched: [] as string[], offline: false, corrupt: false, checks: 0, downloads: 0, installer, recheck: undefined as number | undefined, elsewhere: undefined as string | undefined };
+  const files = (version: string) => ["setup.exe"].map(url => ({ url: `${state.elsewhere ?? `https://github.com/storytree-ai/storytree/releases/download/v${version}/`}${url}`, size: installer.length, sha512: createHash("sha512").update(installer).digest("base64") }));
   const server = createServer((request, response) => {
     if (state.offline) { response.writeHead(404).end(); return; }
     if (state.stableBranch && request.url?.startsWith("/stable/")) {
@@ -551,10 +481,10 @@ async function fixture(t: test.TestContext, platform: Platform = "win32") {
     } else if (request.url?.startsWith("/stable/latest.yml")) {
       if (!state.stable) { response.writeHead(404).end(); return; }
       response.end(JSON.stringify({ version: state.stable, files: files(state.stable) }));
-    } else if (/^\/latest(-mac|-linux)?\.yml/.test(request.url ?? "")) {
+    } else if (request.url?.startsWith("/latest.yml")) {
       state.checks++;
       response.end(JSON.stringify({ version: state.version, files: files(state.version) }));
-    } else if (request.url === "/setup.exe" || request.url === "/storytree-mac.zip" || request.url === "/storytree-linux.AppImage") {
+    } else if (request.url === "/setup.exe") {
       state.downloads++;
       response.end(state.corrupt ? Buffer.from("broken payload") : installer);
     } else response.writeHead(404).end();
@@ -563,13 +493,6 @@ async function fixture(t: test.TestContext, platform: Platform = "win32") {
   teardown.push(() => new Promise<void>((resolve, reject) => { server.close((error) => error ? reject(error) : resolve()); server.closeAllConnections(); }));
   const address = server.address();
   assert.ok(address !== null && typeof address === "object");
-  const appImage = path.join(dir, "storytree-0.3");
-  if (platform === "linux") {
-    await writeFile(appImage, "the running build");
-    const environment = { APPIMAGE: process.env["APPIMAGE"], TEST_UPDATER_ARCH: process.env["TEST_UPDATER_ARCH"] };
-    teardown.push(() => { for (const [key, value] of Object.entries(environment)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
-    Object.assign(process.env, { APPIMAGE: appImage, TEST_UPDATER_ARCH: "x64" });
-  }
   const config = path.join(dir, "app-update.yml");
   await writeFile(config, JSON.stringify({ provider: "generic", url: `http://127.0.0.1:${address.port}`, updaterCacheDirName: "updates" }));
   const executor = () => {
@@ -586,17 +509,15 @@ async function fixture(t: test.TestContext, platform: Platform = "win32") {
   return Object.assign(state, {
     host: `127.0.0.1:${address.port}`,
     holds: path.join(dir, "update-holds"),
-    appImage,
     updater(restart: (target: Launch, showing: boolean) => Promise<void>, canRestart: () => Promise<boolean>, quiet = async () => true, channel?: "stable" | "alpha" | (() => "stable" | "alpha")) {
-      if (platform === "darwin") electron.autoUpdater = state.squirrel = new Squirrel();
-      const updater = new ReleaseUpdater({ restart, canRestart, quiet, home: dir, bundle: "/Applications/storytree 0.3.app", sandboxOff: state.sandboxOff, ...(state.recheck === undefined ? {} : { recheck: state.recheck }), ...(channel ? { releaseChannel: typeof channel === "function" ? channel : () => channel } : {}) }, {
+      const updater = new ReleaseUpdater({ restart, canRestart, quiet, home: dir, ...(state.recheck === undefined ? {} : { recheck: state.recheck }), ...(channel ? { releaseChannel: typeof channel === "function" ? channel : () => channel } : {}) }, {
         version: state.running, name: "storytree-test", isPackaged: true,
         appUpdateConfigPath: config, userDataPath: dir, baseCachePath: dir,
         whenReady: async () => {}, relaunch: () => assert.fail("separate relaunch"),
         quit: () => assert.fail("separate quit"), onQuit: () => assert.fail("install-on-quit bypasses lifecycle"),
-      }, platform);
+      });
       teardown.push(() => { updater.stop(); const proxy = (updater.base as unknown as { server?: Server }).server; proxy?.closeAllConnections(); proxy?.close(); });
-      Object.assign(updater.base, { httpExecutor: executor(), _testOnlyOptions: { platform } });
+      Object.assign(updater.base, { httpExecutor: executor(), _testOnlyOptions: { platform: "win32" } });
       updater.logger = null;
       updater.base.disableDifferentialDownload = true;
       return updater;

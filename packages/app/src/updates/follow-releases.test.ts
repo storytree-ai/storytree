@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import path from "node:path";
 import { test } from "node:test";
 
 import { ConnectionError } from "@storytree/library/connection-error";
 
-import { channelOffered, installationFolder, keepCheckingReleases, refreshAgentTools, RELEASE_CHECK_EVERY_MS } from "./follow-releases.js";
+import * as follow from "./follow-releases.js";
+import { channelOffered, keepCheckingReleases, RELEASE_CHECK_EVERY_MS } from "./follow-releases.js";
 import { appVersion } from "./version.js";
 
 test("4.30 a following app checks for a release at start and every three minutes until it quits; a failed check is logged and the next goes ahead, and a waiting release says when it installs", async (t) => {
@@ -96,102 +95,31 @@ test("4.51 · release checks failing through a library outage say it once, as on
   }
 });
 
-test("4.31 only an installed Linux AppImage refreshes the agent tools beside it, and a refresh that fails is said", () => {
-  const run = (platform: NodeJS.Platform, appImage: string | undefined, refresh: (folder: string) => boolean = () => true) => {
-    const folders: string[] = [];
-    const lines: string[] = [];
-    refreshAgentTools({
-      platform,
-      appImage,
-      refresh: (folder) => { folders.push(folder); return refresh(folder); },
-      log: { log: (line) => lines.push(line), error: (line) => lines.push(`error: ${line}`) },
-    });
-    return { folders, lines };
-  };
-  assert.deepEqual(run("linux", "/home/u/Applications/storytree.AppImage"), { folders: ["/home/u/Applications"], lines: ["Agent tools updated to this build's"] });
-  assert.deepEqual(run("linux", "/home/u/Applications/storytree.AppImage", () => false), { folders: ["/home/u/Applications"], lines: [] }, "tools already this build's are said nothing of");
-  assert.deepEqual(run("linux", undefined), { folders: [], lines: [] }, "a Linux app that is not an AppImage refreshes none");
-  assert.deepEqual(run("win32", "C:\\storytree.AppImage"), { folders: [], lines: [] });
-  assert.deepEqual(run("darwin", undefined), { folders: [], lines: [] });
-  assert.deepEqual(run("linux", "/apps/storytree.AppImage", () => { throw new Error("read-only"); }).lines, ["error: Agent tools could not be updated: read-only"]);
-});
-
-test("4.42 an installed Windows or Mac app's start points the agents at its own build's copy of the tools, says which moved and which did not with why, and starts all the same", async () => {
+test("4.42 an installed app's start points the agents at its own build's copy of the tools, says which moved and which did not with why, and starts all the same", async () => {
   type Followed = { moved: string[]; notMoved: { agent: string; reason: string }[] } | undefined;
-  const run = async (platform: NodeJS.Platform, follow: () => Promise<Followed>) => {
+  const run = async (followed: () => Promise<Followed>) => {
     const lines: string[] = [];
-    let followed = 0;
-    await refreshAgentTools({
-      platform,
-      appImage: undefined,
-      refresh: () => { throw new Error("no AppImage refresh on Windows"); },
-      follow: () => { followed++; return follow(); },
+    let asked = 0;
+    await follow.followAgentTools({
+      follow: () => { asked++; return followed(); },
       log: { log: (line) => lines.push(line), error: (line) => lines.push(`error: ${line}`) },
     });
-    return { followed, lines };
+    return { asked, lines };
   };
-  assert.deepEqual(await run("win32", async () => ({ moved: ["Claude Code", "Codex"], notMoved: [] })), { followed: 1, lines: ["Claude Code and Codex now run this build's copy of the agent tools"] });
-  assert.deepEqual(await run("win32", async () => ({ moved: ["Codex"], notMoved: [{ agent: "Claude Code", reason: "Install Claude Code, then retry." }] })), { followed: 1, lines: [
+  assert.deepEqual(await run(async () => ({ moved: ["Claude Code", "Codex"], notMoved: [] })), { asked: 1, lines: ["Claude Code and Codex now run this build's copy of the agent tools"] });
+  assert.deepEqual(await run(async () => ({ moved: ["Codex"], notMoved: [{ agent: "Claude Code", reason: "Install Claude Code, then retry." }] })), { asked: 1, lines: [
     "Codex now runs this build's copy of the agent tools",
     "error: Claude Code still runs an older copy of the agent tools, tried again at the next start: Install Claude Code, then retry.",
   ] });
-  assert.deepEqual(await run("win32", async () => undefined), { followed: 1, lines: [] }, "agents already on this build's copy are said nothing of");
-  assert.deepEqual(await run("win32", async () => ({ moved: [], notMoved: [] })), { followed: 1, lines: [] }, "nor is a move with no agent connected");
-  assert.deepEqual(await run("win32", async () => { throw new Error("disk full"); }), { followed: 1, lines: ["error: Agent tools could not be pointed at this build's: disk full"] });
-  assert.deepEqual(await run("darwin", async () => ({ moved: ["Claude Code"], notMoved: [] })), { followed: 1, lines: ["Claude Code now runs this build's copy of the agent tools"] }, "an installed Mac's start follows its build too");
+  assert.deepEqual(await run(async () => undefined), { asked: 1, lines: [] }, "agents already on this build's copy are said nothing of");
+  assert.deepEqual(await run(async () => ({ moved: [], notMoved: [] })), { asked: 1, lines: [] }, "nor is a move with no agent connected");
+  assert.deepEqual(await run(async () => { throw new Error("disk full"); }), { asked: 1, lines: ["error: Agent tools could not be pointed at this build's: disk full"] });
 });
 
-test("4.42 an installed Linux AppImage's start refreshes the tools beside it, then points the agents at that build's copy; one that is not an AppImage does neither", async () => {
-  const run = async (appImage: string | undefined, refresh: () => boolean = () => true) => {
-    const steps: string[] = [];
-    await refreshAgentTools({
-      platform: "linux",
-      appImage,
-      refresh: (folder) => { steps.push(`refresh ${folder}`); return refresh(); },
-      follow: async () => { steps.push("follow"); return { moved: ["Codex"], notMoved: [] }; },
-      log: { log: (line) => steps.push(line), error: (line) => steps.push(`error: ${line}`) },
-    });
-    return steps;
-  };
-  assert.deepEqual(await run("/home/u/Applications/storytree.AppImage"), [
-    "refresh /home/u/Applications", "Agent tools updated to this build's", "follow", "Codex now runs this build's copy of the agent tools",
-  ]);
-  assert.deepEqual(await run("/apps/storytree.AppImage", () => { throw new Error("read-only"); }), [
-    "refresh /apps", "error: Agent tools could not be updated: read-only", "follow", "Codex now runs this build's copy of the agent tools",
-  ], "a failed refresh is said, and the agents still follow whichever build's tools the folder holds");
-  assert.deepEqual(await run(undefined), []);
-});
-
-test("4.42 the installation a start follows is the AppImage's folder on Linux, the .app bundle on a Mac, and the exe's folder on Windows", () => {
-  assert.equal(installationFolder({ platform: "linux", execPath: "/tmp/.mount_storyXY/storytree-0.3", appImage: "/home/u/.local/share/storytree-0.3/storytree-0.3.AppImage" }), "/home/u/.local/share/storytree-0.3");
-  assert.equal(installationFolder({ platform: "darwin", execPath: "/Applications/storytree-0.3.app/Contents/MacOS/storytree-0.3", appImage: undefined }), "/Applications/storytree-0.3.app");
-  assert.equal(installationFolder({ platform: "win32", execPath: path.join("C:", "Programs", "storytree-0.3", "storytree-0.3.exe"), appImage: undefined }), path.join("C:", "Programs", "storytree-0.3"));
-});
-
-registerHooks({
-  resolve(specifier, context, next) {
-    const host = /[?&]host=(win32|posix)\b/.exec(context.parentURL ?? "")?.[1];
-    if (host === undefined) return next(specifier, context);
-    if (specifier === "node:path" || specifier === "path") return { url: `data:text/javascript,import p from "node:path"; export default p.${host};`, shortCircuit: true };
-    const resolved = next(specifier, context);
-    return resolved.url.startsWith("file:") && !resolved.url.includes("/node_modules/") ? { ...resolved, url: `${resolved.url}?host=${host}` } : resolved;
-  },
-});
-const underHost = async (host: "win32" | "posix") => (await import(`./follow-releases.js?host=${host}`)) as typeof import("./follow-releases.js");
-
-test("4.42 · the installation folder is the same whichever host's path module computes it (escape_82042510e491)", async () => {
-  for (const host of ["win32", "posix"] as const) {
-    const { installationFolder: folder } = await underHost(host);
-    assert.equal(folder({ platform: "linux", execPath: "/tmp/.mount_storyXY/storytree-0.3", appImage: "/home/u/.local/share/storytree-0.3/storytree-0.3.AppImage" }), "/home/u/.local/share/storytree-0.3", `the AppImage's folder under a ${host} host`);
-    assert.equal(folder({ platform: "darwin", execPath: "/Applications/storytree-0.3.app/Contents/MacOS/storytree-0.3", appImage: undefined }), "/Applications/storytree-0.3.app", `the .app bundle under a ${host} host`);
-    assert.equal(folder({ platform: "win32", execPath: "C:\\Programs\\storytree-0.3\\storytree-0.3.exe", appImage: undefined }), "C:\\Programs\\storytree-0.3", `the exe's folder under a ${host} host`);
-  }
-});
-
-test("4.32 the gear offers the update channel only where releases install themselves, and never in a smoke check", () => {
-  assert.equal(channelOffered({ smoke: false, followsReleases: true }), true);
-  assert.equal(channelOffered({ smoke: false, followsReleases: false }), false);
-  assert.equal(channelOffered({ smoke: true, followsReleases: true }), false);
+test("4.32 the gear offers the update channel only in an installed app, and never in a smoke check", () => {
+  assert.equal(channelOffered({ smoke: false, installed: true }), true);
+  assert.equal(channelOffered({ smoke: false, installed: false }), false);
+  assert.equal(channelOffered({ smoke: true, installed: true }), false);
 });
 
 test("4.33 the running app reports Electron's version when packaged, else its checkout's, else 0.3.0", () => {

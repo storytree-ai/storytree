@@ -1,7 +1,6 @@
-import { FEED_PLATFORMS, type FeedPlatform, type StableManifest } from "./stable-pin.js";
+import type { StableManifest } from "./stable-pin.js";
 
-type Platform = "windows" | FeedPlatform;
-export interface PublishedBuild { version: string; publishedAt: string; platforms: Platform[] }
+export interface PublishedBuild { version: string; publishedAt: string; windows: boolean }
 export interface Concern { id: string; title: string; text: string }
 export interface LagVerdict { contract: string; state: "passing" | "failing" | "not-checked"; note: string; commit: string }
 export interface CandidatePorts {
@@ -23,8 +22,6 @@ export interface StableCandidate {
 
 const SOAK_HOURS = 24;
 const build = (version: string) => Number(version.slice(4));
-const nameOf = (p: Platform) => p === "windows" ? "Windows" : FEED_PLATFORMS[p].name;
-const list = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
 
 function regressed(concern: Concern): number[] {
   const words = `${concern.title}\n${concern.text}`;
@@ -53,7 +50,6 @@ async function lagOf(ports: CandidatePorts, lag: Awaited<ReturnType<CandidatePor
 
 export async function stableCandidate(ports: CandidatePorts): Promise<StableCandidate> {
   const pinned = await ports.pinned();
-  const covers: Platform[] = pinned?.pin.covers ?? ["windows"];
   const now = Date.parse(ports.now());
   const concerns = (await ports.concerns()).flatMap(c => regressed(c).map(at => ({ ...c, at })));
   const newer = (await ports.builds(pinned?.version)).filter(b => !pinned || build(b.version) > build(pinned.version))
@@ -63,8 +59,7 @@ export async function stableCandidate(ports: CandidatePorts): Promise<StableCand
   for (const b of newer) {
     const hours = Math.floor((now - Date.parse(b.publishedAt)) / 3600_000);
     const reasons: string[] = [];
-    const missing = covers.filter(p => !b.platforms.includes(p));
-    if (missing.length) reasons.push(`it has no ${list(missing.map(nameOf))} build, which the pin covers`);
+    if (!b.windows) reasons.push("it has no Windows build");
     if (hours < SOAK_HOURS) reasons.push(`published ${hours} hour${hours === 1 ? "" : "s"} ago, under the ${SOAK_HOURS} the alpha installs run it first`);
     for (const c of concerns) {
       if (c.at <= build(b.version) && (!pinned || c.at > build(pinned.version))) reasons.push(`${c.id} names a regression in 0.3.${c.at}: ${c.title}`);
@@ -74,7 +69,6 @@ export async function stableCandidate(ports: CandidatePorts): Promise<StableCand
       const measured = runs.passed ? await lagOf(ports, lag ??= await ports.lag(), b) : undefined;
       if (measured?.fit) {
         return { ...(pinned ? { pinned: pinned.version } : {}), passedOver, candidate: { version: b.version, notes: await ports.notes(b.version), evidence: [
-          `Covers ${list(covers.map(nameOf))}, as the pin does.`,
           runs.evidence,
           `Published ${hours} hours ago: the alpha installs have run it or a later build for at least ${SOAK_HOURS}.`,
           `No open friction or question names a regression in it or an earlier unpinned build.`,

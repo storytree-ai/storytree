@@ -32,13 +32,13 @@ test("1.7 · closing the last window leaves the app running; quitting waits for 
   assert.deepEqual(quits, ["app.quit"]);
 });
 
-test("1.27 · a second start shows the window unless the lifecycle holds it, and the dock's activate shows it", () => {
+test("1.27 · a second start shows the window unless the lifecycle holds it, and a Mac dock's activate is answered no longer", () => {
   const app = new EventEmitter(), signals = new EventEmitter();
   const shown: string[] = [];
   answerAppEvents(app, signals, { lifecycle: lifecycle("show"), showWindow: () => shown.push("shown"), quitApp: () => {} });
   app.emit("second-instance", event(), ["electron", "."]);
   app.emit("activate");
-  assert.deepEqual(shown, ["shown", "shown"]);
+  assert.deepEqual(shown, ["shown"]);
 
   const held = new EventEmitter();
   const life = lifecycle("reopen");

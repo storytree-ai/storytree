@@ -5,7 +5,7 @@ name: CI
 # main; beside them, a change that reaches the desktop app builds and checks the Windows installer
 # (`installer`). `verify` passes once both systems, and that installer, have. Then `automerge` lands
 # the pull request. Branch protection on main requires `verify`, so nothing merges unless the tests
-# passed on both. macOS is tested once a night on main's head instead (macos-nightly.yml, ADR-1303).
+# passed on both.
 #
 # main merges through GitHub's merge queue (ADR-0796): `automerge` hands a green pull request to
 # the queue, and the queue runs this workflow again (`merge_group`) on the merge of main, every pull
@@ -15,9 +15,7 @@ name: CI
 # its queue run failed, while its own `verify` passed, goes back in once (requeue.yml).
 # A `platforms` job GitHub cancelled before any hosted runner took it is rerun once (rerun-unrun.yml).
 #
-# The product ships for Windows first, on x64 and arm64; the Windows run here is x64. The nightly
-# macOS run keeps the code working on a Mac within a day of each line, so that Mac support later is
-# packaging rather than porting (ADR-0625 D7, in storytree 0.2's decision log; ADR-1303 D4).
+# The product ships for Windows, on x64 and arm64; the Windows run here is x64.
 #
 # A draft is never merged: open a pull request as a draft, or convert it to one, to hold it, and
 # `gh pr ready` releases it (`verify` runs again, and the pull request merges when it passes). The
@@ -35,8 +33,7 @@ name: CI
 # stands on it, and `platforms` runs no tests again (22% of runner time, increment_08dac5c25a06);
 # with no passing queue run of the same commit (a direct merge, a batch whose head differs) the push
 # tests in full, as before. The queue's passing run keeps the Windows evidence own health credits
-# (packages/repo-checks/src/test-run/main-commit.mjs) and the timing history `timings` keeps for main;
-# the nightly macOS run keeps macOS's. A direct merge that
+# (packages/repo-checks/src/test-run/main-commit.mjs) and the timing history `timings` keeps for main. A direct merge that
 # `automerge` makes starts none of them: GitHub starts no workflow from a push made with a
 # workflow's own token. So then `automerge` starts own-health.yml on main itself, which records
 # each contract's verified health (ADR-0744 D3), and release.yml follows the pull request's run.
@@ -50,9 +47,8 @@ on:
   push:
     branches: [main]
 
-# What reaches the installer: a change to any of these builds and checks it (the `installer` job on Windows; the
-# macOS app is packaged and checked by release-package.yml for each release, ADR-1303 D1). Of the workflows, only
-# those that build or ship the desktop app: most workflow edits build no installer.
+# What reaches the installer: a change to any of these builds and checks it (the `installer` job on Windows). Of the
+# workflows, only those that build or ship the desktop app: most workflow edits build no installer.
 env:
   INSTALLER_PATHS: >-
     apps/desktop packages/app pnpm-lock.yaml package.json
@@ -142,8 +138,7 @@ jobs:
               core.setOutput(output, runId ?? '');
             }
 
-  # Each system's jobs install, typecheck and test: Linux and Windows, never macOS, which
-  # macos-nightly.yml tests on main each night (ADR-1303 D1). A failure in one job leaves the
+  # Each system's jobs install, typecheck and test: Linux and Windows (ADR-1303 D1). A failure in one job leaves the
   # others running (fail-fast: false), so a failure on one system alone shows as that system's.
   # Linux is two jobs and Windows, every run's slowest, four, each testing its share of the units
   # by recent pass time (`pnpm test --shard`, increment_6163234e706b): a job's test step is paced by

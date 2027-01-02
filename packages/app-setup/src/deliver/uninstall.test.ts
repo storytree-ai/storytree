@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -28,7 +28,7 @@ async function installedMachine(t: { after(fn: () => Promise<void>): void }) {
   const installDir = path.join(user, "AppData", "Local", "Programs", "storytree-0.3");
   const localAppData = path.join(user, "AppData", "Local");
   const home = path.join(user, ".storytree", "0.3");
-  const tools = toolPaths(installDir, "win32");
+  const tools = toolPaths(installDir);
   mkdirSync(tools.dir, { recursive: true });
   for (const file of [tools.node, tools.mcp, tools.hook]) writeFileSync(file, "installed");
   writeFileSync(path.join(installDir, "resources", "app-update.yml"), "provider: github\nupdaterCacheDirName: '@storytreedesktop-updater'\n");
@@ -104,7 +104,7 @@ test("1.8: uninstalling removes a Codex registration storytree wrote before it a
 
 test("1.8: uninstalling removes any registration that starts a tool server from the installation, whatever shape an older connect gave it", async (t) => {
   const m = await installedMachine(t);
-  const tools = toolPaths(m.installDir, "win32");
+  const tools = toolPaths(m.installDir);
   const node = tools.node.toUpperCase() === tools.node ? tools.node.toLowerCase() : tools.node.toUpperCase();
   const older = [path.join(m.installDir, "resources", "app.asar.unpacked", "storytree-mcp.mjs"), "--stdio"];
   const toml = path.join(m.codex, "config.toml");
@@ -228,119 +228,31 @@ test("1.8: a connection that cannot be removed is named, and the rest is still r
   assert.equal(existsSync(m.home), false);
 });
 
-const posix = { skip: process.platform === "win32" && "platform:posix: install.sh writes the PATH line under a POSIX shell, which Windows CI does not provide" };
-
-async function installedLinuxMachine(t: { after(fn: () => Promise<void>): void }) {
-  const user = mkdtempSync(path.join(tmpdir(), "storytree linux uninstall "));
-  t.after(() => removeTemp(user));
-  const installDir = path.join(user, ".local", "share", "storytree-0.3");
-  const home = path.join(user, ".storytree", "0.3");
-  const tools = toolPaths(installDir, "linux");
-  mkdirSync(tools.dir, { recursive: true });
-  for (const file of [tools.app, tools.node, tools.mcp, tools.hook, path.join(installDir, "storytree-0.3.png")]) writeFileSync(file, "installed");
-  const menu = path.join(user, ".local", "share", "applications");
-  mkdirSync(menu, { recursive: true });
-  writeFileSync(path.join(menu, "storytree-0.3.desktop"), `[Desktop Entry]\nExec="${tools.app}" %U\n`);
-  writeFileSync(path.join(menu, "someone-else.desktop"), "[Desktop Entry]\n");
-  for (const dir of [path.join(home, "pgdata"), path.join(home, "bin")]) mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(home, "pgdata", "PG_VERSION"), "17");
-  writeFileSync(path.join(home, "delivery.json"), JSON.stringify({ schema: 1, installDir, tools }));
-  const profile = path.join(user, ".profile");
-  writeFileSync(profile, "# the user's own\nexport EDITOR=vi\n");
-  const script = path.join(import.meta.dirname, "install.sh");
-  execFileSync("sh", ["-c", `STORYTREE_INSTALL_LIBRARY=1; . "$1"; st_profile_add "$2" "$3"`, "sh", script, profile, path.join(home, "bin")]);
-  appendFileSync(profile, "export PATH=\"$HOME/bin:$PATH\"\n");
-  assert.match(readFileSync(profile, "utf8"), /setup uninstall/);
-
-  mkdirSync(path.join(user, ".claude"));
-  writeFileSync(path.join(user, ".claude.json"), JSON.stringify({ mcpServers: {} }));
-  const env = { PATH: path.join(home, "bin") };
-  const connected = await connectAgents({ harnesses: ["claude-code"], installed: installedToolServerCommand(tools.node, tools.mcp), home: user, env, run });
-  assert.deepEqual(connected.map((result) => result.tools), ["connected"]);
-  const options = { home, userHome: user, env, run, platform: "linux" as const };
-  return { user, installDir, home, menu, profile, options };
-}
-
-test("1.8: uninstalling on Linux removes the installation folder, menu entry and marked PATH line, and only those", posix, async (t) => {
-  const m = await installedLinuxMachine(t);
-  const said = await openUninstaller("remove", toolPaths(m.installDir, "linux").dir, m.options);
-  assert.equal(existsSync(m.installDir), false);
-  assert.deepEqual(readdirSync(m.menu), ["someone-else.desktop"]);
-  assert.equal(readFileSync(m.profile, "utf8"), "# the user's own\nexport EDITOR=vi\nexport PATH=\"$HOME/bin:$PATH\"\n");
-  assert.equal(existsSync(m.home), false);
-  assert.equal(JSON.parse(readFileSync(path.join(m.user, ".claude.json"), "utf8")).mcpServers.storytree, undefined);
-  assert.match(said, /removed/);
+test("1.8 · uninstalling takes Windows' steps with no system named: the command comes off the user's Path and the update cache goes, and the app's folder is left to its own uninstaller", async (t) => {
+  const m = await installedMachine(t);
+  const { platform: _platform, ...options } = m.options;
+  const report = await uninstall({ ...options, library: "keep" });
+  assert.equal(report.complete, true, report.lines.join("\n"));
+  assert.equal(m.userPath(), "C:\\Windows;C:\\Users\\me\\.local\\bin");
+  assert.equal(existsSync(m.cache), false);
+  assert.equal(existsSync(toolPaths(m.installDir).node), true);
+  assert.ok(report.lines.includes("The storytree command is off your PATH."), report.lines.join("\n"));
 });
 
-test("1.8: on Linux a library is kept or removed only on the user's say", posix, async (t) => {
-  const m = await installedLinuxMachine(t);
-  const helper = toolPaths(m.installDir, "linux").dir;
-  await assert.rejects(openUninstaller(undefined, helper, m.options), /--keep-library or --remove-library/);
-  assert.equal(existsSync(m.installDir), true, "nothing is removed before the user chooses");
-  writeFileSync(path.join(m.home, "app.json"), JSON.stringify({ pid: process.pid }));
-  await assert.rejects(openUninstaller("keep", helper, m.options), /Quit storytree/);
-  assert.equal(existsSync(m.installDir), true, "nothing is removed while the app runs from it");
-  rmSync(path.join(m.home, "app.json"));
-  const said = await openUninstaller("keep", helper, m.options);
-  assert.deepEqual(readdirSync(m.home), ["pgdata"]);
-  assert.equal(existsSync(m.installDir), false);
-  assert.match(said, new RegExp(m.home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-});
+test("1.8 · where the installation holds no Windows uninstaller, `storytree setup uninstall` is refused, saying only the installed Windows app has one, and removes nothing", async (t) => {
+  const m = await installedMachine(t);
+  const before = process.env.STORYTREE_HOME;
+  process.env.STORYTREE_HOME = path.join(m.user, "a home that records nothing");
+  t.after(async () => {
+    if (before === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = before;
+  });
 
-async function installedMacMachine(t: { after(fn: () => Promise<void>): void }, zdotdir?: string) {
-  const user = mkdtempSync(path.join(tmpdir(), "storytree mac uninstall "));
-  t.after(() => removeTemp(user));
-  const applications = path.join(user, "Applications");
-  const installDir = path.join(applications, "storytree-0.3.app");
-  const home = path.join(user, ".storytree", "0.3");
-  const tools = toolPaths(installDir, "darwin");
-  mkdirSync(tools.dir, { recursive: true });
-  mkdirSync(path.dirname(tools.app), { recursive: true });
-  for (const file of [tools.app, tools.node, tools.mcp, tools.hook]) writeFileSync(file, "installed");
-  mkdirSync(path.join(applications, "Someone Else.app"));
-  for (const dir of [path.join(home, "pgdata"), path.join(home, "bin")]) mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(home, "pgdata", "PG_VERSION"), "17");
-  writeFileSync(path.join(home, "delivery.json"), JSON.stringify({ schema: 1, installDir, tools }));
-  const profileDir = zdotdir ?? user;
-  mkdirSync(profileDir, { recursive: true });
-  const profile = path.join(profileDir, ".zprofile");
-  writeFileSync(profile, "# the user's own\nexport EDITOR=vi\n");
-  const script = path.join(import.meta.dirname, "install.sh");
-  execFileSync("sh", ["-c", `STORYTREE_INSTALL_LIBRARY=1; . "$1"; st_profile_add "$2" "$3"`, "sh", script, profile, path.join(home, "bin")]);
-  assert.match(readFileSync(profile, "utf8"), /setup uninstall/);
-
-  mkdirSync(path.join(user, ".claude"));
-  writeFileSync(path.join(user, ".claude.json"), JSON.stringify({ mcpServers: {} }));
-  const env = { PATH: path.join(home, "bin"), ...(zdotdir === undefined ? {} : { ZDOTDIR: zdotdir }) };
-  const connected = await connectAgents({ harnesses: ["claude-code"], installed: installedToolServerCommand(tools.node, tools.mcp), home: user, env, run });
-  assert.deepEqual(connected.map((result) => result.tools), ["connected"]);
-  const options = { home, userHome: user, env, run, platform: "darwin" as const };
-  return { user, applications, installDir, home, profile, options, helper: tools.dir };
-}
-
-test("1.8: uninstalling on a Mac removes the .app and the marked .zprofile line, and only those", posix, async (t) => {
-  const m = await installedMacMachine(t);
-  const said = await openUninstaller("remove", m.helper, m.options);
-  assert.deepEqual(readdirSync(m.applications), ["Someone Else.app"]);
-  assert.equal(readFileSync(m.profile, "utf8"), "# the user's own\nexport EDITOR=vi\n");
-  assert.equal(existsSync(m.home), false);
-  assert.equal(JSON.parse(readFileSync(path.join(m.user, ".claude.json"), "utf8")).mcpServers.storytree, undefined);
-  assert.match(said, /removed/);
-});
-
-test("1.8: on a Mac the .zprofile line goes from ZDOTDIR when zsh reads it there, and a library stays only on the user's say", posix, async (t) => {
-  const zdotdir = path.join(tmpdir(), `storytree zdotdir ${process.pid}`);
-  t.after(() => removeTemp(zdotdir));
-  const m = await installedMacMachine(t, zdotdir);
-  await assert.rejects(openUninstaller(undefined, m.helper, m.options), /--keep-library or --remove-library/);
-  writeFileSync(path.join(m.home, "app.json"), JSON.stringify({ pid: process.pid }));
-  await assert.rejects(openUninstaller("keep", m.helper, m.options), /Quit storytree/);
-  assert.equal(existsSync(m.installDir), true, "nothing is removed while the app runs");
-  rmSync(path.join(m.home, "app.json"));
-  await openUninstaller("keep", m.helper, m.options);
-  assert.equal(readFileSync(m.profile, "utf8"), "# the user's own\nexport EDITOR=vi\n");
-  assert.deepEqual(readdirSync(m.home), ["pgdata"]);
-  assert.equal(existsSync(m.installDir), false);
+  await assert.rejects(openUninstaller("remove", toolPaths(m.installDir).dir), {
+    message: `This storytree has no Windows uninstaller at ${path.join(m.installDir, "Uninstall storytree-0.3.exe")}; only the installed Windows app has one. Your projects are not affected either way.`,
+  });
+  assert.equal(existsSync(toolPaths(m.installDir).node), true);
+  assert.equal(existsSync(path.join(m.home, "delivery.json")), true);
 });
 
 test("1.8: taking storytree off a Windows PATH removes only its entry, however its slashes end, and a long run of slashes inside an entry does not stall it", () => {

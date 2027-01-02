@@ -22,7 +22,7 @@ import { boxRoom, readBoxReading } from "./pace.mjs";
 import { codeVersion, countEngines, holdRunner, localBrief, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDULE_URL, watchNode } from "./node-watch.mjs";
-import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
+import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 import { excusedBySuperseding, runOf, unreplaced } from "./replaced-runs.mjs";
@@ -228,7 +228,7 @@ export async function releasesOnGitHub({ repo, now = Date.now, gh = ghRun,
     const jobs = await read.jobs(run);
     if (!attempted(jobs)) continue;
     const fault = !attempts.length && run.status === "completed" && run.conclusion !== "success" ? runnerFault(jobs, await read.log(run, jobs)) : null;
-    attempts.push({ ...asRun(run, jobs), ...(fault ? { fault } : {}), ...(fault && macShortage(jobs, await read.log(run, jobs)) ? { shortage: true } : {}) });
+    attempts.push({ ...asRun(run, jobs), ...(fault ? { fault } : {}) });
   }
   const main = await headRuns(read, (await read.json(`${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30`)).workflow_runs);
   const nightlies = {};
@@ -923,7 +923,7 @@ export async function main(args, box = {}) {
   if (fixed !== undefined) return fixed;
   if (args[0] === "forget") return forgetCommand(b, out);
   if (args[0] === "status") return statusCommand(b, out);
-  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly [${NIGHTLIES.map((one) => one.key).join("|")}]] | forget | run | status`); return 2; }
+  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly ${NIGHTLIES.map((one) => one.key).join("|")}] | forget | run | status`); return 2; }
   const say = b.say ?? ((line) => out(line));
   const dated = (message) => say(`${new Date(b.now()).toISOString()} ${message}`);
   return args[0] === "run" ? runCommand(b, say, dated) : watchCommand(b, say, dated);

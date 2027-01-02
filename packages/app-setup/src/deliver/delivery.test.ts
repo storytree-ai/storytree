@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -10,9 +9,8 @@ import { buildLauncher, LAUNCHER_PROGRAM } from "../bins/build.js";
 import { launcherRuns } from "../setup/index.js";
 import { connectAgents, disconnectAgents, installedToolServerCommand, type RunHarness } from "@storytree/app-setup/connect";
 
-import { finishDelivery, followBuildTools, installCommand, refreshTools, toolPaths, verifyPayload, writePayloadManifest } from "./index.js";
+import { finishDelivery, followBuildTools, installCommand, toolPaths, verifyPayload, writePayloadManifest } from "./index.js";
 import { launch, runtimeProblem, waitForApp } from "./delivery.js";
-import { runningFrom } from "./payload.js";
 
 let program: Buffer | undefined;
 function launcherProgram(): Buffer {
@@ -31,7 +29,7 @@ function fixture() {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree delivery "));
   const install = path.join(dir, "Program Files", "storytree-0.3");
   const home = path.join(dir, ".storytree", "0.3");
-  const tools = toolPaths(install, "win32");
+  const tools = toolPaths(install);
   mkdirSync(path.join(tools.dir, "chunks"), { recursive: true });
   for (const file of [tools.node, tools.mcp, tools.hook, tools.setup, tools.cli, tools.deliver, tools.app]) writeFileSync(file, "a runnable fixture");
   writeFileSync(path.join(tools.dir, LAUNCHER_PROGRAM), launcherProgram());
@@ -40,6 +38,21 @@ function fixture() {
   return { dir, install, home, tools, close: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+test("1.1 · the delivered tools are found at Windows' places under the installation folder: storytree-0.3.exe, and node.exe and the scripts under resources/agent-tools", () => {
+  const root = path.join(tmpdir(), "Programs", "storytree-0.3");
+  const dir = path.join(root, "resources", "agent-tools");
+  assert.deepEqual(toolPaths(root), {
+    dir,
+    app: path.join(root, "storytree-0.3.exe"),
+    node: path.join(dir, "node.exe"),
+    mcp: path.join(dir, "storytree-mcp.mjs"),
+    hook: path.join(dir, "storytree-hook.mjs"),
+    setup: path.join(dir, "storytree-setup.mjs"),
+    cli: path.join(dir, "storytree.mjs"),
+    deliver: path.join(dir, "storytree-deliver.mjs"),
+  });
+});
+
 test("1.1 / 1.5: a delivered payload includes every imported chunk and rejects a damaged or wrong-architecture runtime", () => {
   const f = fixture();
   try {
@@ -47,15 +60,20 @@ test("1.1 / 1.5: a delivered payload includes every imported chunk and rejects a
     mkdirSync(path.dirname(runtime), { recursive: true });
     writeFileSync(runtime, '{"name":"@huggingface/transformers"}');
     writePayloadManifest(f.tools.dir, "arm64", "24.21.0");
-    assert.equal(verifyPayload(f.install, "arm64", "win32").node, f.tools.node);
+    assert.equal(verifyPayload(f.install, "arm64").node, f.tools.node);
     writeFileSync(runtime, "changed without a release");
-    assert.throws(() => verifyPayload(f.install, "arm64", "win32"), /Damaged payload file/);
+    assert.throws(() => verifyPayload(f.install, "arm64"), /Damaged payload file/);
     writeFileSync(runtime, '{"name":"@huggingface/transformers"}');
-    assert.throws(() => verifyPayload(f.install, "x64", "win32"), /architecture/i);
+    assert.throws(() => verifyPayload(f.install, "x64"), /architecture/i);
+    writeFileSync(f.tools.node, "a damaged runtime");
+    assert.throws(() => verifyPayload(f.install, "arm64"), /Damaged payload file: node\.exe$/);
+    rmSync(f.tools.node);
+    assert.throws(() => writePayloadManifest(f.tools.dir, "arm64", "24.21.0"), /Missing payload file: node\.exe$/);
+    writeFileSync(f.tools.node, "a runnable fixture");
     rmSync(path.join(f.tools.dir, "chunks", "shared.mjs"));
-    assert.throws(() => verifyPayload(f.install, "arm64", "win32"), /shared.mjs/);
+    assert.throws(() => verifyPayload(f.install, "arm64"), /shared.mjs/);
     writeFileSync(path.join(f.tools.dir, "chunks", "shared.mjs"), "changed without a release");
-    assert.throws(() => verifyPayload(f.install, "arm64", "win32"), /shared.mjs/);
+    assert.throws(() => verifyPayload(f.install, "arm64"), /shared.mjs/);
   } finally { f.close(); }
 });
 
@@ -66,7 +84,7 @@ test("1.2 / 1.3: first delivery and a repeat always launch the app visibly, wait
   const old = path.join(f.dir, ".storytree", "secrets.json");
   writeFileSync(old, "0.2 must survive");
   writeFileSync(path.join(f.home, "project-choice.json"), "existing project choice");
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "" };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "" };
   const effects = {
     launch: async (exe: string) => { assert.equal(exe, f.tools.app); events.push("launch"); },
     waitForApp: async (home: string) => { assert.equal(home, f.home); events.push("database"); },
@@ -78,6 +96,7 @@ test("1.2 / 1.3: first delivery and a repeat always launch the app visibly, wait
     const again = await finishDelivery(options, effects);
     assert.deepEqual(events, ["launch", "database", "launch", "database"]);
     assert.equal(first.command.status, "installed");
+    assert.equal(first.command.file, path.join(f.home, "bin", "storytree.exe"));
     assert.equal(again.command.status, "already installed");
     assert.equal(readFileSync(path.join(f.home, "delivery.json"), "utf8"), record);
     assert.equal(readFileSync(old, "utf8"), "0.2 must survive");
@@ -88,7 +107,7 @@ test("1.2 / 1.3: first delivery and a repeat always launch the app visibly, wait
 
 test("1.19 on Windows, finish records the agents' tools as a copy under the home, one folder per build, which outlives the installation's", async () => {
   const f = fixture();
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "" };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "" };
   const effects = { launch: async () => {}, waitForApp: async () => {} };
   const copies = path.join(f.home, "app-tools");
   try {
@@ -103,7 +122,8 @@ test("1.19 on Windows, finish records the agents' tools as a copy under the home
     }
     assert.equal(readFileSync(path.join(record.tools.dir, "chunks", "shared.mjs"), "utf8"), "export const compatible = true;");
     assert.deepEqual(first.tools, record.tools);
-    if (process.platform === "win32") assert.deepEqual(launcherRuns(first.command.file), { node: record.tools.node, target: record.tools.cli });
+    assert.equal(first.command.file, path.join(f.home, "bin", "storytree.exe"));
+    assert.deepEqual(launcherRuns(first.command.file), { node: record.tools.node, target: record.tools.cli });
 
     assert.equal((await finishDelivery(options, effects)).tools.dir, record.tools.dir);
     writeFileSync(record.tools.hook, "damaged");
@@ -126,7 +146,7 @@ test("1.20 on Windows, the installed app's start points the record, the connecte
   mkdirSync(path.join(user, ".claude"), { recursive: true });
   const run: RunHarness = async (_executable, args) => { if (args[0] === "--version") return "a harness"; throw new Error(`unexpected ${args.join(" ")}`); };
   const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections };
   const recordFile = path.join(f.home, "delivery.json");
   try {
     mkdirSync(f.home, { recursive: true });
@@ -143,7 +163,7 @@ test("1.20 on Windows, the installed app's start points the record, the connecte
     assert.ok(hooks.includes(JSON.stringify(record.tools.hook)) && !hooks.includes(JSON.stringify(f.tools.hook)), hooks);
     assert.equal(existsSync(path.join(user, ".codex")), false, "an agent never connected is left alone");
     assert.ok(existsSync(path.join(f.home, "bin", "storytree.exe")));
-    if (process.platform === "win32") assert.deepEqual(launcherRuns(path.join(f.home, "bin", "storytree.exe")), { node: record.tools.node, target: record.tools.cli });
+    assert.deepEqual(launcherRuns(path.join(f.home, "bin", "storytree.exe")), { node: record.tools.node, target: record.tools.cli });
 
     assert.equal(await followBuildTools(options), undefined, "a start on the same build changes nothing");
     const elsewhere = JSON.stringify({ schema: 1, installDir: path.join(f.dir, "another"), tools: f.tools });
@@ -160,7 +180,7 @@ test("1.20 on Windows, an agent the start could not point at its build's copy is
   let found = true;
   const run: RunHarness = async (_executable, args) => { if (args[0] === "--version" && found) return "a harness"; throw new Error("claude is not recognized"); };
   const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections };
   const registration = () => JSON.parse(readFileSync(path.join(user, ".claude.json"), "utf8")).mcpServers.storytree.args[0];
   try {
     const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools;
@@ -198,7 +218,7 @@ test("1.21 on Windows, the installed app's start removes older builds' copies no
     if (path.dirname(file) === running) throw Object.assign(new Error(`EPERM: operation not permitted, unlink '${file}'`), { code: "EPERM" });
     rmSync(file, { force: true });
   };
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections, ...(remove ? { remove } : {}) };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections, ...(remove ? { remove } : {}) };
   try {
     const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools.dir;
     const stale = path.join(copies, "fedcba9876543210");
@@ -269,7 +289,7 @@ test("1.25 · On Windows, the installed app's start tries again a move of the ne
   mkdirSync(path.join(user, ".claude"), { recursive: true });
   const run: RunHarness = async (_executable, args) => { if (args[0] === "--version") return "a harness"; throw new Error(`unexpected ${args.join(" ")}`); };
   const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections };
   try {
     const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools;
     await connectAgents({ harnesses: ["claude-code"], installed: installedToolServerCommand(older.node, older.mcp), ...connections });
@@ -291,7 +311,7 @@ test("1.25 · On Windows, the installed app's start tries again a move of the ne
 
 test("1.25 · On Windows, finish tries again a refused move of a damaged copy out of the way and of the whole copy into place", async () => {
   const f = fixture();
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "" };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "" };
   const effects = { launch: async () => {}, waitForApp: async () => {} };
   try {
     const first = (await finishDelivery(options, effects)).tools;
@@ -316,7 +336,7 @@ for (const entry of ["finish", "the installed app's start"] as const) {
     mkdirSync(user, { recursive: true });
     const run: RunHarness = async () => { throw new Error("no agent is here"); };
     const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
-    const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+    const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections };
     const effects = { launch: async () => {}, waitForApp: async () => {} };
     const recordFile = path.join(f.home, "delivery.json");
     try {
@@ -339,35 +359,26 @@ for (const entry of ["finish", "the installed app's start"] as const) {
   });
 }
 
-for (const { platform, code } of [{ platform: "win32", code: "ENOSPC" }, { platform: "linux", code: "EPERM" }, { platform: "darwin", code: "EPERM" }] as const) {
-  test(`1.25 · a move refused with ${code} on ${platform} fails at the first try with no wait, leaving the delivery record as it was`, async () => {
-    const f = fixture();
-    const user = path.join(f.dir, "user");
-    mkdirSync(user, { recursive: true });
-    const run: RunHarness = async () => { throw new Error("no agent is here"); };
-    const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
-    const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform, searchPath: "", connections };
-    try {
-      const tools = toolPaths(f.install, platform);
-      if (platform !== "win32") {
-        mkdirSync(tools.dir, { recursive: true });
-        mkdirSync(path.dirname(tools.app), { recursive: true });
-        for (const file of [tools.node, tools.mcp, tools.hook, tools.setup, tools.cli, tools.deliver, tools.app]) writeFileSync(file, "a runnable fixture");
-        writePayloadManifest(tools.dir, "arm64", "24.21.0", platform);
-      }
-      const record = JSON.stringify({ schema: 1, installDir: path.resolve(f.install), tools });
-      mkdirSync(f.home, { recursive: true });
-      writeFileSync(path.join(f.home, "delivery.json"), record);
-      const hold = heldMoves(() => code);
+test("1.25 · a move refused with anything but EPERM, EACCES or EBUSY fails at the first try with no wait, leaving the delivery record as it was", async () => {
+  const f = fixture();
+  const user = path.join(f.dir, "user");
+  mkdirSync(user, { recursive: true });
+  const run: RunHarness = async () => { throw new Error("no agent is here"); };
+  const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections };
+  try {
+    const record = JSON.stringify({ schema: 1, installDir: path.resolve(f.install), tools: f.tools });
+    mkdirSync(f.home, { recursive: true });
+    writeFileSync(path.join(f.home, "delivery.json"), record);
+    const hold = heldMoves(() => "ENOSPC");
 
-      const error = await followBuildTools({ ...options, moving: hold.moving }).then(() => undefined, (e: NodeJS.ErrnoException) => e);
-      assert.ok(error, "the start must fail");
-      assert.equal(error.message, hold.held.last?.message);
-      assert.deepEqual(hold.events, [code]);
-      assert.equal(readFileSync(path.join(f.home, "delivery.json"), "utf8"), record);
-    } finally { f.close(); }
-  });
-}
+    const error = await followBuildTools({ ...options, moving: hold.moving }).then(() => undefined, (e: NodeJS.ErrnoException) => e);
+    assert.ok(error, "the start must fail");
+    assert.equal(error.message, hold.held.last?.message);
+    assert.deepEqual(hold.events, ["ENOSPC"]);
+    assert.equal(readFileSync(path.join(f.home, "delivery.json"), "utf8"), record);
+  } finally { f.close(); }
+});
 
 function placedByAnother(from: string, to: string): void {
   cpSync(from, to, { recursive: true });
@@ -380,7 +391,7 @@ test("1.25 · On Windows, when another process puts a whole copy in place during
   mkdirSync(user, { recursive: true });
   const run: RunHarness = async () => { throw new Error("no agent is here"); };
   const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "", connections };
   try {
     const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools;
     writeFileSync(f.tools.cli, "the next build");
@@ -400,13 +411,10 @@ test("1.25 · On Windows, when another process puts a whole copy in place during
   } finally { f.close(); }
 });
 
-test("1.25 · a move refused with ENOTEMPTY on linux, another process having put a whole copy in place, does not fail finish, which records that copy with no wait", async () => {
+test("1.25 · a move refused with ENOTEMPTY, another process having put a whole copy in place, does not fail finish, which records that copy with no wait", async () => {
   const f = fixture();
-  const tools = toolPaths(f.install, "linux");
-  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "linux" as const, searchPath: "" };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, searchPath: "" };
   try {
-    for (const file of [tools.node, tools.app]) writeFileSync(file, "a runnable fixture");
-    writePayloadManifest(tools.dir, "arm64", "24.21.0", "linux");
     let wanted = "";
     const hold = heldMoves((from, to) => { wanted = to; placedByAnother(from, to); return "ENOTEMPTY"; });
 
@@ -425,7 +433,7 @@ test("1.4: failure to launch or reach the app never publishes a successful insta
   writeFileSync(path.join(f.home, "delivery.json"), "last usable installation");
   try {
     for (const failed of ["launch", "database"] as const) {
-      await assert.rejects(finishDelivery({ installDir: f.install, home: f.home, arch: "arm64", platform: "win32", searchPath: "" }, {
+      await assert.rejects(finishDelivery({ installDir: f.install, home: f.home, arch: "arm64", searchPath: "" }, {
         launch: async () => { if (failed === "launch") throw new Error("launch refused"); },
         waitForApp: async () => { throw new Error("database timeout"); },
       }), new RegExp(failed));
@@ -484,68 +492,24 @@ test("1.1: a payload cannot bless a missing entry point or a path outside its in
     const manifest = JSON.parse(readFileSync(file, "utf8"));
     manifest.files["../outside"] = createHash("sha256").update("secret").digest("hex");
     writeFileSync(file, JSON.stringify(manifest));
-    assert.throws(() => verifyPayload(f.install, "arm64", "win32"), /payload|outside|setup/i);
+    assert.throws(() => verifyPayload(f.install, "arm64"), /payload|outside|setup/i);
   } finally { f.close(); }
 });
 
-test("1.11: an Apple Silicon payload lives in the .app bundle, needs its node and no Windows launcher, and refuses a missing or damaged file", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree mac payload "));
-  const bundle = path.join(dir, "Applications", "storytree-0.3.app");
-  const tools = toolPaths(bundle, "darwin");
-  try {
-    assert.equal(tools.dir, path.join(bundle, "Contents", "Resources", "agent-tools"));
-    assert.equal(tools.app, path.join(bundle, "Contents", "MacOS", "storytree-0.3"));
-    assert.equal(tools.node, path.join(tools.dir, "node"));
-    mkdirSync(path.join(tools.dir, "chunks"), { recursive: true });
-    mkdirSync(path.dirname(tools.app), { recursive: true });
-    for (const file of [tools.mcp, tools.hook, tools.setup, tools.cli, tools.deliver, tools.app]) writeFileSync(file, "a runnable fixture");
-    writeFileSync(path.join(tools.dir, "chunks", "shared.mjs"), "export const compatible = true;");
-    assert.throws(() => writePayloadManifest(tools.dir, "arm64", "24.21.0", "darwin"), /Missing payload file: node$/);
-    writeFileSync(tools.node, "a runnable fixture", { mode: 0o755 });
-    writePayloadManifest(tools.dir, "arm64", "24.21.0", "darwin");
-    assert.throws(() => writePayloadManifest(tools.dir, "arm64", "24.21.0", "win32"), /node\.exe/, "a Windows payload still needs its own runtime");
-    assert.deepEqual(verifyPayload(bundle, "arm64", "darwin"), tools);
-    writeFileSync(tools.node, "a damaged runtime");
-    assert.throws(() => verifyPayload(bundle, "arm64", "darwin"), /Damaged payload file: node$/);
-    rmSync(tools.node);
-    assert.throws(() => verifyPayload(bundle, "arm64", "darwin"), /node/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("1.12: the delivery helper runs from a Mac's own payload as from Windows, and refuses an Intel Mac, another system or another Node", () => {
-  assert.equal(runtimeProblem("arm64", { platform: "darwin", arch: "arm64", node: "24.21.0" }), undefined);
+test("1.1 · the delivery helper runs from a Windows payload of the computer's own architecture on Node 24, and refuses any other system, architecture or Node", () => {
   assert.equal(runtimeProblem("x64", { platform: "win32", arch: "x64", node: "24.21.0" }), undefined);
-  assert.match(runtimeProblem("x64", { platform: "darwin", arch: "x64", node: "24.21.0" })!, /Apple Silicon/);
-  assert.match(runtimeProblem("arm64", { platform: "darwin", arch: "x64", node: "24.21.0" })!, /does not match/);
-  assert.match(runtimeProblem("x64", { platform: "freebsd", arch: "x64", node: "24.21.0" })!, /does not match/);
-  assert.match(runtimeProblem("arm64", { platform: "darwin", arch: "arm64", node: "22.1.0" })!, /does not match/);
-});
-
-test("1.13: the delivery helper runs from x64 Linux's own payload, and refuses an Arm Linux", () => {
-  assert.equal(runtimeProblem("x64", { platform: "linux", arch: "x64", node: "24.21.0" }), undefined);
-  assert.match(runtimeProblem("arm64", { platform: "linux", arch: "arm64", node: "24.21.0" })!, /x64/);
-});
-
-test("1.12: on an Apple Silicon Mac, finish opens the bundle's own executable and puts a storytree command in the home's bin", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree mac delivery "));
-  const bundle = path.join(dir, "Applications", "storytree-0.3.app");
-  const home = path.join(dir, ".storytree", "0.3");
-  const tools = toolPaths(bundle, "darwin");
-  try {
-    mkdirSync(path.dirname(tools.app), { recursive: true });
-    mkdirSync(tools.dir, { recursive: true });
-    for (const file of [tools.node, tools.mcp, tools.hook, tools.setup, tools.cli, tools.deliver, tools.app]) writeFileSync(file, "a runnable fixture");
-    writePayloadManifest(tools.dir, "arm64", "24.21.0", "darwin");
-    const launched: string[] = [];
-    const result = await finishDelivery({ installDir: bundle, home, arch: "arm64", platform: "darwin", searchPath: "" }, {
-      launch: async (exe) => { launched.push(exe); }, waitForApp: async () => {},
-    });
-    assert.deepEqual(launched, [tools.app]);
-    assert.equal(result.command.file, path.join(home, "bin", "storytree"));
-    assert.deepEqual(launcherRuns(result.command.file), { node: result.tools.node, target: result.tools.cli });
-    assert.equal(path.dirname(result.tools.dir), path.join(home, "app-tools"));
-    assert.equal(JSON.parse(readFileSync(path.join(home, "delivery.json"), "utf8")).installDir, bundle);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(runtimeProblem("arm64", { platform: "win32", arch: "arm64", node: "24.21.0" }), undefined);
+  const refusal = "The bundled Node runtime does not match this installation";
+  for (const [arch, runtime] of [
+    ["arm64", { platform: "darwin", arch: "arm64", node: "24.21.0" }],
+    ["x64", { platform: "darwin", arch: "x64", node: "24.21.0" }],
+    ["x64", { platform: "linux", arch: "x64", node: "24.21.0" }],
+    ["x64", { platform: "freebsd", arch: "x64", node: "24.21.0" }],
+    ["arm64", { platform: "win32", arch: "x64", node: "24.21.0" }],
+    ["x64", { platform: "win32", arch: "x64", node: "22.1.0" }],
+  ] as const) {
+    assert.equal(runtimeProblem(arch, runtime), refusal, `${arch} on ${runtime.platform} ${runtime.arch}, Node ${runtime.node}`);
+  }
 });
 
 test("1.6: a fresh shell runs the installed command with spaces and preserves its exit code", () => {
@@ -621,125 +585,7 @@ test("delivery on a Postgres-address library waits for the app itself, not for a
   }
 });
 
-test("1.5 after a Linux AppImage replaces itself, its next start puts its own agent tools beside it, at the paths the hooks already use", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree linux tools "));
-  try {
-    const install = path.join(dir, ".local", "share", "storytree-0.3");
-    const tools = toolPaths(install, "linux");
-    const build = (into: string, chunk: string) => {
-      mkdirSync(path.join(into, "chunks"), { recursive: true });
-      for (const file of ["node", ...["mcp", "hook", "setup", "cli", "deliver"].map((key) => path.basename(tools[key as "mcp"]))]) writeFileSync(path.join(into, file), `${chunk} ${file}`);
-      writeFileSync(path.join(into, "chunks", `${chunk}.mjs`), `export const build = "${chunk}";`);
-      writePayloadManifest(into, "x64", "24.21.0", "linux");
-    };
-    build(tools.dir, "old");
-    writeFileSync(tools.app, "the replaced AppImage");
-    const bundled = path.join(dir, "mount", "resources", "agent-tools");
-    build(bundled, "new");
-
-    assert.equal(refreshTools(install, bundled), true);
-    assert.equal(readFileSync(tools.hook, "utf8"), "new storytree-hook.mjs");
-    assert.deepEqual(readdirSync(path.join(tools.dir, "chunks")), ["new.mjs"], "no chunk of the old build is left to mix with the new");
-    assert.equal(verifyPayload(install, "x64", "linux").hook, tools.hook);
-    assert.deepEqual(readdirSync(path.dirname(tools.dir)), ["agent-tools"], "nothing is left beside the tools");
-
-    assert.equal(refreshTools(install, bundled), false, "tools that match the build are left alone");
-    assert.equal(refreshTools(install, path.join(dir, "no-tools")), false, "a build without tools changes nothing");
-    assert.equal(readFileSync(tools.hook, "utf8"), "new storytree-hook.mjs");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("1.22 on Linux and macOS, a tool server that started before an update loads every tool from its own build until it ends, and its copy goes at the start after it ends", { skip: process.platform === "win32" && "platform:posix: Windows keeps a running copy by refusing to delete its node.exe, which 1.21 proves" }, async () => {
-  const platform: NodeJS.Platform = process.platform === "darwin" ? "darwin" : "linux";
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree open session "));
-  const install = path.join(dir, platform === "darwin" ? "storytree-0.3.app" : "storytree-0.3");
-  const home = path.join(dir, ".storytree", "0.3");
-  const tools = toolPaths(install, platform);
-  const user = path.join(dir, "user");
-  mkdirSync(path.join(user, ".claude"), { recursive: true });
-  const run: RunHarness = async (_executable, args) => { if (args[0] === "--version") return "a harness"; throw new Error(`unexpected ${args.join(" ")}`); };
-  const connections = { home: user, env: { PATH: "", STORYTREE_HOME: home }, run };
-  const options = { installDir: install, home, arch: "x64" as const, platform, searchPath: "", connections };
-  const build = (into: string, chunk: string) => {
-    rmSync(into, { recursive: true, force: true });
-    mkdirSync(path.join(into, "chunks"), { recursive: true });
-    writeFileSync(path.join(into, "node"), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
-    for (const file of ["storytree-hook.mjs", "storytree-setup.mjs", "storytree.mjs", "storytree-deliver.mjs"]) writeFileSync(path.join(into, file), `${chunk} ${file}`);
-    writeFileSync(path.join(into, "storytree-mcp.mjs"), `process.stdin.once("data", () => import("./chunks/${chunk}.mjs").then((m) => console.log(m.build), (e) => console.log(e.code)));\nconsole.log("ready");\n`);
-    writeFileSync(path.join(into, "chunks", `${chunk}.mjs`), `export const build = "${chunk}";`);
-    writePayloadManifest(into, "x64", "24.21.0", platform);
-  };
-  let session: ReturnType<typeof spawn> | undefined;
-  try {
-    build(tools.dir, "old");
-    mkdirSync(path.dirname(tools.app), { recursive: true });
-    writeFileSync(tools.app, "the app");
-    const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools;
-    await connectAgents({ harnesses: ["claude-code"], installed: installedToolServerCommand(older.node, older.mcp), ...connections });
-    const claude = JSON.parse(readFileSync(path.join(user, ".claude.json"), "utf8")).mcpServers.storytree;
-    session = spawn(claude.command, claude.args, { stdio: ["pipe", "pipe", "ignore"] });
-    const out: string[] = [];
-    const line = () => new Promise<string>((resolve) => {
-      const take = () => { if (out.length > 0) resolve(out.shift()!); else session!.stdout!.once("data", (data: Buffer) => { out.push(...data.toString().trim().split("\n")); take(); }); };
-      take();
-    });
-    assert.equal(await line(), "ready");
-
-    if (platform === "linux") {
-      const bundled = path.join(dir, "mount", "resources", "agent-tools");
-      build(bundled, "new");
-      refreshTools(install, bundled);
-    } else build(tools.dir, "new");
-    assert.deepEqual(await followBuildTools(options), { moved: ["Claude Code"], notMoved: [] });
-    const current = JSON.parse(readFileSync(path.join(home, "delivery.json"), "utf8")).tools;
-    assert.notEqual(current.dir, older.dir);
-    assert.deepEqual(JSON.parse(readFileSync(path.join(user, ".claude.json"), "utf8")).mcpServers.storytree.args, [current.mcp], "the next session starts the new build's");
-
-    session.stdin!.write("load your tools\n");
-    assert.equal(await line(), "old", "the open session's server still loads its own build's chunk");
-
-    const ended = new Promise((resolve) => session!.once("exit", resolve));
-    session.kill();
-    await ended;
-    session = undefined;
-    await followBuildTools(options);
-    assert.deepEqual(readdirSync(path.join(home, "app-tools")), [path.basename(current.dir)], "once it ended, its copy goes");
-  } finally {
-    session?.kill();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("1.22 a copy is running when a running command line names a file in it, and every copy is when the process list cannot be read", () => {
-  const running = runningFrom(() => ({ status: 0, stdout: "/home/u/.storytree/0.3/app-tools/aaaa/node /home/u/.storytree/0.3/app-tools/aaaa/storytree-mcp.mjs\n" }));
-  assert.equal(running("/home/u/.storytree/0.3/app-tools/aaaa"), true);
-  assert.equal(running("/home/u/.storytree/0.3/app-tools/aaa"), false, "a folder whose name only begins another's is not");
-  assert.equal(running("/home/u/.storytree/0.3/app-tools/bbbb"), false);
-  const unread = runningFrom(() => ({ status: null, stdout: undefined }));
-  assert.equal(unread("/home/u/.storytree/0.3/app-tools/bbbb"), true, "so a start that cannot tell deletes nothing");
-});
-
-registerHooks({
-  resolve(specifier, context, next) {
-    const host = /[?&]host=(win32|posix)\b/.exec(context.parentURL ?? "")?.[1];
-    if (host === undefined) return next(specifier, context);
-    if (specifier === "node:path" || specifier === "path") return { url: `data:text/javascript,import p from "node:path"; export default p.${host};`, shortCircuit: true };
-    const resolved = next(specifier, context);
-    return resolved.url.startsWith("file:") && !resolved.url.includes("/node_modules/") ? { ...resolved, url: `${resolved.url}?host=${host}` } : resolved;
-  },
-});
-
-test("1.22 · a copy is found running in a POSIX process listing whichever host's path module reads it (escape_6e7f172abe87)", async () => {
-  for (const host of ["win32", "posix"] as const) {
-    const { runningFrom: from } = (await import(`./payload.js?host=${host}`)) as typeof import("./payload.js");
-    const running = from(() => ({ status: 0, stdout: "/home/u/.storytree/0.3/app-tools/aaaa/node /home/u/.storytree/0.3/app-tools/aaaa/storytree-mcp.mjs\n" }));
-    assert.equal(running("/home/u/.storytree/0.3/app-tools/aaaa"), true, `the listed copy under a ${host} host`);
-    assert.equal(running("/home/u/.storytree/0.3/app-tools/aaa"), false, `a folder whose name only begins another's is not, under a ${host} host`);
-    assert.equal(running("/home/u/.storytree/0.3/app-tools/bbbb"), false, `an unlisted copy is not, under a ${host} host`);
-  }
-});
-
-test("1.16: when the launched app cannot come up, the finish step keeps its output and names the cause", async () => {
+test("1.16 · when the launched app cannot come up, the finish step keeps its output and says how the app stopped, its last five lines and the file that keeps them, naming no cause of its own", async () => {
   const f = fixture();
   const home = f.home;
   const standIn = (script: string) => (_exe: string, at: string) => launch(process.execPath, at, ["-e", script]);
@@ -752,34 +598,26 @@ test("1.16: when the launched app cannot come up, the finish step keeps its outp
   };
   const log = path.join(home, "app-launch.log");
   const toolLog = path.join(home, "pgdata.tools.log");
+  const early = (code: number) => `The app stopped (exit code ${code}) before its database was ready.`;
   try {
-    const options = { installDir: f.install, home, arch: "arm64" as const, platform: "win32" as const, searchPath: "" };
-    const error = await finishDelivery(options, { launch: standIn('console.error("fuse: failed to open /dev/fuse: Permission denied"); process.exit(127)'), waitForApp })
-      .then(() => undefined, (e: Error) => e);
-    assert.ok(error);
-    assert.match(error.message, /stopped \(exit code 127\) before its database was ready/);
-    assert.match(error.message, /\/dev\/fuse/);
-    assert.match(error.message, /APPIMAGE_EXTRACT_AND_RUN=1/);
-    assert.ok(error.message.includes(log), "names the file that keeps the app's output");
-    assert.match(readFileSync(log, "utf8"), /failed to open \/dev\/fuse/);
-    assert.equal(existsSync(path.join(home, "delivery.json")), false);
+    const fuse = await fails('console.error("fuse: failed to open /dev/fuse: Permission denied"); process.exit(127)');
+    assert.equal(fuse, `${early(127)} Its last output:\nfuse: failed to open /dev/fuse: Permission denied\nIts output is in ${log}.`);
+    assert.equal(readFileSync(log, "utf8"), "fuse: failed to open /dev/fuse: Permission denied\n");
 
-    const root = await fails('console.error("[1:FATAL:electron_main_delegate.cc(294)] Running as root without --no-sandbox is not supported."); process.exit(1)');
-    assert.match(root, /root/);
-    assert.match(root, /ordinary user/);
+    const long = await fails('for (let i = 1; i <= 7; i++) console.error(`line ${i}`); process.exit(3)');
+    assert.equal(long, `${early(3)} Its last output:\nline 3\nline 4\nline 5\nline 6\nline 7\nIts output is in ${log}.`);
 
-    const display = await fails('console.error("Missing X server or $DISPLAY"); process.exit(1)');
-    assert.match(display, /display/i);
+    const silent = await fails("process.exit(3)");
+    assert.equal(silent, `${early(3)} It printed nothing. Its output is in ${log}.`);
 
     const initdb = await fails("process.exit(0)", 2_000, () => writeFileSync(toolLog, "initdb: error: cannot be run as root\n"));
-    assert.match(initdb, /did not come up within 2 seconds/);
-    assert.match(initdb, /database refuses to run as root/);
-    assert.ok(initdb.includes(toolLog));
+    assert.equal(initdb, `The app did not come up within 2 seconds. Its last output:\ninitdb: error: cannot be run as root\nIts output is in ${log} and its database's in ${toolLog}.`);
 
-    const unknown = await fails('console.error("something nobody has seen before"); process.exit(3)');
-    assert.match(unknown, /stopped \(exit code 3\)/);
-    assert.match(unknown, /something nobody has seen before/);
-    assert.ok(unknown.includes(log));
-    assert.doesNotMatch(unknown, /refuses to run as root/);
+    const options = { installDir: f.install, home, arch: "arm64" as const, searchPath: "" };
+    const error = await finishDelivery(options, { launch: standIn('console.error("Missing X server or $DISPLAY"); process.exit(1)'), waitForApp })
+      .then(() => undefined, (e: Error) => e);
+    assert.ok(error);
+    assert.equal(error.message, `${early(1)} Its last output:\nMissing X server or $DISPLAY\nIts output is in ${log}.`);
+    assert.equal(existsSync(path.join(home, "delivery.json")), false);
   } finally { f.close(); }
 });

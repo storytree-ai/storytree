@@ -45,7 +45,7 @@ Failures are logged in
 
 `.github/workflows/release.yml` listens for completed CI runs because CI's own token merges do
 not trigger a push workflow. It selects a merged commit, checks that it is still on main, and
-verifies that exact commit on Linux, macOS and Windows before packaging. Release versions use
+verifies that exact commit on Linux and Windows before packaging. Release versions use
 the desktop's major/minor and main's first-parent commit count as the patch number. Only the
 workflow creates release tags. A rerun skips published versions and can finish an interrupted
 draft; an older run cannot replace a newer release. The installers, blockmaps and `latest.yml`

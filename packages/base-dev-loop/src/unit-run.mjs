@@ -509,20 +509,7 @@ export function withinDeadline(limit, deadline, now = Date.now()) {
   return { ms: Math.max(0, deadline - now), source: "cut to the run's deadline", cut: true };
 }
 
-export async function withMacRetry(runOnce, { platform = process.platform, timeLeft = () => true } = {}) {
-  const first = await runOnce();
-  if (platform !== "darwin" || !first.timedOut || first.cut || first.exitHung?.length > 0 || !timeLeft()) return first;
-  const second = await runOnce();
-  const both = (key) => [...(first[key] ?? []), ...(second[key] ?? [])];
-  const output = second.output === undefined ? undefined : `${first.output ?? ""}${second.output}`;
-  return { ...second, tests: both("tests"), unloaded: both("unloaded"), output, firstTry: first };
-}
-
 export function unitReason(run, root) {
-  if (run.firstTry !== undefined) {
-    const { firstTry, ...second } = run;
-    return `first try ${unitReason(firstTry, root)}; second try: ${unitReason(second, root)}`;
-  }
   const timeouts = (run.tests ?? []).filter((test) => test.timedOut);
   const killedMidTest = new Set((run.running ?? []).filter(({ name }) => name !== undefined).map(({ file }) => file));
   const spared = (run.spared ?? []).filter(({ file }) => !killedMidTest.has(file)).map(({ file, seconds, unread }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because ${unread ? "no process listing had landed to say its unit was quiet" : "its unit was busy"}`).join("");

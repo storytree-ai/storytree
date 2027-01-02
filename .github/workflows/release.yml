@@ -5,9 +5,8 @@ name: Release installed app
 # commit passed in full on Linux and Windows: in the merge queue's run of that exact commit, on whose
 # verdict the push stands, or in the push run itself when there is none (ci.yml: on a push to main the
 # scope is everything). So that run is the release's verification: `source` takes its commit only if
-# it succeeded, and nothing here runs the tests again (contract 4.6). macOS is tested on main nightly
-# (macos-nightly.yml), not by that run (ADR-1303 D1, D2); whether a macOS run must precede each release
-# is ADR-1303 D3's open question, and until it is answered this gate is unchanged. Pull request and merge-queue runs start no release run at all.
+# it succeeded, and nothing here runs the tests again (contract 4.6). Pull request and merge-queue runs
+# start no release run at all.
 on:
   workflow_run:
     workflows: [CI]
@@ -48,14 +47,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # One draft per release, made once before any platform uploads: GitHub lets two drafts share a tag,
-  # so the platforms never race to create it. A draft stays invisible to installed apps.
+  # One draft per release, made once before the upload: GitHub lets two drafts share a tag. A draft stays
+  # invisible to installed apps.
   draft:
     needs: source
     if: needs.source.outputs.sha != ''
     runs-on: ubuntu-latest
-    # The real release's secrets, falling back to the repository's while one is not set there (release-package.yml).
-    environment: release
     timeout-minutes: 5
     permissions:
       contents: write
@@ -74,10 +71,8 @@ jobs:
       - run: node apps/desktop/release.mjs draft
         env:
           GH_TOKEN: ${{ github.token }}
-          # Only whether the Mac certificate is set, never its value; the Mac upload rewrites the sentence with Apple's answer.
-          STORYTREE_MAC_SIGNED: ${{ secrets.CSC_LINK != '' }}
 
-  # Each platform's build, install check and upload into the draft, in the workflow a rehearsal also runs on a branch
+  # The build, install check and upload into the draft, in the workflow a rehearsal also runs on a branch
   # (release-package.yml, ADR-1032 D3), so a change to these steps is proven there before it reaches this run.
   package:
     needs: [source, draft]
@@ -87,19 +82,12 @@ jobs:
     with:
       sha: ${{ needs.source.outputs.sha }}
       version: ${{ needs.source.outputs.version }}
-    # Only the signing secrets the packaging uses, never every secret (release-package.yml declares them).
-    secrets:
-      CSC_LINK: ${{ secrets.CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
-  # The platforms' builds pass between package's jobs as this run's artifacts (release-*, unsigned-macOS, signed-macOS);
-  # once every platform is in the draft no job reads them again, and kept for their day, one per push to main, they filled
-  # the account's free 500 MB of Actions storage a hundred times over (arc_2c1b0ec57063). So a release whose packaging
-  # passed deletes them; one that failed keeps them for its day, so the Mint watcher's rerun of the failed jobs can still
-  # download them. A rehearsal never runs this workflow and keeps its builds, so one of its installers can be tried.
+  # The build passes between package's jobs as this run's artifact (release-Windows); once it is in the draft no job
+  # reads it again, and kept for its day, one per push to main, such builds filled the account's free 500 MB of Actions
+  # storage a hundred times over (arc_2c1b0ec57063). So a release whose packaging passed deletes it; one that failed
+  # keeps it for its day, so the Mint watcher's rerun of the failed jobs can still download it. A rehearsal never runs
+  # this workflow and keeps its build, so one of its installers can be tried.
   drop-builds:
     needs: package
     if: ${{ !cancelled() && needs.package.result == 'success' }}
@@ -114,27 +102,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
-            --jq '.artifacts[] | select(.name | test("^(release|unsigned|signed)-")) | .id')
+            --jq '.artifacts[] | select(.name | test("^release-")) | .id')
           for id in $ids; do
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             echo "Deleted artifact $id"
           done
 
-  # Published with every platform whose build is in the draft, even when another platform's job failed (contract 4.6):
-  # a platform whose build is not keeps its last good build's feed and delivery entry, carried from the earlier release.
-  # Publishing is the release's last write: nothing is uploaded to it afterwards, so its assets can never change. The
-  # failed platform's job leaves this run red, so the Mint watcher reruns it once; that rerun proves its build and
-  # uploads nothing, and the platform's new build comes with the next version.
+  # Published only once package passed, so the draft holds the whole Windows set (contract 4.6). Publishing is the
+  # release's last write: nothing is uploaded to it afterwards, so its assets can never change. A failed package job
+  # leaves this run red, so the Mint watcher reruns it once.
   publish:
     needs: [source, draft, package]
-    if: ${{ !cancelled() && needs.draft.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
-    outputs:
-      mac: ${{ steps.publish.outputs.mac }}
-      linux: ${{ steps.publish.outputs.linux }}
     env:
       STORYTREE_RELEASE_VERSION: ${{ needs.source.outputs.version }}
       RELEASE_SHA: ${{ needs.source.outputs.sha }}
@@ -147,31 +129,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .node-version
-      - name: Publish the release with every platform whose build is complete
-        id: publish
+      - name: Publish the release
         run: node apps/desktop/release.mjs publish
         env:
           GH_TOKEN: ${{ github.token }}
-
-  # Check (a) of decision_b0a98e971a05 D4: the published alpha one-liner, run on a fresh GitHub Mac, must
-  # install this very version and bring up the app, its database and the setup check. The concurrency group keeps
-  # the next release from publishing first, so "latest" is still this one. The evidence is an artifact of this run.
-  # A release without a new Mac build has nothing new for it to install, so it runs only when the Mac's build is in.
-  mac-acceptance:
-    needs: [source, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.mac == 'true' }}
-    uses: ./.github/workflows/mac-acceptance.yml
-    with:
-      channel: alpha
-      version: ${{ needs.source.outputs.version }}
-
-  # The Linux twin (increment_46e44175295b): the published alpha one-liner on a fresh GitHub Ubuntu runner must
-  # install this very version and bring up the app, its database, the setup check and the hooks. It runs only when
-  # the release carries a new Linux build, for the same reason as the Mac's.
-  linux-acceptance:
-    needs: [source, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.linux == 'true' }}
-    uses: ./.github/workflows/linux-acceptance.yml
-    with:
-      channel: alpha
-      version: ${{ needs.source.outputs.version }}

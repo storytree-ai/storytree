@@ -7,7 +7,7 @@ import test from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 import type { HealthRun } from "@storytree/library";
 import { type CandidatePorts, type LagVerdict, type PublishedBuild, stableCandidate } from "./stable-candidate.js";
-import { appCode, lagVerdicts, releaseCommit, releasePlatforms, releaseRunPassed, sameAppCode } from "./stable-github.js";
+import { appCode, lagVerdicts, releaseCommit, releaseRunPassed, sameAppCode } from "./stable-github.js";
 import * as stableGithub from "./stable-github.js";
 import type { StableManifest } from "./stable-pin.js";
 
@@ -23,11 +23,11 @@ const lagWithin = (commit: string, run = 7): LagVerdict[] => [
 function fixture() {
   const state = {
     builds: [
-      { version: "0.3.15", publishedAt: hoursAgo(2), platforms: ["windows", "mac", "linux"] },
-      { version: "0.3.14", publishedAt: hoursAgo(30), platforms: ["windows", "linux"] },
-      { version: "0.3.13", publishedAt: hoursAgo(40), platforms: ["windows", "mac", "linux"] },
-      { version: "0.3.12", publishedAt: hoursAgo(50), platforms: ["windows", "mac", "linux"] },
-      { version: "0.3.11", publishedAt: hoursAgo(60), platforms: ["windows", "mac", "linux"] },
+      { version: "0.3.15", publishedAt: hoursAgo(2), windows: true },
+      { version: "0.3.14", publishedAt: hoursAgo(30), windows: false },
+      { version: "0.3.13", publishedAt: hoursAgo(40), windows: true },
+      { version: "0.3.12", publishedAt: hoursAgo(50), windows: true },
+      { version: "0.3.11", publishedAt: hoursAgo(60), windows: true },
     ] as PublishedBuild[],
     failed: new Set(["0.3.13"]),
     concerns: [] as { id: string; title: string; text: string }[],
@@ -41,8 +41,8 @@ function fixture() {
     runs: async build => {
       state.checked.push(build.version);
       return state.failed.has(build.version)
-        ? { passed: false, evidence: `release run 3${build.version.slice(4)} failed in mac-acceptance` }
-        : { passed: true, evidence: `release run 3${build.version.slice(4)} passed, mac-acceptance included` };
+        ? { passed: false, evidence: `release run 3${build.version.slice(4)} did not publish` }
+        : { passed: true, evidence: `release run 3${build.version.slice(4)} published it` };
     },
     concerns: async () => state.concerns,
     lag: async () => ({ contracts: ["contract_island", "contract_start"], verdicts: state.lag }),
@@ -54,38 +54,41 @@ function fixture() {
   return { state, ports };
 }
 
-test("4.23 the stable candidate is the newest build that covers the pin's platforms, passed its release and acceptance runs and has run for a day, with its evidence and notes", async () => {
+test("4.23 the stable candidate is the newest build whose release holds the Windows installers, was published by its release run and has run for a day, with its evidence and notes, whatever platforms the published pin covered", async () => {
   const { state, ports } = fixture();
   const found = await stableCandidate(ports);
   assert.equal(found.candidate?.version, "0.3.12");
   assert.deepEqual(found.passedOver.map(b => b.version), ["0.3.15", "0.3.14", "0.3.13"]);
   assert.match(found.passedOver[0]!.reasons.join(" "), /published 2 hours ago/);
-  assert.match(found.passedOver[1]!.reasons.join(" "), /no Mac build/);
-  assert.match(found.passedOver[2]!.reasons.join(" "), /failed in mac-acceptance/);
-  assert.match(found.candidate!.evidence.join("\n"), /Windows, Mac and Linux/);
-  assert.match(found.candidate!.evidence.join("\n"), /passed, mac-acceptance included/);
+  assert.equal(found.passedOver[1]!.reasons.length, 1);
+  assert.match(found.passedOver[1]!.reasons[0]!, /Windows/);
+  assert.deepEqual(found.passedOver[2]!.reasons, ["release run 313 did not publish"]);
+  assert.match(found.candidate!.evidence.join("\n"), /release run 312 published it/);
   assert.match(found.candidate!.evidence.join("\n"), /50 hours/);
   assert.match(found.candidate!.notes, /Stable updates/);
   assert.deepEqual(state.checked, ["0.3.13", "0.3.12"]);
 });
 
-test("4.23 GitHub's release says which platforms it carries, and a release run passes only when it published and its Mac acceptance run passed", () => {
-  const asset = (name: string) => ({ name, browser_download_url: "", id: 1, size: 1 });
-  assert.deepEqual(releasePlatforms({ tag_name: "v0.3.5", assets: ["storytree-0.3-0.3.5-setup.exe", "storytree-0.3-0.3.5-linux-x86_64.AppImage", "latest-linux.yml", "latest.yml"].map(asset) }), ["windows", "linux"]);
-  assert.deepEqual(releasePlatforms({ tag_name: "v0.3.5", assets: ["storytree-0.3-0.3.4-setup.exe", "storytree-0.3-0.3.5-mac-arm64.zip", "latest-mac.yml"].map(asset) }), ["mac"]);
+test("4.23 a release holds the Windows installers only with both architectures' setups, or the one combined setup, of its own version", () => {
+  const holds = (...names: string[]) => stableGithub.releaseHasWindows({ tag_name: "v0.3.5", assets: names.map(name => ({ name, browser_download_url: "", id: 1, size: 1 })) });
   const split = (...arches: string[]) => arches.map(arch => `storytree-0.3-0.3.5-windows-${arch}-setup.exe`);
-  assert.deepEqual(releasePlatforms({ tag_name: "v0.3.5", assets: [...split("x64", "arm64"), "latest.yml"].map(asset) }), ["windows"]);
-  assert.deepEqual(releasePlatforms({ tag_name: "v0.3.5", assets: [...split("x64"), "latest.yml"].map(asset) }), []);
-  assert.deepEqual(releasePlatforms({ tag_name: "v0.3.5", assets: ["storytree-0.3-0.3.5-setup.exe", "latest.yml", "latest-mac.yml", "latest-linux.yml"].map(asset) }), ["windows"]);
-  const run = (id: number, publish: string, acceptance: string | null) => ({ id, jobs: [{ name: "source", conclusion: "success" }, { name: "publish", conclusion: publish }, { name: "mac-acceptance / run", conclusion: acceptance }] });
+  assert.equal(holds(...split("x64", "arm64"), "latest.yml"), true);
+  assert.equal(holds("storytree-0.3-0.3.5-setup.exe", "latest.yml"), true);
+  assert.equal(holds(...split("x64"), "latest.yml"), false);
+  assert.equal(holds(...split("arm64"), "latest.yml"), false);
+  assert.equal(holds("storytree-0.3-0.3.4-setup.exe", "storytree-0.3-0.3.5-mac-arm64.zip", "latest-mac.yml"), false);
+});
+
+test("4.23 a release run passes when it published the release, asking for no Mac acceptance run", () => {
+  const run = (id: number, publish: string, ...more: [string, string][]) => ({ id, jobs: [["source", "success"], ["publish", publish], ...more].map(([name, conclusion]) => ({ name: name!, conclusion: conclusion! })) });
   assert.equal(releaseRunPassed([]).passed, false);
-  assert.equal(releaseRunPassed([run(1, "skipped", "skipped")]).passed, false);
-  const failed = releaseRunPassed([run(1, "success", "failure")]);
-  assert.equal(failed.passed, false);
-  assert.match(failed.evidence, /acceptance.*did not pass.*runs\/1/);
-  const rerun = releaseRunPassed([run(1, "success", "failure"), run(2, "success", "success")]);
-  assert.equal(rerun.passed, true);
-  assert.match(rerun.evidence, /Release run 2 published it.*acceptance run passed/);
+  assert.equal(releaseRunPassed([run(1, "skipped")]).passed, false);
+  assert.equal(releaseRunPassed([run(1, "failure")]).passed, false);
+  for (const published of [run(7, "success"), run(7, "success", ["mac-acceptance / run", "failure"])]) {
+    const passed = releaseRunPassed([run(8, "failure"), published]);
+    assert.equal(passed.passed, true, passed.evidence);
+    assert.match(passed.evidence, /Release run 7 published it.*actions\/runs\/7\b/);
+  }
 });
 
 test("4.23 an open friction or question naming a regression in a build passes over it and every later build; nothing fit names no candidate", async () => {

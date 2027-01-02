@@ -97,5 +97,3 @@ checkout (the worktree reaper skips locked ones; the service makes it again when
 routine still approves it (`storytree doctor --join storytree`) if storytree refuses it, a friction it cannot file is said in
 `routine.log`, and the judge signs in with the same token as the run's user (contract 1.17).
 `cost.mjs` gives the minutes, tokens and list-price dollars of the user's turns and the judge.
-
-Not here: the Mac acceptance run (`mac-acceptance.yml`, after every release) and Linux's, which its arc owns.

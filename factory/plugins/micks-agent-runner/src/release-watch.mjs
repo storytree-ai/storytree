@@ -10,7 +10,6 @@ export const RELEASE_LIMIT_MS = 2 * 3600_000;
 export const RELEASE_GAP_MS = 15 * 60_000;
 export const RELEASE_EVERY_MS = 5 * 60_000;
 export const RELEASE_ARC = "arc_312aa103bfca";
-export const NIGHTLY_ARC = "arc_cc24a908a339";
 export const NIGHTLY_LIMIT_MS = 26 * 3600_000;
 const WEEK_VERDICT = /check-week-behind: ((?:did not finish loading|error|memory|never behind|no memory reading): .*)/;
 const CAPTURE_FAILED = /Z {3}(packages\/\S+\.mjs: .*)/;
@@ -18,19 +17,6 @@ const saidBy = (log, name) => log.split("\n").filter((line) => line.startsWith(`
 const captureFailures = (said) => said.split("\n").map((line) => CAPTURE_FAILED.exec(line)?.[1].trimEnd()).filter(Boolean);
 const launchCrashed = (said) => /browserType\.launch\b/.test(said) && /signal=SIGSEGV/.test(said);
 export const NIGHTLIES = [
-  {
-    key: "nightly",
-    workflow: "macos-nightly.yml",
-    name: "macOS nightly",
-    session: "macOS nightly",
-    flag: "--nightly",
-    arc: NIGHTLY_ARC,
-    stakes: "Main is red on macOS, which no pull request tests, and the stable pin cannot move past the last green nightly until it is green again.",
-    heading: "main is red on macOS",
-    unseen: "macOS runs on no pull request,\nso nothing else will see it.",
-    job: "make main green on macOS",
-    prove: "Pull requests run no macOS job, so prove the fix on macOS before it",
-  },
   {
     key: "week-behind",
     workflow: "week-behind-nightly.yml",
@@ -116,13 +102,6 @@ export function runnerFault(jobs, log = "", crashed = launchCrashed) {
   return why.join("; ");
 }
 
-export function macShortage(jobs, log = "") {
-  if (!runnerFault(jobs, log)) return false;
-  const red = jobs.filter((job) => RED.has(job.conclusion) && !FOLLOWERS.has(job.name));
-  const unrun = (job) => job.conclusion === "cancelled" && !job.steps && !job.runner;
-  return red.some(unrun) && red.every((job) => /\bmac/i.test(job.name) && (unrun(job) || /Artifact not found for name:/.test(saidBy(log, job.name))));
-}
-
 export function runnerReruns(runs) {
   if (!runs.length) return null;
   const why = [];
@@ -164,13 +143,11 @@ export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_
     return { reruns, alarm: raised(`main's CI is still red on ${head.sha.slice(0, 8)} after its rerun`, head) };
   }
   if (held) return { reruns, alarm: null };
-  const stopped = (alarm) => top?.shortage && top.status === "completed" && published(top) && !(waiting && now - Date.parse(waiting.updated) > limitMs)
-    ? { reruns, alarm: null, shortage: top.fault } : { reruns, alarm };
   if (since.length >= 2 && since.slice(0, 2).every((run) => run.status === "completed" && RED.has(run.conclusion))) {
-    return stopped(raised("the last two release attempts both ended failed or cancelled", since[0]));
+    return { reruns, alarm: raised("the last two release attempts both ended failed or cancelled", since[0]) };
   }
   if (since[0] && published(since[0]) && since[0].status === "completed" && RED.has(since[0].conclusion)) {
-    return stopped(raised(`${release.tag} published without one platform's new build, and its rerun ended ${since[0].conclusion} too`, since[0]));
+    return { reruns, alarm: raised(`${release.tag} published, but its release run is still red after its rerun`, since[0]) };
   }
   if (waiting && now - Date.parse(waiting.updated) > limitMs) {
     const red = done.find((run) => RED.has(run.conclusion));
@@ -179,7 +156,7 @@ export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_
   return { reruns, alarm: null };
 }
 
-export function judgeNightly(runs, { now, nightly = NIGHTLIES[0], limitMs = nightly.limitMs ?? NIGHTLY_LIMIT_MS } = {}) {
+export function judgeNightly(runs, { now, nightly, limitMs = nightly.limitMs ?? NIGHTLY_LIMIT_MS }) {
   const head = runs[0];
   const start = now === undefined || (head && now - Date.parse(head.created) <= limitMs) ? {}
     : { start: { why: head ? `main's newest ${nightly.name}, run ${head.id}, began ${minute(head.created)}, over ${limitMs / 3600_000} hours ago`
@@ -192,7 +169,7 @@ export function judgeNightly(runs, { now, nightly = NIGHTLIES[0], limitMs = nigh
 
 export function nightlyOnGitHub({ exec, repo, home }) {
   return {
-    startNightly: (nightly = NIGHTLIES[0]) => exec("gh", ["workflow", "run", nightly.workflow, "--ref", "main", "-R", home], { cwd: repo }),
+    startNightly: (nightly) => exec("gh", ["workflow", "run", nightly.workflow, "--ref", "main", "-R", home], { cwd: repo }),
     mergedAt: async (pr) => JSON.parse((await exec("gh", ["api", `repos/${home}/pulls/${pr}`], { cwd: repo })).stdout).merged_at ?? undefined,
   };
 }
@@ -206,7 +183,7 @@ const save = (dir, state, stop) => writeWhole(statePath(dir, stop), `${JSON.stri
 const load = async (dir, stop) => { try { return JSON.parse(await readFile(statePath(dir, stop), "utf8")); } catch { return null; } };
 const minute = (at) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")}Z`;
 export const stopName = (at) => `Releases stopped since ${minute(at)}`;
-export const nightlyName = (at, nightly = NIGHTLIES[0]) => `${nightly.session} red, ${minute(at)}`;
+export const nightlyName = (at, nightly) => `${nightly.session} red, ${minute(at)}`;
 const verdictsSaid = (failed) => {
   if (failed === undefined) return "";
   if (failed === null) return "The failing run's log could not be read, so which check failed is not known.";
@@ -229,7 +206,7 @@ Your job is to get releases moving and nothing else. Work from {checkout} and fo
   in the foreground, open a NON-DRAFT pull request and hand it over: \`node {runner}/watch.mjs hand <pr> <increment>\`.
   Then record it, so no second session starts while it lands: \`node {runner}/watch.mjs release-fix --pr <pr>\`.
   Never force-push, squash or \`gh pr merge\`.
-- A stop no session can move (an outside party such as Apple, a secret only the owner sets): raise the question on ${RELEASE_ARC}
+- A stop no session can move (an outside party, a secret only the owner sets): raise the question on ${RELEASE_ARC}
   (\`pnpm storytree question new --arc ${RELEASE_ARC} …\`), written so he can answer it cold, and record it:
   \`node {runner}/watch.mjs release-fix --question <question>\`. The alarm stays quiet until it is settled.
 - If a claim you need is refused, leave the branch alone and hand back with
@@ -246,7 +223,9 @@ function nightlyBrief({ nightly, alarm, tail, n, limit, name, findings }) {
   return `# Nightly fix session ${n} of ${limit}: ${nightly.heading}
 
 The pool's watcher started you: ${alarm.why}. A red nightly is a red on main (ADR-1303 D2), and ${nightly.unseen} The failing run: ${alarm.run.url}${alarm.run.job ? `, job "${alarm.run.job}"` : ""}. It was rerun only if the runner alone failed it.${tail ? `\nThe log's last lines:\n\n\`\`\`\n${tail}\n\`\`\`` : ""}
-${said ? `\n${said}\n` : ""}${nightly.about ? `\n${nightly.about}\n` : ""}
+${said ? `\n${said}\n` : ""}
+${nightly.about}
+
 Your job is to ${nightly.job} and nothing else. Work from {checkout} and follow its AGENTS.md as the session-orchestrator.
 - First name your row: \`pnpm storytree session name "${name}"\`.
 - Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${nightly.arc} (\`pnpm storytree arc show ${nightly.arc}\`).${earlierAttempts(alarm.run)}
@@ -255,7 +234,7 @@ Your job is to ${nightly.job} and nothing else. Work from {checkout} and follow 
   \`node {runner}/watch.mjs hand <pr> <increment>\`. Then record it, so no second session starts while it lands:
   \`node {runner}/watch.mjs release-fix --pr <pr> ${nightly.flag}\`. ${nightly.proof ?? `${nightly.prove}
   lands: \`gh workflow run ${nightly.workflow} --ref <your branch>\`, and watch that run in the foreground.`} Never force-push, squash or \`gh pr merge\`.
-${(nightly.rules ?? []).map((rule) => `- ${rule}\n`).join("")}- A stop no session can move: raise the question on ${nightly.arc} (\`pnpm storytree question new --arc ${nightly.arc} …\`), written so
+${nightly.rules.map((rule) => `- ${rule}\n`).join("")}- A stop no session can move: raise the question on ${nightly.arc} (\`pnpm storytree question new --arc ${nightly.arc} …\`), written so
   he can answer it cold, and record it: \`node {runner}/watch.mjs release-fix --question <question> ${nightly.flag}\`. The alarm stays quiet until it is settled.
 - If a claim you need is refused, leave the branch alone and hand back with
   \`node {runner}/watch.mjs release-fix --refused --capability <capability> --holder <session> ${nightly.flag}\`, naming the refusal's capability and holder, then close out and end.
@@ -278,7 +257,7 @@ export async function raisedSince(storytree, { arc = RELEASE_ARC, title, since }
 export async function watchReleases({ dir, readReleases, rerun, startNightly, tail, alive, room, questionOpen, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, mergedAt = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
   const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} releases: ${message}`);
   const read = await readReleases();
-  const { release, reruns, alarm, shortage } = read;
+  const { release, reruns, alarm } = read;
   let state = await settleStart({ dir, state: await load(dir), file: "release", startedAs, dated });
   if (state && state.stop !== release.tag) {
     await rm(statePath(dir), { force: true });
@@ -308,7 +287,6 @@ export async function watchReleases({ dir, readReleases, rerun, startNightly, ta
     try { await startNightly(one.nightly); one.started = true; dated(`${start.why}: started one on main`); }
     catch (error) { dated(`${start.why}: starting one was refused (${error.message.split("\n")[0]})`); }
   }
-  if (shortage && !alarm) dated(`releases are stopped by GitHub's Mac runner shortage, the owner's call (question_0428a44ba8e1): ${shortage}`);
   const stop = { dir, tail, alive, room, questionOpen, raise, raised, startFix, mergedAt, limit, storytree, folders, now, dated };
   if (alarm) {
     const since = (state ??= { stop: release.tag, since: release.at, fixes: [], fixing: null, pr: null, question: null }).since;
@@ -316,7 +294,7 @@ export async function watchReleases({ dir, readReleases, rerun, startNightly, ta
       brief: (fix) => fixBrief({ release, alarm, ...fix }),
       owner: {
         title: `${stopName(since)}, and ${limit} fix sessions could not move it`,
-        stakes: "Every platform's development builds stay where they are, and no urgent fix can reach a stable install, until a release publishes again.",
+        stakes: "Development builds stay where they are, and no urgent fix can reach a stable install, until a release publishes again.",
         statement: `No release has published since ${release.tag} (${release.at}): ${alarm.why}. The failing run: ${alarm.run.url}${alarm.run.job ? ` (${alarm.run.job})` : ""}. What should move it?`,
       } });
   }
@@ -467,11 +445,10 @@ export async function recordFix({ dir, pr, question, refused = false, capability
 
 export async function releaseFixCommand(args, b, out) {
   const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-  const after = flag("--nightly");
-  const nightly = after && !after.startsWith("--") ? after : NIGHTLIES[0].key;
-  const stop = args.includes("--nightly") ? nightly : "release";
-  if (!NIGHTLIES.some((one) => one.key === nightly)) {
-    out(`--nightly takes ${NIGHTLIES.map((one) => one.key).join(" or ")}, or no name for the macOS one, not "${nightly}"`);
+  const nightly = args.includes("--nightly");
+  const stop = nightly ? flag("--nightly") : "release";
+  if (nightly && !NIGHTLIES.some((one) => one.key === stop)) {
+    out(`--nightly takes ${NIGHTLIES.map((one) => one.key).join(" or ")}${stop && !stop.startsWith("--") ? `, not "${stop}"` : ""}`);
     return 2;
   }
   if (args.includes("--refused")) {

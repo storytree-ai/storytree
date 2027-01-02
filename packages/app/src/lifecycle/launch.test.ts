@@ -11,7 +11,7 @@ import { buildLabel, checkoutSha, launchToRecord } from "./launch.js";
 
 const devApp = path.resolve("code", "storytree03-wt", "forest", "apps", "desktop");
 
-test("1.6 a development copy records how to open it only where no installed app is, and a packaged portable build records its portable file", () => {
+test("1.6 a development copy records how to open it only where no installed app is, a packaged portable build records its portable file and any other packaged build its own program", () => {
   assert.equal(
     launchToRecord({ appPath: devApp, execPath: "dev/electron.exe", installedHere: true }),
     undefined,
@@ -27,19 +27,10 @@ test("1.6 a development copy records how to open it only where no installed app 
     { command: "Downloads/storytree.exe", args: [] },
     "a packaged portable build records the portable file itself",
   );
-});
-
-test("1.6 a packaged build run from an AppImage records the AppImage file, not the mount it vanishes from", () => {
-  const mounted = "/tmp/.mount_storyt3x/storytree";
   assert.deepEqual(
-    launchToRecord({ appPath: "ignored", execPath: mounted, packaged: { appImage: "/home/u/Applications/storytree.AppImage" }, installedHere: false }),
-    { command: "/home/u/Applications/storytree.AppImage", args: [] },
-    "the AppImage file outlives the run; its mount does not",
-  );
-  assert.deepEqual(
-    launchToRecord({ appPath: "ignored", execPath: mounted, packaged: { appImage: "/home/u/Applications/storytree.AppImage", sandboxOff: true }, installedHere: false }),
-    { command: "/home/u/Applications/storytree.AppImage", args: ["--no-sandbox"] },
-    "where the kernel blocks the sandbox, the AppImage reopens as it was started, with --no-sandbox",
+    launchToRecord({ appPath: "ignored", execPath: "Programs/storytree-0.3/storytree-0.3.exe", packaged: {}, installedHere: true }),
+    { command: "Programs/storytree-0.3/storytree-0.3.exe", args: [] },
+    "an installed app records its own program, with no arguments",
   );
 });
 

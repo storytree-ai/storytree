@@ -7,7 +7,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { installCommand } from "./command.js";
 import { runInstalledConnection } from "../connect/installed.js";
-import { clearOlderTools, runningFrom, stageTools, verifyPayload, type Architecture, type InstalledTools, type Moving } from "./payload.js";
+import { clearOlderTools, stageTools, verifyPayload, type Architecture, type InstalledTools, type Moving } from "./payload.js";
 import { agentFiles, agentLabel, installedToolServerCommand, reconnectAgents, type ConnectionOptions } from "../connect/index.js";
 import { openUninstaller, uninstall, uninstallAsks, uninstallReportFile } from "./uninstall.js";
 
@@ -16,7 +16,6 @@ interface DeliveryOptions {
   home: string;
   arch: Architecture;
   searchPath: string;
-  platform?: NodeJS.Platform;
   moving?: Moving;
 }
 
@@ -51,13 +50,6 @@ export function launch(exe: string, home: string, args: string[] = []): Promise<
   });
 }
 
-const CAUSES: { pattern: RegExp; source: "app" | "database"; cause: string }[] = [
-  { pattern: /running as root without --no-sandbox/i, source: "app", cause: "the app refuses to run as root (Electron's sandbox needs an ordinary user). Run the installer as an ordinary user, not as root or with sudo" },
-  { pattern: /fuse: |\/dev\/fuse|libfuse/i, source: "app", cause: "the AppImage could not use /dev/fuse (FUSE is missing or not permitted here, as in many containers). Run the installer again with APPIMAGE_EXTRACT_AND_RUN=1 set, so the app runs without FUSE" },
-  { pattern: /missing x server or \$display|cannot open display|platform failed to initialize/i, source: "app", cause: "there is no display to open the app's window on. Run the installer from a desktop session (with DISPLAY or WAYLAND_DISPLAY set)" },
-  { pattern: /cannot be run as root/i, source: "database", cause: "its database refuses to run as root. Run the installer as an ordinary user, not as root or with sudo" },
-];
-
 function lastLines(text: string, count = 5): string {
   return text.trim().split(/\r?\n/).slice(-count).join("\n");
 }
@@ -71,8 +63,6 @@ export function whyAppDidNotStart(launched: Launched, waited: string): string {
   const database = readFrom(launched.toolLog, launched.toolLogFrom);
   const ended = launched.exit();
   const how = failed(ended) ? `stopped (${ended!.signal ?? `exit code ${ended!.code}`}) before its database was ready` : `did not come up within ${waited}`;
-  const found = CAUSES.find((c) => c.pattern.test(c.source === "app" ? output : database));
-  if (found) return `The app ${how}: ${found.cause}. Its output is in ${found.source === "app" ? launched.log : launched.toolLog}.`;
   const tail = lastLines(output) || lastLines(database);
   const said = tail ? ` Its last output:\n${tail}\n` : " It printed nothing. ";
   return `The app ${how}.${said}Its output is in ${launched.log}${database ? ` and its database's in ${launched.toolLog}` : ""}.`;
@@ -111,11 +101,11 @@ export async function finishDelivery(options: DeliveryOptions, effects: {
   launch(exe: string, home: string): Promise<Launched | void>;
   waitForApp(home: string, timeoutMs?: number, launched?: Launched): Promise<void>;
 } = { launch, waitForApp }) {
-  const installed = verifyPayload(options.installDir, options.arch, options.platform);
+  const installed = verifyPayload(options.installDir, options.arch);
   const launched = await effects.launch(installed.app, options.home);
   await effects.waitForApp(options.home, undefined, launched || undefined);
-  const tools = await stageTools(options.installDir, options.home, options.arch, options.platform ?? process.platform, options.moving);
-  const command = installCommand({ ...options, tools });
+  const tools = await stageTools(options.installDir, options.home, options.arch, options.moving);
+  const command = installCommand({ ...options, tools, platform: "win32" });
   writeRecord(options, tools);
   return { state: "ready", tools, command };
 }
@@ -138,16 +128,15 @@ export interface FollowedTools {
 export async function followBuildTools(options: DeliveryOptions & {
   connections?: Pick<ConnectionOptions, "home" | "env" | "run">;
   remove?: (file: string) => void;
-  running?: (dir: string) => boolean;
 }): Promise<FollowedTools | undefined> {
   let recorded: { installDir?: unknown; tools?: { dir?: unknown }; pending?: unknown } | undefined;
   try { recorded = JSON.parse(readFileSync(path.join(options.home, "delivery.json"), "utf8")); } catch { return undefined; }
   if (typeof recorded?.installDir !== "string" || path.resolve(recorded.installDir).toLowerCase() !== path.resolve(options.installDir).toLowerCase()) return undefined;
-  const tools = await stageTools(options.installDir, options.home, options.arch, options.platform ?? process.platform, options.moving);
+  const tools = await stageTools(options.installDir, options.home, options.arch, options.moving);
   const pending = Array.isArray(recorded.pending) && recorded.pending.length > 0;
   let followed: FollowedTools | undefined;
   if (recorded.tools?.dir !== tools.dir || pending) {
-    installCommand({ ...options, tools });
+    installCommand({ ...options, tools, platform: "win32" });
     const results = await reconnectAgents({ installed: installedToolServerCommand(tools.node, tools.mcp), ...options.connections });
     const failed = results.filter((result) => result.tools === "not connected");
     followed = {
@@ -157,15 +146,12 @@ export async function followBuildTools(options: DeliveryOptions & {
     writeRecord(options, tools, failed.map((result) => result.harness));
   }
   const named = agentFiles(options.connections ?? {}).map((file) => { try { return readFileSync(file, "utf8"); } catch { return ""; } }).join("\n");
-  const running = options.running ?? ((options.platform ?? process.platform) === "win32" ? undefined : runningFrom());
-  clearOlderTools(options.home, tools.dir, options.remove, (name) => named.includes(name), running);
+  clearOlderTools(options.home, tools.dir, options.remove, (name) => named.includes(name));
   return followed;
 }
 
 export function runtimeProblem(arch: Architecture, runtime = { platform: process.platform, arch: process.arch, node: process.versions.node }): string | undefined {
-  if (runtime.platform === "darwin" && arch !== "arm64") return "storytree needs a Mac with Apple Silicon";
-  if (runtime.platform === "linux" && arch !== "x64") return "storytree on Linux needs an x64 computer";
-  if (!["win32", "darwin", "linux"].includes(runtime.platform) || runtime.arch !== arch || runtime.node.split(".")[0] !== "24") {
+  if (runtime.platform !== "win32" || runtime.arch !== arch || runtime.node.split(".")[0] !== "24") {
     return "The bundled Node runtime does not match this installation";
   }
   return undefined;

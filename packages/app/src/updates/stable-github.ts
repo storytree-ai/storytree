@@ -7,8 +7,8 @@ import { STABLE_BRANCH } from "./release-channel.js";
 import { type Git, versionAt } from "./release-source.js";
 import { stableCandidate, type LagVerdict, type PublishedBuild, type StableCandidate } from "./stable-candidate.js";
 import {
-  FEED_PLATFORMS, mergedPullRequests, moveStableBack, pinCoverage, pinStable, readStableManifest, stableAge, windowsInstallers,
-  type Bootstraps, type FeedPlatform, type PinPorts, type PlatformFeed, type PlatformFeeds, type StableManifest,
+  mergedPullRequests, moveStableBack, pinStable, readStableManifest, stableAge, windowsInstallers,
+  type Bootstraps, type PinPorts, type StableManifest,
 } from "./stable-pin.js";
 
 const REPOSITORY = "storytree-ai/storytree";
@@ -25,10 +25,7 @@ export async function publishStable(manifest: StableManifest, bootstrap: Bootstr
   const tree = await api("git/trees", "POST", { tree: [
     { path: "latest.yml", mode: "100644", type: "blob", content: JSON.stringify(manifest, null, 2) + "\n" },
     { path: "install-storytree.ps1", mode: "100644", type: "blob", content: bootstrap.ps1 },
-    ...(bootstrap.sh === undefined ? [] : [{ path: "install-storytree.sh", mode: "100644", type: "blob", content: bootstrap.sh }]),
-    ...Object.entries(manifest.feeds ?? {}).map(([platform, feed]) => (
-      { path: FEED_PLATFORMS[platform as FeedPlatform].file, mode: "100644", type: "blob", content: JSON.stringify(feed, null, 2) + "\n" })),
-    { path: "README.md", mode: "100644", type: "blob", content: `${manifest.releaseNotes}\n\n${pinCoverage(manifest)}\n\n${stableAge(manifest) && `${stableAge(manifest)}\n\n`}Pinned from ${manifest.pin.commit}. Installer bytes remain on their original alpha releases.\n` },
+    { path: "README.md", mode: "100644", type: "blob", content: `${manifest.releaseNotes}\n\n${stableAge(manifest) && `${stableAge(manifest)}\n\n`}Pinned from ${manifest.pin.commit}. Installer bytes remain on their original alpha releases.\n` },
   ] }) as { sha: string };
   const back = manifest.pin.movedBackFrom;
   const commit = await api("git/commits", "POST", {
@@ -40,32 +37,6 @@ export async function publishStable(manifest: StableManifest, bootstrap: Bootstr
   } catch (error) {
     throw new Error(`Stable pin was not confirmed; it may have moved. Read it again before retrying. ${error instanceof Error ? error.message : String(error)}`);
   }
-}
-
-export function releaseFeed(text: string, resolve: (name: string) => { url: string; size: number }, release: string): PlatformFeed | undefined {
-  const files: Partial<PlatformFeed["files"][number]>[] = [];
-  let version: string | undefined;
-  let inFiles = false;
-  for (const line of text.split(/\r?\n/)) {
-    let m: RegExpExecArray | null;
-    if (!line.trim()) continue;
-    if ((m = /^version: '?([^'\s]+)'?$/.exec(line))) { version = m[1]; inFiles = false; }
-    else if (line === "files:") inFiles = true;
-    else if (inFiles && (m = /^  - url: (\S+)$/.exec(line))) files.push({ url: m[1]! });
-    else if (inFiles && files.length && (m = /^    (sha512|size|blockMapSize): (\S+)$/.exec(line))) {
-      const file = files.at(-1)!;
-      if (m[1] === "sha512") file.sha512 = m[2]!;
-      else file[m[1] as "size" | "blockMapSize"] = Number(m[2]);
-    } else if (/^\S/.test(line)) inFiles = false;
-    else if (inFiles) throw new Error(`Cannot read a release feed line: ${line}`);
-  }
-  if (!version) throw new Error("A release feed names no version");
-  if (version !== release) return undefined;
-  return { version, files: files.map(({ url, ...rest }) => {
-    const original = resolve(url!);
-    if (rest.size !== original.size) throw new Error(`Release feed size for ${url} does not match its asset`);
-    return { ...rest, url: original.url } as PlatformFeed["files"][number];
-  }) };
 }
 
 interface Release {
@@ -100,48 +71,24 @@ export async function formerPin(version: string, api: GithubRequest): Promise<St
   }
 }
 
-export function releasePlatforms(release: Pick<Release, "tag_name" | "assets">): PublishedBuild["platforms"] {
+export function releaseHasWindows(release: Pick<Release, "tag_name" | "assets">): boolean {
   const names = new Set(release.assets.map(a => a.name));
   const version = release.tag_name.slice(1);
-  const built = (end: string) => [...names].some(n => n.startsWith(`storytree-0.3-${version}-`) && n.endsWith(end));
-  return [
-    ...([false, true].some(combined => windowsInstallers(version, combined).every(n => names.has(n))) ? ["windows" as const] : []),
-    ...(Object.keys(FEED_PLATFORMS) as FeedPlatform[]).filter(p => names.has(FEED_PLATFORMS[p].file) && built(FEED_PLATFORMS[p].build)),
-  ];
+  return [false, true].some(combined => windowsInstallers(version, combined).every(n => names.has(n)));
 }
 
 export function releaseRunPassed(runs: readonly { id: number; jobs: readonly { name: string; conclusion: string | null }[] }[]): { passed: boolean; evidence: string } {
   const url = (id: number) => `https://github.com/${REPOSITORY}/actions/runs/${id}`;
   const passed = (jobs: readonly { name: string; conclusion: string | null }[], match: RegExp) => jobs.some(j => match.test(j.name) && j.conclusion === "success");
-  const good = runs.find(r => passed(r.jobs, /^publish$/) && passed(r.jobs, /^mac-acceptance\b/));
-  if (good) return { passed: true, evidence: `Release run ${good.id} published it and its Mac acceptance run passed (${url(good.id)}).` };
-  const published = runs.find(r => passed(r.jobs, /^publish$/));
-  return { passed: false, evidence: published
-    ? `its Mac acceptance run did not pass in release run ${published.id} (${url(published.id)})`
-    : "no release run of its commit published it with every job passing" };
+  const good = runs.find(r => passed(r.jobs, /^publish$/));
+  return good
+    ? { passed: true, evidence: `Release run ${good.id} published it (${url(good.id)}).` }
+    : { passed: false, evidence: "no release run of its commit published it" };
 }
 
 export function sweptBy(questions: readonly { id: string; fields: Record<string, unknown> }[], version: string): string | undefined {
   const pass = questions.find(q => q.fields["title"] === `Pin ${version} as stable?` && q.fields["lifecycle"] !== "retired");
   return pass && `${pass.id}: the stable routine's fresh-install sweep on the old laptop passed ${version}`;
-}
-
-export async function nightlyMacos(runs: readonly { id: number; head_sha: string; head_branch: string | null; conclusion: string | null }[], commit: string,
-  contains: (head: string, commit: string) => Promise<boolean>): Promise<{ tested: boolean; evidence: string }> {
-  const last = runs.find(r => r.head_branch === "main" && r.conclusion === "success");
-  if (!last) return { tested: false, evidence: "main has no green nightly macOS run" };
-  const at = last.head_sha.slice(0, 12), url = `https://github.com/${REPOSITORY}/actions/runs/${last.id}`;
-  return await contains(last.head_sha, commit)
-    ? { tested: true, evidence: `macOS nightly run ${last.id} tested main at ${at}, which contains this build (${url})` }
-    : { tested: false, evidence: `main's last green nightly macOS run, ${last.id}, tested ${at} (${url})` };
-}
-
-export function mainContains(git: Git): (head: string, commit: string) => Promise<boolean> {
-  return async (head, commit) => {
-    git("fetch", "origin", "+refs/heads/main:refs/remotes/origin/main");
-    try { git("merge-base", "--is-ancestor", commit, head); return true; }
-    catch { return false; }
-  };
 }
 
 export function releaseCommit(git: Git, wanted: string): string {
@@ -238,7 +185,7 @@ export async function findStableCandidate(options: { library: Pick<Library, "lis
         const releases = await api(`releases?per_page=100&page=${page}`) as Release[];
         for (const r of releases) {
           if (r.draft || r.prerelease || !r.published_at || !/^v0\.3\.[1-9]\d*$/.test(r.tag_name)) continue;
-          if (Number(r.tag_name.slice(5)) > floor) builds.push({ version: r.tag_name.slice(1), publishedAt: r.published_at, platforms: releasePlatforms(r) });
+          if (Number(r.tag_name.slice(5)) > floor) builds.push({ version: r.tag_name.slice(1), publishedAt: r.published_at, windows: releaseHasWindows(r) });
         }
         const oldest = releases.filter(r => /^v0\.3\.\d+$/.test(r.tag_name)).map(r => Number(r.tag_name.slice(5)));
         if (releases.length < 100 || Math.min(...oldest) <= floor) return builds;
@@ -322,22 +269,9 @@ export async function pinRelease(version: string, options: { library: Pick<Libra
         return { ...entry, url: installer.browser_download_url };
       });
       asset(release, "latest.yml");
-      const feeds: PlatformFeeds = {};
-      for (const platform of Object.keys(FEED_PLATFORMS) as FeedPlatform[]) {
-        const { file } = FEED_PLATFORMS[platform];
-        if (release.assets.some(a => a.name === file)) {
-          const feed = releaseFeed(download(release, file), name => {
-            const original = asset(release, name);
-            return { url: original.browser_download_url, size: original.size };
-          }, wanted);
-          if (feed) feeds[platform] = feed;
-        }
-      }
       return { version: wanted, commit, channelSchema: delivery.channelSchema, draft: release.draft, prerelease: release.prerelease,
-        ...(release.published_at ? { published: release.published_at } : {}), installers, feeds, bootstrap: {
-          ps1: download(release, "install-storytree.ps1"),
-          ...(release.assets.some(a => a.name === "install-storytree.sh") ? { sh: download(release, "install-storytree.sh") } : {}),
-        } };
+        ...(release.published_at ? { published: release.published_at } : {}), installers,
+        bootstrap: { ps1: download(release, "install-storytree.ps1") } };
     },
     async pullRequests(commit) {
       return mergedPullRequests(git("log", "--first-parent", "--merges", "--format=%s", commit));
@@ -345,11 +279,6 @@ export async function pinRelease(version: string, options: { library: Pick<Libra
     increments: () => workRecords(options.library).listIncrements(),
     cutover: () => options.library.prCutover(),
     swept: async version => sweptBy(await workRecords(options.library).listQuestions(), version),
-    async macos(commit) {
-      const { workflow_runs } = await api("actions/workflows/macos-nightly.yml/runs?branch=main&status=completed&per_page=50") as {
-        workflow_runs: { id: number; head_sha: string; head_branch: string | null; conclusion: string | null }[] };
-      return nightlyMacos(workflow_runs, commit, mainContains(git));
-    },
     publish: (manifest, bootstrap, expected) => publishStable(manifest, bootstrap, expected, api),
     now: () => new Date().toISOString(),
   };

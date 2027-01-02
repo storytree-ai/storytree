@@ -1,8 +1,8 @@
 import { buildBins, buildLauncher, ENTRY_BANNER, LAUNCHER_PROGRAM, stageNativeProbes } from "@storytree/app-setup/bins";
-import { linuxRuntime, macRuntime, NODE_VERSION, stageRuntime, windowsRuntime, writePayloadManifest } from "@storytree/app-setup/deliver";
+import { NODE_VERSION, stageRuntime, windowsRuntime, writePayloadManifest } from "@storytree/app-setup/deliver";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,7 +78,7 @@ export function stageEmbeddingRuntime(outdir, platform = process.platform, arch 
     if (name === "onnxruntime-node") {
       const native = `bin/napi-v6/${platform}/${arch}`;
       mkdirSync(path.join(dest, native), { recursive: true });
-      const library = { win32: "onnxruntime.dll", linux: "libonnxruntime.so.1", darwin: "libonnxruntime.1.dylib" }[platform];
+      const library = { win32: "onnxruntime.dll", linux: "libonnxruntime.so.1" }[platform];
       if (!library) throw new Error(`Unsupported embedding runtime platform: ${platform}`);
       for (const entry of ["onnxruntime_binding.node", library]) copy(`${native}/${entry}`);
     }
@@ -114,54 +114,30 @@ function directoryBytes(dir) {
 }
 
 export async function stageTools(platform = process.platform) {
+  if (platform !== "win32") throw new Error(`storytree's desktop app is built for Windows only, so no tool payload is staged for ${platform}`);
   const root = path.join(here, "dist", "agent-tools");
   const common = path.join(root, "common");
   rmSync(root, { recursive: true, force: true });
   const version = process.env.STORYTREE_RELEASE_VERSION;
   const release = version === undefined ? undefined : { version, commit: execFileSync("git", ["-C", here, "rev-parse", "HEAD"], { encoding: "utf8" }).trim() };
-  const archs = { win32: ["x64", "arm64"], darwin: ["arm64"], linux: ["x64"] }[platform];
-  if (!archs) throw new Error(`No desktop tool payload for ${platform}`);
+  const archs = ["x64", "arm64"];
   await buildToolBundle(common, { platform, arch: archs[0], release });
   for (const arch of archs) {
     const dir = path.join(root, arch);
     cpSync(common, dir, { recursive: true });
     if (arch !== archs[0]) stageEmbeddingRuntime(dir, platform, arch);
     await stageNativeProbes(dir, platform, arch);
-    if (platform === "win32") {
-      buildLauncher(path.join(dir, LAUNCHER_PROGRAM), arch);
-      await stageRuntime(path.join(dir, "node.exe"), windowsRuntime(arch));
-    } else await stageRuntime(path.join(dir, "node"), platform === "darwin" ? macRuntime(arch) : linuxRuntime(arch));
+    buildLauncher(path.join(dir, LAUNCHER_PROGRAM), arch);
+    await stageRuntime(path.join(dir, "node.exe"), windowsRuntime(arch));
     stageNodeLicense(dir);
-    if (platform === "darwin") signMachO(dir);
-    writePayloadManifest(dir, arch, NODE_VERSION, platform);
-    console.log(`staged ${platform} ${arch}: Node ${NODE_VERSION} (SHA-256 verified), licenses, complete buildBins output, target Koffi probes, ${platform === "win32" ? "command launcher, " : ""}embedding runtime and delivery helper`);
+    writePayloadManifest(dir, arch, NODE_VERSION);
+    console.log(`staged ${platform} ${arch}: Node ${NODE_VERSION} (SHA-256 verified), licenses, complete buildBins output, target Koffi probes, command launcher, embedding runtime and delivery helper`);
   }
   rmSync(common, { recursive: true, force: true });
 }
 
 export function stageNodeLicense(dir) {
   cpSync(path.join(here, "licenses", `node-v${NODE_VERSION}-LICENSE`), path.join(dir, "NODE-LICENSE"));
-}
-
-export function signMachO(dir, identity = "-") {
-  const entitlements = path.join(here, "entitlements.mac.plist");
-  const visit = (folder) => {
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      const file = path.join(folder, entry.name);
-      if (entry.isDirectory()) visit(file);
-      else if (entry.isFile() && isMachO(file)) {
-        execFileSync("codesign", ["--force", "--sign", identity, "--options", "runtime", "--entitlements", entitlements, ...(identity === "-" ? [] : ["--timestamp"]), file], { stdio: "inherit" });
-      }
-    }
-  };
-  timed(`sign Mach-O files (${identity === "-" ? "ad-hoc" : identity})`, () => visit(dir));
-}
-
-function isMachO(file) {
-  const header = Buffer.alloc(4);
-  const fd = openSync(file, "r");
-  try { if (readSync(fd, header, 0, 4, 0) < 4) return false; } finally { closeSync(fd); }
-  return [0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca].includes(header.readUInt32BE(0));
 }
 
 if (startedDirectly(import.meta.url)) await stageTools();

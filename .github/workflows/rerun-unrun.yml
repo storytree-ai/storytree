@@ -2,8 +2,8 @@ name: Rerun unrun
 
 # A `platforms` job GitHub never gave a hosted runner is rerun, once. GitHub can fail to find a
 # runner for a job ("The job was not acquired by Runner of type hosted even after multiple
-# attempts") and cancel it about 15 minutes later with no step run: `verify on macOS` on PR #926
-# (run 37808937222) and PR #930 (run 37815752769), 2026-10-08, with Linux and Windows green. Then
+# attempts") and cancel it about 15 minutes later with no step run: on PR #926 (run 37808937222)
+# and PR #930 (run 37815752769), 2026-10-08, with Linux and Windows green. Then
 # `verify` fails, the pull request is not landed, and before this workflow it waited until someone
 # ran `gh run rerun --failed` by hand, which recovered each.
 #

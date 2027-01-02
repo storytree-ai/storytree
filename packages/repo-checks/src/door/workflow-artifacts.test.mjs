@@ -32,13 +32,10 @@ const uploads = readdirSync(WORKFLOWS).sort().flatMap((file) => stepsOf(file)
   .filter((step) => /^[ \t]*(?:- )?uses: actions\/upload-artifact@/m.test(step))
   .map((step) => ({ file, name: step.match(/^[ \t]+name: (.+)$/m)?.[1], retention: Number(field(step, "retention-days")), condition: field(step, "if") })));
 
-test("13.7 · diagnostic, acceptance and update evidence uploads retain one day, and every main timing-history upload two", () => {
+test("13.7 · diagnostic and update evidence uploads retain one day, and every main timing-history upload two", () => {
   const oneDay = [
     ["ci.yml", "windows-test-evidence-${{ github.run_attempt }}-shard-${{ matrix.shard }}"],
     ["ci.yml", "test-postgres-log-${{ runner.os }}-${{ github.run_attempt }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}"],
-    ["macos-nightly.yml", "macos-test-evidence-${{ github.run_attempt }}"],
-    ["mac-acceptance.yml", "mac-acceptance"],
-    ["linux-acceptance.yml", "linux-acceptance"],
     ["windows-update-over-tools.yml", "windows-update-over-tools-${{ matrix.runner }}-${{ matrix.session }}"],
     ["release-package.yml", "windows-update-over-tools-${{ matrix.runner }}-${{ matrix.session }}"],
   ];
@@ -48,7 +45,6 @@ test("13.7 · diagnostic, acceptance and update evidence uploads retain one day,
   assert.deepEqual(uploads.filter(({ name }) => name?.startsWith("test-timings-history-")).map(({ file, name, retention }) => ({ file, name, retention })), [
     { file: "ci.yml", name: timingName, retention: 2 },
     { file: "ci.yml", name: timingName, retention: 2 },
-    { file: "macos-nightly.yml", name: "test-timings-history-${{ runner.os }}", retention: 2 },
   ]);
 
 });

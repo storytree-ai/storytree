@@ -163,9 +163,6 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
     optionalDependencies:
-      '@embedded-postgres/darwin-arm64':
-        specifier: 17.10.0-beta.17
-        version: 17.10.0-beta.17
       '@embedded-postgres/linux-x64':
         specifier: 17.10.0-beta.17
         version: 17.10.0-beta.17

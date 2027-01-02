@@ -18,7 +18,8 @@ const HOST = "storytree-host.service";
 const TIMERS = "session-manager.timer stable-acceptance.timer factory-health.timer storytree-lag-box.timer";
 const user = (command) => `--user --machine=${USER}@.host ${command}`;
 const START = 1_000_000;
-const LIMIT = START + 150 * 60;
+const minute = (minutes) => START + minutes * 60;
+const LIMIT = minute(150);
 const OURS = /^paused \S+ by planned-restart\n$/;
 const MICK = "paused by Mick\n";
 const LAG = "lag:box window since 2026-12-27T04:00:00.000Z\n";
@@ -45,8 +46,8 @@ done < "${dir}/ps.list"`,
 if [ -e "${dir}/ending" ]; then
   looks=$(( $(/bin/cat "${dir}/looks" 2>/dev/null || echo 0) + 1 ))
   echo $looks > "${dir}/looks"
-  if [ $looks = 3 ]; then
-    read -r pid what < "${dir}/ending"
+  read -r pid at what < "${dir}/ending"
+  if [ $looks = "$at" ]; then
     kill "$pid"
     while [ -n "$(/usr/bin/tr '\\0' ' ' 2>/dev/null < "/proc/$pid/cmdline")" ]; do /bin/sleep 0.01; done
     echo "$what gone" >> "${dir}/systemctl.calls"
@@ -129,8 +130,8 @@ async function listed(b, ...processes) {
 const lagTick = (t, b) => standInProcess(t, b.dir, "lag-box.mjs", ["tick"]);
 const fixSession = (t, b) => standInProcess(t, b.dir, "runner.mjs", ["run", "--name", "Fix PR #1, session 2", "--fix", "1:increment_x:fix-1-2"]);
 
-async function endsAtThirdLook(b, child, what) {
-  await writeFile(join(b.dir, "ending"), `${child.pid} ${what}\n`);
+async function endsAtLook(b, child, what, look = 3) {
+  await writeFile(join(b.dir, "ending"), `${child.pid} ${look} ${what}\n`);
 }
 
 async function watcherStartedLater(t, b) {
@@ -160,7 +161,7 @@ test("41.1 · a watcher started after the drain stopped the service host is ende
   await assertWatcherEnded(b, watcher);
 });
 
-test("41.2 · a fix session, which a leftover watch.pid names, and claude -p, claude --print, codex exec and codex e engines, direct or behind node, and a lag window's lag-box.mjs tick are each counted busy and outlive the watcher the drain ends, and the drain skips the reboot at its limit and starts the host and timers again", { skip }, async (t) => {
+test("41.2 · a fix session, which a leftover watch.pid names, and claude -p, claude --print, codex exec and codex e engines, direct or behind node, and a lag window's lag-box.mjs tick are each counted busy and outlive the watcher the drain ends, and the drain skips the reboot at 150 minutes, a tick beside sessions moving its limit no further, and starts the host and timers again", { skip }, async (t) => {
   const b = await box(t);
   for (const file of ["exec", "e"]) await writeFile(join(b.dir, file), IDLE);
   const session = await fixSession(t, b);
@@ -182,21 +183,29 @@ test("41.2 · a fix session, which a leftover watch.pid names, and claude -p, cl
   assert.deepEqual(await b.calls(), [...STOPPED, ...STARTED_AGAIN], `${await b.log()}${run.output}`);
   const counted = /not drained after 150 min \(busy: ([^;]*); dispatcher alive: no\); restart skipped/.exec(await b.log());
   assert.deepEqual(counted?.[1].trim().split(" ").map(Number), sessions.map((child) => child.pid), await b.log());
-  assert.ok(await b.clock() >= LIMIT, "the drain waited out its whole limit for them");
+  assert.equal(await b.clock(), LIMIT, "the drain skipped at 150 minutes, neither before nor after");
   assert.deepEqual(sessions.map(ended), sessions.map(() => false), "the drain left every session and the tick running");
   await assertWatcherEnded(b, watcher);
 });
 
-test("41.2 · a lag window's tick alone holds the reboot, lag-box.mjs run for anything else does not, and the box reboots once the tick has ended before the limit", { skip }, async (t) => {
-  const b = await box(t);
-  const tick = await lagTick(t, b);
-  await listed(b, tick, await standInProcess(t, b.dir, "lag-box.mjs", ["status"]));
-  await endsAtThirdLook(b, tick, "lag tick");
-  const run = await b.drain();
-  assert.equal(run.code, 0, run.output);
-  assert.deepEqual(await b.calls(), [...STOPPED, "lag tick gone", "reboot"], `${await b.log()}${run.output}`);
-  assert.ok(await b.rebootedAt() < LIMIT, `rebooted ${(await b.rebootedAt() - START) / 60} min into a 150 min limit`);
-});
+for (const { name, look, rebootedAt, moves } of [
+  { name: "ends before 150 minutes, and the limit does not move", look: 3, rebootedAt: 40, moves: 0 },
+  { name: "ends at minute 200, the drain having moved its limit once for the lag window and said so", look: 20, rebootedAt: 210, moves: 1 },
+]) {
+  test(`41.2 · a lag window's tick alone holds the reboot, lag-box.mjs run for anything else does not, and the box reboots two looks after a tick that ${name}`, { skip }, async (t) => {
+    const b = await box(t);
+    const tick = await lagTick(t, b);
+    await listed(b, tick, await standInProcess(t, b.dir, "lag-box.mjs", ["status"]));
+    await endsAtLook(b, tick, "lag tick", look);
+    const run = await b.drain();
+    assert.equal(run.code, 0, run.output);
+    assert.deepEqual(await b.calls(), [...STOPPED, "lag tick gone", "reboot"], `${await b.log()}${run.output}`);
+    assert.equal((await b.rebootedAt() - START) / 60, rebootedAt, "minutes into the drain at the reboot");
+    const moved = (await b.log()).split("\n").filter((line) => /\b270 min/.test(line));
+    assert.equal(moved.length, moves, await b.log());
+    for (const line of moved) assert.match(line, /drain: [^\n]*lag(:box)? window/);
+  });
+}
 
 test("41.2 · an interactive claude does not hold the reboot, and planned-restart.log names exactly the interactive ones as sessions the reboot ends, not a headless one that ran during the drain or any other process", { skip }, async (t) => {
   const b = await box(t);
@@ -212,7 +221,7 @@ test("41.2 · an interactive claude does not hold the reboot, and planned-restar
     await standInProcess(t, b.dir, "claude-notes.mjs", ["claude"]),
   ];
   await listed(b, ...interactive, headless, ...others);
-  await endsAtThirdLook(b, headless, "claude -p");
+  await endsAtLook(b, headless, "claude -p");
   const run = await b.drain();
   assert.equal(run.code, 0, run.output);
   assert.deepEqual(await b.calls(), [...STOPPED, "claude -p gone", "reboot"], `${await b.log()}${run.output}`);
@@ -253,7 +262,7 @@ test("41.3 · the drain stops the service host only once the dispatcher has gone
   const b = await box(t);
   const dispatcher = await standInProcess(t, b.dir, "launch.mjs", ["pool"]);
   await writeFile(join(b.lanes, "pool.pid"), `${dispatcher.pid}\n`);
-  await endsAtThirdLook(b, dispatcher, "dispatcher");
+  await endsAtLook(b, dispatcher, "dispatcher");
   const run = await b.drain();
   assert.equal(run.code, 0, run.output);
   assert.deepEqual(await b.calls(), [user(`stop ${TIMERS}`), "dispatcher gone", user(`stop ${HOST}`), "reboot"], `${await b.log()}${run.output}`);
@@ -302,18 +311,20 @@ for (const { name, signal, stop, tick, left } of [
   });
 }
 
-for (const { name, tickEnds, left } of [
-  { name: "writes back the exact line of the lag window whose pause it took over, its tick still running and the only thing busy", tickEnds: false, left: LAG },
-  { name: "removes pool-stop when the tick of the lag window whose pause it took over has gone", tickEnds: true, left: null },
+for (const { name, tickEnds, limit, left } of [
+  { name: "at 270 minutes, not before, writes back the exact line of the lag window whose pause it took over, its tick still running and the only thing busy", tickEnds: false, limit: 270, left: LAG },
+  { name: "at 150 minutes, a session still running, removes pool-stop when the tick of the lag window whose pause it took over has gone", tickEnds: true, limit: 150, left: null },
 ]) {
-  test(`41.5 · a drain that skips the restart at its limit ${name}, and starts the timers and service host again`, { skip }, async (t) => {
+  test(`41.5 · a drain that skips the restart ${name}, and starts the timers and service host again`, { skip }, async (t) => {
     const b = await box(t, { stop: LAG });
     const tick = await lagTick(t, b);
     await listed(b, ...tickEnds ? [await fixSession(t, b)] : [], tick);
-    if (tickEnds) await endsAtThirdLook(b, tick, "lag tick");
+    if (tickEnds) await endsAtLook(b, tick, "lag tick");
     const run = await b.drain();
     assert.equal(run.code, 0, run.output);
     assert.deepEqual(await b.calls(), [...STOPPED, ...tickEnds ? ["lag tick gone"] : [], ...STARTED_AGAIN], `${await b.log()}${run.output}`);
+    assert.equal((await b.clock() - START) / 60, limit, `minutes into the drain at the skip; it logged:\n${await b.log()}`);
+    assert.match(await b.log(), new RegExp(`not drained after ${limit} min [^\n]*restart skipped`));
     await assertGivenBack(b, { tookOver: true, midDrain: await b.stopMidDrain(), left });
   });
 }

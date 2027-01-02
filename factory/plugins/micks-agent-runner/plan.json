@@ -558,6 +558,22 @@
             "by": "test-criterion",
             "reason": "A test can hand the watcher's look GitHub's answer for a head with two runs of one workflow and read the state and checks it returns."
           }
+        },
+        {
+          "title": "16.18 · In the factory's copy of the watcher, a hand-over reads its pull request through GitHub's REST API, so a cloud container, which is refused GraphQL, holds the session's claims on the pull request's own head branch",
+          "description": "The factory's twin of storytree's agent-pool contracts 4.67 and 4.32. In: the pull request number and increment given to `watch.mjs handover`, and GitHub's REST answer for that pull request, on the repository `--repo` or the increment's library names, else storytree-ai/storytree. Out: through the library, the health preflight checks the pull request's own head commit and the claims are held on its own head branch, never the branch of the folder it runs from, though GraphQL is refused. Errors: a pull request whose head is on a fork or that GitHub does not place, or one that is merged or closed, is refused with exit 1 and nothing is written. When GitHub cannot be read at all, the hand-over goes on as before, with the local branch's name. (increment_44466212bcf4)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the hand-over with GraphQL refused and a REST answer whose branch and head differ from the folder's, and read its lines, exit code and writes."
+          }
+        },
+        {
+          "title": "16.19 · In the factory's copy of the watcher, a hand-over whose pull request's head branch names no increment, and whose body's first \"Increment: <id>\" line is missing or names another, says which line to write in the body, and hands over all the same",
+          "description": "The factory's twin of storytree's agent-pool contract 4.73. In: the pull request number and the increment given to `watch.mjs handover`, and the pull request's head branch and body as GitHub's REST API gives them. Out: beside the hand-over's own lines, one line naming the exact `Increment: increment_<12 hex>` line to write in the body and saying to push after, since CI reads the body as it stood at the last push. The exit code and everything the hand-over writes are unchanged, on every route (on the box, over ssh, through the library). Nothing is said when the branch names an increment, when the body's first such line names the one handed over, when GitHub cannot be read, when the hand-over is refused, or for a pull request on another repository than storytree-ai/storytree, whose CI has no such check. The reading agrees with the capability-list check's on one shared table. (increment_44466212bcf4)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the hand-over on a pull request view and read the lines, exit code and writes."
+          }
         }
       ]
     },

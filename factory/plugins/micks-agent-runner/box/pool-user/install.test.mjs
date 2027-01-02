@@ -318,7 +318,7 @@ test("40.2 · --upload-deploy-keys dry-runs apply's exact list, full-path add an
   assert.deepEqual({ deployKeys: deployKeyPlan(dry.stdout), clones: dryClones }, { deployKeys: named(done, "gh").map((call) => call.words), clones: appliedClones.map((call) => call.words) }, "the dry run prints apply's exact ordered list reads, full-path additions and authorized clone operation");
   assert.equal(dryLists.length, 6, "the dry run actually reads all six deploy-key lists without performing an addition");
   assert.deepEqual(adds.map((call) => call.words[call.words.indexOf("--repo") + 1]).sort(), [...repos].sort(), "exactly the six missing private-clone keys are uploaded");
-  assert.deepEqual(adds.map((call) => call.words[3]).sort(), ["storytree_deploy", "website_deploy", "docflow_deploy", "little_forest_deploy", "storytree-bench-slopcode_deploy", "factory_deploy"].map((key) => join(box.poolHome, ".ssh", `${key}.pub`)).sort(), "every add names the generated public key by its full path");
+  assert.deepEqual(adds.map((call) => call.words[4]).sort(), ["storytree_deploy", "website_deploy", "docflow_deploy", "little_forest_deploy", "storytree-bench-slopcode_deploy", "factory_deploy"].map((key) => join(box.poolHome, ".ssh", `${key}.pub`)).sort(), "every add names the generated public key by its full path");
   assert.equal(lists.length, 6, "registration is checked through gh repo deploy-key list --json key");
   for (const call of [...dryLists, ...lists, ...adds]) {
     assert.equal(call.runAs, "root", `GitHub registration is part of the root sitting: ${call.words.join(" ")}`);

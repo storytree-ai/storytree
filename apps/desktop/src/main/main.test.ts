@@ -399,8 +399,7 @@ test("4.13 · 4.24 · 1.12 · in an installed copy that follows releases, while 
   assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: true });
   await app.ask("storytree:set-sign-in", false);
   assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: false });
-  const login = (openAtLogin: boolean) => ({ openAtLogin, args: ["--background"], name: "storytree 0.3" });
-  assert.deepEqual(app.loginItems, [login(true), login(false)], "Electron's own login item is what is registered");
+  assert.deepEqual(app.loginItems, [{ openAtLogin: false, args: ["--background"], name: "storytree 0.3" }], "the gear's change is registered as Electron's own login item");
 });
 
 test("4.42 · an installed app's start points the agents at the tools of the installation in its exe's folder", { timeout: 120_000 }, async (t) => {

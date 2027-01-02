@@ -33,7 +33,7 @@ async function buildInstalled(dir: string) {
     macroExpander: (value: string) => value.replaceAll('${arch}', 'x64'),
   });
   await copyFiles(matchers);
-  return verifyPayload(install, 'x64', 'win32').cli;
+  return verifyPayload(install, 'x64').cli;
 }
 
 async function launchPair(home: string, children: RunRecord[]): Promise<RunRecord[]> {

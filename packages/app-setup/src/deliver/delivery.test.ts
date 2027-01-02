@@ -492,7 +492,7 @@ test("1.1: a payload cannot bless a missing entry point or a path outside its in
     const manifest = JSON.parse(readFileSync(file, "utf8"));
     manifest.files["../outside"] = createHash("sha256").update("secret").digest("hex");
     writeFileSync(file, JSON.stringify(manifest));
-    assert.throws(() => verifyPayload(f.install, "arm64", "win32"), /payload|outside|setup/i);
+    assert.throws(() => verifyPayload(f.install, "arm64"), /payload|outside|setup/i);
   } finally { f.close(); }
 });
 

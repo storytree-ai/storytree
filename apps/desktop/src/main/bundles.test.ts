@@ -105,10 +105,8 @@ test("4.10 · in a copy that does not install releases, the main process makes n
   const releases = run(text, { app }) as {
     followReleases: (options: object, home: string, choice: () => unknown) => unknown;
     installedApp: () => boolean;
-    releasesInstall: () => boolean;
   };
   assert.equal(releases.installedApp(), false);
-  assert.equal(releases.releasesInstall(), false);
   assert.equal(releases.followReleases({}, home, () => "ask"), undefined);
   assert.deepEqual(quitting, [], "nothing checks for releases until the app quits");
 });

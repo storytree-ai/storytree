@@ -290,14 +290,29 @@ async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part:
   if (part.capability === undefined) return undefined;
   const all = [...standing];
   const mine = heldBy(context.session, all);
-  const others = all.filter((claim) => claim.session !== context.session && claim.holder === "live" && !takesOver(claim, context, mine));
+  return listingAmong(all.filter((claim) => claim.session !== context.session && claim.holder === "live" && !takesOver(claim, context, mine)), part.capability, lists);
+}
+
+export async function holdsThrough(library: Library, claims: readonly Claim[], capabilities: readonly string[]): Promise<ReadonlyMap<string, Held>> {
+  const live = claims.filter((claim) => claim.holder === "live");
+  if (live.length === 0) return new Map();
+  const lists = listsOf(library);
+  const direct = new Set(live.map((claim) => claim.capability));
+  const found = await Promise.all(capabilities.filter((capability) => !direct.has(capability)).map(async (capability) => {
+    const listing = await listingAmong(live, capability, lists);
+    return listing === undefined ? [] : [[capability, held(claims, listing.holder, listing)] as const];
+  }));
+  return new Map(found.flat());
+}
+
+async function listingAmong(others: readonly Claim[], capability: string, lists: ReturnType<typeof listsOf>): Promise<Listing | undefined> {
   const [nested, listedByEach] = await Promise.all([
-    lists.nested(part.capability),
+    lists.nested(capability),
     Promise.all(others.map(async (claim) => (claim.increment === undefined ? [] : lists.listed(claim.increment)))),
   ]);
   for (const [at, claim] of others.entries()) {
     if (claim.increment === undefined) {
-      if (claim.capability !== undefined && claim.capability !== part.capability && nested.has(claim.capability)) return { holder: claim, through: claim.capability };
+      if (claim.capability !== undefined && claim.capability !== capability && nested.has(claim.capability)) return { holder: claim, through: claim.capability };
       continue;
     }
     const through = listedByEach[at]!.find((id) => nested.has(id));

@@ -388,3 +388,14 @@ test("3.69 · the shipped pool brief has a change to a plugin in factory/plugins
   assert.ok(clone.some((rule) => rule.includes("your-factory") && rule.includes("push origin HEAD:main")), `voice still lands from the factory clone:\n${shipped}`);
   assert.deepEqual(clone.filter((rule) => !/\bvoice\b/i.test(opening(rule))).map((rule) => opening(rule).slice(0, 90)), []);
 });
+
+test("3.72 · the shipped pool brief tells a cloud lane, where it says when to open its pull request, that the body holds the line Increment: <id>", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const rules = shipped.split(/\n(?=- )/).filter((block) => block.startsWith("- **A cloud lane pushes from its first commit"));
+  assert.equal(rules.length, 1, `one rule of the shipped brief is the cloud lane's push rule:\n${shipped}`);
+  const opening = rules[0].split(/\n(?= {2}- )/).filter((step) => /pull request\b[^.]*\bgate is green/i.test(step));
+  assert.equal(opening.length, 1, `one step of that rule says when the pull request is opened:\n${rules[0]}`);
+  const [step] = opening;
+  assert.match(step, /\bbody\b/i, `that step names the pull request's body:\n${step}`);
+  assert.match(step, /\bline\b[^.\n]*`Increment: <(?:id|increment)>`/i, `and gives the line the body holds:\n${step}`);
+});

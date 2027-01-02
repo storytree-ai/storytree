@@ -60,7 +60,7 @@ interface Editor {
   edit(library: Library, id: string, fields: Fields, options?: ListOptions): Promise<unknown>;
   list?(library: Library, id: string): Promise<string[]>;
   add?(library: Library, id: string, entry: string): Promise<unknown>;
-  change?(library: Library, id: string, write: (stored: Record<string, string[]>) => Fields): Promise<unknown>;
+  change?(library: Library, id: string, write: (stored: Record<string, string[]>) => Fields, options?: ListOptions): Promise<unknown>;
 }
 
 async function principle(library: Library, title: string, links?: string[]): Promise<string> {
@@ -128,7 +128,7 @@ const EDITORS: readonly Editor[] = [
       return { id, held: held!, entries, bad: [["story_000000000000", MissingReferenceError]] };
     },
     edit: (library, id, fields, options) => library.editArc(id, fields as never, options as never),
-    change: (library, id, write) => library.editArc(id, (stored) => write(stored as never) as never),
+    change: (library, id, write, options) => library.editArc(id, (stored) => write(stored as never) as never, options as never),
   },
   {
     editor: "editIncrement",
@@ -140,7 +140,7 @@ const EDITORS: readonly Editor[] = [
       return { id, held: held!, entries, bad: [[MISSING_NOTE, MissingReferenceError]] };
     },
     edit: (library, id, fields, options) => library.editIncrement(id, fields as never, options as never),
-    change: (library, id, write) => library.editIncrement(id, (stored) => write(stored as never) as never),
+    change: (library, id, write, options) => library.editIncrement(id, (stored) => write(stored as never) as never, options as never),
   },
   {
     editor: "editQuestion",
@@ -152,7 +152,7 @@ const EDITORS: readonly Editor[] = [
       return { id, held: held!, entries, bad: [[MISSING_NOTE, MissingReferenceError]] };
     },
     edit: (library, id, fields, options) => library.editQuestion(id, fields as never, options as never),
-    change: (library, id, write) => library.editQuestion(id, (stored) => write(stored as never) as never),
+    change: (library, id, write, options) => library.editQuestion(id, (stored) => write(stored as never) as never, options as never),
   },
   {
     editor: "editNote",
@@ -279,6 +279,32 @@ for (const editor of EDITORS) {
       await editor.change(main, id, (stored) => whole([...stored[field]!, d]));
       await holds([c, d], "with the function form it need not be said");
     }
+  });
+}
+
+for (const editor of EDITORS) {
+  const { field, change } = editor;
+  if (change === undefined) continue;
+
+  test(`7.101 · ${editor.editor}: the function form given add or remove is refused, naming that the function's own answer is where its list changes go, with nothing written`, async () => {
+    const main = libraries[0]!;
+    const { id, held, entries } = await editor.arrange(main);
+    const added = { add: { [field]: [at(entries, 0)] } };
+    const removed = { remove: { [field]: [held] } };
+    const before = await main.get(id);
+    const history = await historyLength(main, id);
+
+    for (const [how, options] of [["add", added], ["remove", removed], ["both", { ...added, ...removed }]] as const) {
+      await assert.rejects(change(main, id, () => ({ title: "Renamed" }), options), (error: unknown) => {
+        assert.ok(error instanceof Error, how);
+        assert.match(error.message, /function/i, `${how}: the refusal names the function form`);
+        assert.match(error.message, /answer|return/i, `${how}: and says the function's own answer is where list changes go`);
+        return true;
+      }, `the function form given ${how}`);
+    }
+
+    assert.deepEqual(await main.get(id), before, "nothing was written");
+    assert.equal(await historyLength(main, id), history, "no history entry was written");
   });
 }
 

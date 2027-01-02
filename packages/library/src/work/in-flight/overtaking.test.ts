@@ -72,7 +72,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       await assert.rejects(flight.closeIncrement(target.id, { disposition: "landed", pr: "#2", overtakes }), `close: ${what}`);
       assert.deepEqual(await transactions.history(), history, `nothing was written: ${what}`);
     }
-    await assert.rejects(flight.editIncrement(target.id, { overtakes: [whole(target.id, "Itself")] }), "edit: itself");
+    await assert.rejects(flight.editIncrement(target.id, { overtakes: [whole(target.id, "Itself")] }, { read: { overtakes: kept } }), /this increment itself/, "edit: itself");
     await assert.rejects(flight.closeIncrement(target.id, { disposition: "landed", pr: "#2", overtakes: [whole(target.id, "Itself")] }), "close: itself");
     assert.deepEqual(await transactions.history(), history, "nothing was written: itself");
 

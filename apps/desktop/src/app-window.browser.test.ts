@@ -44,7 +44,7 @@ test("1.57 · the built app, started on a library holding one story, shows one w
     };
     await experimentalAppWindow({
       executablePath: createRequire(path.join(desktop, "package.json"))("electron") as string,
-      args: [desktop, "--project", "smoke", "--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+      args: [desktop, "--project", "smoke", "--no-sandbox", ...(process.platform === "darwin" ? [] : ["--use-gl=angle", "--use-angle=swiftshader"]), "--enable-unsafe-swiftshader"],
       env: { ...env, STORYTREE_HOME: throwaway.home } as Record<string, string>,
       timeoutMs: scaled(30_000),
     }, async ({ app, window }) => {

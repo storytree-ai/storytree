@@ -71,3 +71,33 @@ test("6.14 · with the pool configuration naming a lanes folder that holds no ru
     });
   });
 });
+
+test("6.15 · off the box, the ssh command `schedule prep-wake`'s refusal prints signs in as the `machineUser` that ~/.storytree/agent-pool.json, or the file AGENT_POOL_CONFIG names, names, and as ssh's own user with no configuration, none named or an empty one", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    const [question] = await raiseOpen(library, "Provider");
+    const cases = [
+      { name: "~/.storytree/agent-pool.json names it", config: { machineUser: "pool-user" }, byEnv: false, host: "pool-user@mint" },
+      { name: "AGENT_POOL_CONFIG names the file", config: { machineUser: "named-user" }, byEnv: true, host: "named-user@mint" },
+      { name: "no configuration", config: undefined, byEnv: false, host: "mint" },
+      { name: "none named", config: {}, byEnv: false, host: "mint" },
+      { name: "an empty one", config: { machineUser: "" }, byEnv: false, host: "mint" },
+    ];
+    for (const one of cases) {
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        const file = one.byEnv ? path.join(box.home, "named.json") : path.join(box.home, ".storytree", "agent-pool.json");
+        if (one.config !== undefined) await put(file, JSON.stringify(one.config));
+        if (one.byEnv) process.env.AGENT_POOL_CONFIG = file;
+        await assert.rejects(
+          async () => prepWake.act({ questions: [question] }, context, WORDS),
+          (error: unknown) => {
+            assert.ok(error instanceof VerbRefusal, String(error));
+            const command = `ssh ${one.host} 'cd ~/code/storytree03 && pnpm -s storytree schedule prep-wake ${question}'`;
+            assert.ok(error.message.endsWith(`: ${command}`), `${one.name}: ${error.message}`);
+            return true;
+          },
+        );
+        assert.deepEqual(await box.argv(), [], "systemd-run is not run");
+      }, false);
+    }
+  });
+});

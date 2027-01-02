@@ -36,6 +36,20 @@ export function wrongRepo({ pr, increment, named, owner, ours }) {
 
 export const VIEW = ["--json", "headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,state"];
 
+export async function readOwnView(exec, pr, on = HOME) {
+  const pull = JSON.parse((await exec("gh", ["api", `repos/${on}/pulls/${pr}`])).stdout);
+  const source = pull.head?.repo;
+  return {
+    body: pull.body,
+    headRefName: pull.head?.ref,
+    headRefOid: pull.head?.sha,
+    isCrossRepository: source?.full_name !== pull.base?.repo?.full_name,
+    headRepository: { name: source?.name },
+    headRepositoryOwner: { login: source?.owner?.login },
+    state: pull.merged_at ? "MERGED" : String(pull.state).toUpperCase(),
+  };
+}
+
 export const recordPath = (dir, pr) => join(dir, `${pr}.json`);
 export const versionPath = (dir) => join(dir, "watch-loop.version");
 export const save = (dir, record) => writeWhole(recordPath(dir, record.pr), `${JSON.stringify(record, null, 2)}\n`);

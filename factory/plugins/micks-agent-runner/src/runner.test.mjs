@@ -1372,7 +1372,7 @@ test("14.1 · a pool lane's engine starts as the session that holds its incremen
   assert.equal(made.cwd, options.cwd, "the workspace is made from the main checkout");
   assert.deepEqual(ran.args.slice(2, 4), ["--session-id", made.as], "the engine runs as the session that claimed");
   assert.equal(await realpath(ran.cwd), await realpath(options.cwd), "and starts in the main checkout (ADR-1229)");
-  assert.match(ran.args[1].slice(textsBrief(join(options.lanesDir, "lane.texts")).length), /^## Started for you by the lane runner\n\n.*holds increment_abc and every capability in its queue-time prediction \(a Codex session from its first event\)\. The taking session still claims what it actually needs, including capabilities discovered mid-work\. .*\/checkout\/\.claude\/worktrees\/abc, on branch claude\/increment-abc-1/);
+  assert.ok(ran.args[1].startsWith(`${textsBrief(join(options.lanesDir, "lane.texts"))}## Started for you by the lane runner\n\n`), ran.args[1]); assert.match(ran.args[1], /## Started for you by the lane runner\n\n.*holds increment_abc and every capability in its queue-time prediction \(a Codex session from its first event\)\. The taking session still claims what it actually needs, including capabilities discovered mid-work\. .*\/checkout\/\.claude\/worktrees\/abc, on branch claude\/increment-abc-1/);
   assert.ok(!ran.args[1].includes("every capability on its list"), ran.args[1]);
   assert.ok(ran.args[1].endsWith(await readFile(options.brief, "utf8")), "followed by the brief it was given");
   assert.ok(!options.lines.some((line) => /not recorded|claims moved/.test(line)), "a Claude engine's id is never heard for: it was chosen");
@@ -1605,7 +1605,7 @@ test("14.5 · a read-only or blind pool lane's engine starts as the session hold
     { args: "session name Look at the thing", as: ran.args[3], harness: "claude-code", cwd: options.cwd },
   ], "claimed where it starts, never a worktree, and named as the engine's session");
   assert.equal(ran.args[2], "--session-id");
-  assert.match(ran.args[1].slice(textsBrief(join(options.lanesDir, "lane.texts")).length), /^## Started for you by the lane runner\n\n.*"Look at the thing" and holds increment_abc \(.*No worktree was made: this lane writes no code/);
+  assert.ok(ran.args[1].startsWith(`${textsBrief(join(options.lanesDir, "lane.texts"))}## Started for you by the lane runner\n\n`), ran.args[1]); assert.match(ran.args[1], /## Started for you by the lane runner\n\n.*"Look at the thing" and holds increment_abc \(.*No worktree was made: this lane writes no code/);
 
   await rm(options.env.LANE_ARGS);
   await force(options, "codex");

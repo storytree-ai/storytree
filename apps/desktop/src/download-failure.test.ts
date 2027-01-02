@@ -140,11 +140,11 @@ describe("4.56 · packaging downloads", { concurrency: true }, () => {
     const file = unique();
     const address = `${base}/down/${file}`;
     mkdirSync(path.join(build, "node_modules", "electron-builder"), { recursive: true });
-    for (const name of ["dist.mjs", "download-failure.mjs", "mac-signing.mjs", "started-directly.mjs"]) cpSync(path.join(desktop, name), path.join(build, name));
+    for (const name of ["dist.mjs", "download-failure.mjs", "started-directly.mjs"]) cpSync(path.join(desktop, name), path.join(build, name));
     const standIns = {
       "package.json": JSON.stringify({ type: "module", version: "0.0.0" }),
       "tools.mjs": "export async function stageTools() {}",
-      "delivery-assets.mjs": "export const deliveryAssets = () => {}, macDeliveryAssets = deliveryAssets, linuxDeliveryAssets = deliveryAssets;",
+      "delivery-assets.mjs": "export const deliveryAssets = () => {};",
       "node_modules/electron-builder/package.json": JSON.stringify({ type: "module", exports: "./index.js" }),
       "node_modules/electron-builder/index.js": [
         'import { createRequire } from "node:module";',
@@ -153,7 +153,7 @@ describe("4.56 · packaging downloads", { concurrency: true }, () => {
       ].join("\n"),
     };
     for (const [name, text] of Object.entries(standIns)) writeFileSync(path.join(build, name), text);
-    const env = { ...process.env, ELECTRON_BUILDER_CACHE: path.join(build, "cache"), STORYTREE_RELEASE_VERSION: undefined, STORYTREE_MAC_SIGNING: undefined };
+    const env = { ...process.env, ELECTRON_BUILDER_CACHE: path.join(build, "cache"), STORYTREE_RELEASE_VERSION: undefined };
     const run = await new Promise<{ code: unknown; stdout: string; stderr: string }>((resolve) => {
       execFile(process.execPath, ["dist.mjs"], { cwd: build, env, timeout: 90_000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
     });

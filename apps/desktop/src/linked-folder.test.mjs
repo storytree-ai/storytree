@@ -24,28 +24,14 @@ function link(target, name) {
   return at;
 }
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|APPLE_|(?:WIN_)?CSC_|GITHUB_|RUNNER_|NOTARY_|NODE_TEST_CONTEXT$)/i.test(name)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|GITHUB_|RUNNER_|NODE_TEST_CONTEXT$)/i.test(name)));
 
 const start = (program, { imports = [], args = [], extra = {} } = {}) => runNode([...imports, program, ...args], { cwd: temp, env: { ...env, ...extra }, timeout: 180_000 });
 
 const untimed = (text) => text.replace(/\(\d+ ms/g, "(N ms");
 
-describe("a desktop release program started through a linked folder", { concurrency: 2 }, () => {
-  test("4.55 · mac-signing.mjs started through a linked folder writes the same signing mode to the job's output and exits 0, as by its real path", async () => {
-    const linked = link(APP, "linked-app");
-    const mode = async (folder, name) => {
-      const output = path.join(temp, `${name}.output`);
-      writeFileSync(output, "");
-      const result = await start(path.join(folder, "mac-signing.mjs"), { args: ["mode"], extra: { GITHUB_OUTPUT: output } });
-      return { ...result, wrote: readFileSync(output, "utf8") };
-    };
-
-    const real = await mode(APP, "mode-real");
-    assert.deepEqual(real, { status: 0, signal: null, stdout: "", stderr: "", wrote: "mode=ad-hoc\n" });
-    assert.deepEqual(await mode(linked, "mode-linked"), real);
-  });
-
-  test("4.55 · tools.mjs started through a linked folder builds the desktop's tools beside itself and exits 1 naming the licence its folder lacks, as by its real path", async () => {
+describe("a desktop release program started through a linked folder", () => {
+  test("4.55 · tools.mjs started through a linked folder does as by its real path: on Windows it builds the desktop's tools beside itself and exits 1 naming the licence its folder lacks, and elsewhere it exits 1 saying they are built for Windows only, building nothing", async () => {
     const app = path.join(temp, "checkout");
     mkdirSync(app);
     for (const name of readdirSync(APP).filter((each) => each.endsWith(".mjs"))) copyFileSync(path.join(APP, name), path.join(app, name));
@@ -65,9 +51,15 @@ describe("a desktop release program started through a linked folder", { concurre
 
     const real = await stage(app);
     assert.equal(real.status, 1, real.stdout + real.stderr);
-    assert.match(real.stdout, /^tools: storytree commands \(buildBins\) START\ntools: storytree commands \(buildBins\) done \(N ms\)\ntools: delivery helper bundle START\ntools: delivery helper bundle done \(N ms\)\n/);
-    assert.match(real.stderr, /ENOENT[^\n]*onnxruntime-LICENSE/);
-    assert.deepEqual(real.built, ["storytree.mjs", "storytree-mcp.mjs", "storytree-deliver.mjs"]);
+    if (process.platform === "win32") {
+      assert.match(real.stdout, /^tools: storytree commands \(buildBins\) START\ntools: storytree commands \(buildBins\) done \(N ms\)\ntools: delivery helper bundle START\ntools: delivery helper bundle done \(N ms\)\n/);
+      assert.match(real.stderr, /ENOENT[^\n]*onnxruntime-LICENSE/);
+      assert.deepEqual(real.built, ["storytree.mjs", "storytree-mcp.mjs", "storytree-deliver.mjs"]);
+    } else {
+      assert.match(real.stderr, /Error: [^\n]*Windows/);
+      assert.equal(real.stdout, "");
+      assert.deepEqual(real.built, []);
+    }
     assert.deepEqual(await stage(linked), real);
   });
 });

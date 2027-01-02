@@ -84,8 +84,8 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     await laterThan(definition);
     const pricing = await knowledge.defineTerm({ term: "Delivery", meaning: "The pricing page needs a rewrite" });
     await records.create("story", { title: "Mailgun webhook", description: "Verified domain events" });
-    await records.create("capability", { title: "Mailgun webhook receiver", story: story.id, proposed: true });
-    await records.create("arc", { title: "Mailgun migration", intent: "An intent", endState: "An end state" });
+    const receiver = await records.create("capability", { title: "Mailgun webhook receiver", story: story.id, proposed: true });
+    await records.create("contract", { title: "Mailgun migration", capability: receiver.id });
 
     const searches: [query: string, found: Note[]][] = [
       ["mailgun", [memory, decision]],
@@ -149,7 +149,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     assert.deepEqual(await knowledge.relatedNotes(target.id), linking);
 
     await records.retire(at(linking, 0).id, "superseded");
-    await knowledge.editNote(at(linking, 1).id, { links: [] });
+    await knowledge.editNote(at(linking, 1).id, { links: [] }, { read: { links: [target.id] } });
     const joined = await knowledge.editNote(unlinked.id, { links: [quiet.id, target.id] });
     assert.deepEqual(await knowledge.relatedNotes(target.id), [...linking.slice(2), joined]);
     await clockPast(joined?.updatedAt ?? assert.fail("the note was not edited"));
@@ -188,7 +188,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
 
     const memory = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun needs a verified domain", links: [decision.id] });
     const definition = await knowledge.defineTerm({ term: "Bounce", meaning: "A message the server sent back" });
-    const rewritten = await knowledge.editNote(memory.id, { meaning: "Postmark needs a verified sender", links: undefined });
+    const rewritten = await knowledge.editNote(memory.id, { meaning: "Postmark needs a verified sender", links: undefined }, { read: { links: [decision.id] } });
     assert.deepEqual(rewritten?.fields, { term: "Delivery", meaning: "Postmark needs a verified sender" });
     await knowledge.editNote(definition.id, { meaning: "A message that could not be delivered" });
     assert.deepEqual(

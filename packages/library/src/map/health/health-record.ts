@@ -68,29 +68,16 @@ export interface AnnotatedContract extends ContractNode {
 
 export type CapabilityStatus = "proposed" | "healthy" | "unhealthy" | "untested";
 
-export interface AnnotatedCapability extends Omit<CapabilityNode, "contracts"> {
+export interface PartWork {}
+
+export interface AnnotatedCapability extends Omit<CapabilityNode, "contracts">, PartWork {
   contracts: AnnotatedContract[];
   health: NodeHealth;
   status: CapabilityStatus;
   why?: CapabilityWhy;
   unclaimed?: HealthColumn;
   reportOnly?: true;
-  parkedOn?: ParkedOn[];
-  openWork?: OpenIncrement[];
 }
-
-export interface OpenIncrement {
-  increment: string;
-  title: string;
-  active?: true;
-  waits?: OpenWait[];
-}
-
-export type OpenWait =
-  | { kind: "work"; on: string; title: string; state?: "active" | "ready" }
-  | { kind: "claim"; on: string; title: string }
-  | { kind: "question"; on: string }
-  | { kind: "owner" | "event"; note: string };
 
 export type HealthReason = "not built" | "failing" | "not re-run" | "no test names it" | "no live reading" | "acceptance test not run" | "out of CI's reach" | "needs owner";
 
@@ -162,14 +149,16 @@ function repeats(current: FieldsOf<"health"> | undefined, state: HealthState, { 
   return current !== undefined && current.state === state && current.source === source && (current.tests ?? []).join("\n") === (tests ?? []).join("\n");
 }
 
-export interface ParkedOn {
-  arc: string;
-  title: string;
-}
-
 export interface VerdictReactions {
   afterVerdict(contractId: string, earlier: "passing" | "failing" | undefined, entry: HealthEntry, write: WriteOptions, options?: { failedLast?: string }): Promise<unknown>;
-  openWork(owners: ReadonlyMap<string, string>): Promise<ReadonlyMap<string, readonly OpenIncrement[]>>;
+  routed(): Promise<ReadonlySet<string>>;
+  parked(): Promise<ReadonlyMap<string, PartWork>>;
+  openWork(owners: ReadonlyMap<string, string>): Promise<ReadonlyMap<string, PartWork>>;
+}
+
+export interface HealthReactionsStep {
+  readonly step: "health reactions";
+  on(records: SchemaRecords, work: WorkModel): VerdictReactions;
 }
 
 export class HealthRecord {
@@ -262,10 +251,10 @@ export class HealthRecord {
       .map((change) => entryOf(this.#records.current(change.record).fields as FieldsOf<"health">, change.at));
   }
 
-  async annotate(tree?: ProjectTree, parked: ReadonlyMap<string, readonly ParkedOn[]> = new Map(), now: Date = new Date()): Promise<AnnotatedTree> {
+  async annotate(tree?: ProjectTree, parked: ReadonlyMap<string, PartWork> = new Map(), now: Date = new Date()): Promise<AnnotatedTree> {
     const plan = tree ?? (await this.#work.projectTree());
     const owners = new Map(plan.stories.flatMap((story) => story.capabilities.flatMap((capability) => capability.contracts.map((contract) => [contract.id, capability.id] as const))));
-    const [entries, open] = await Promise.all([this.#entries(), (this.#reactions?.openWork(owners) ?? new Map<string, readonly OpenIncrement[]>())]);
+    const [entries, open] = await Promise.all([this.#entries(), (this.#reactions?.openWork(owners) ?? new Map<string, PartWork>())]);
     const unverified = ![...entries.values()].some(({ fields }) => fields.column === "verified");
     return {
       ...(unverified ? { unverified } : {}),
@@ -290,8 +279,8 @@ export class HealthRecord {
           const failingOwn = own.includes("failing") ? { reason: "failing" as const, mover: "agent" as const, contracts: contracts.filter((contract) => contract.health.verified.state === "failing").map(({ id }) => id), ...(unclaimed?.at === undefined ? {} : { since: unclaimed.at }) } : undefined;
           const ownWhy = reportOnly ? undefined : failingOwn ?? (explored ? undefined : capabilityWhy(proposed, contracts.map((contract) => ({ id: contract.id, verified: contract.health.verified, ...(contract.proof === undefined ? {} : { proof: contract.proof.by }) }))));
           const why = reportOnly || ownWhy?.reason === "failing" ? ownWhy : (failingInside(story.capabilities, inside.get(capability.id) ?? [], contractsOf) ?? ownWhy);
-          const parkedOn = status === "proposed" || status === "untested" ? parked.get(capability.id) : undefined;
-          return { ...capability, dependsOn: [...capability.dependsOn], contracts, health, status, ...(unclaimed === undefined ? {} : { unclaimed }), ...(why === undefined ? {} : { why }), ...(reportOnly ? { reportOnly } : {}), ...(parkedOn === undefined ? {} : { parkedOn: [...parkedOn] }), ...(open.has(capability.id) ? { openWork: open.get(capability.id)!.map((one) => ({ ...one })) } : {}) };
+          const waiting = status === "proposed" || status === "untested" ? parked.get(capability.id) : undefined;
+          return { ...capability, dependsOn: [...capability.dependsOn], contracts, health, status, ...(unclaimed === undefined ? {} : { unclaimed }), ...(why === undefined ? {} : { why }), ...(reportOnly ? { reportOnly } : {}), ...structuredClone(waiting), ...structuredClone(open.get(capability.id)) };
         });
         const health = rolledUp(capabilities.flatMap((capability) => capability.contracts.map((contract) => contract.health)), capabilities.flatMap((capability) => counted(capability.unclaimed)));
         const edges = links?.map((edge) => ({ ...edge, contracts: edge.contracts.map((contract) => ({ ...contract, health: ownHealth(contract.id, entries, contract.proof, now) })) }));
@@ -302,10 +291,7 @@ export class HealthRecord {
   }
 
   async worklist({ now = new Date(), changed = new Map(), named, plugins = new Map() }: { now?: Date; changed?: ReadonlyMap<string, ChangedOnMain>; named?: NamedOnMain; plugins?: ReadonlyMap<string, PluginOnMain> } = {}): Promise<HealthWorkItem[]> {
-    const routed = new Set([
-      ...(await this.#records.list("increment")).filter(({ fields }) => fields.status !== "closed").flatMap(({ fields }) => fields.capabilities ?? []),
-      ...(await this.#records.list("question")).filter(({ fields }) => fields.lifecycle === "settled").flatMap(({ fields }) => fields.unbuilt ?? []),
-    ]);
+    const routed = (await this.#reactions?.routed()) ?? new Set<string>();
     const recorded = new Map((await this.#records.list("capability")).map(({ id, createdAt }) => [id, createdAt]));
     const marks = new Map((await this.#records.list("health")).filter(({ id }) => id.endsWith(PENDING)).map((record) => [record.fields.node, record]));
     return (await this.annotate(undefined, undefined, now)).stories
@@ -341,7 +327,7 @@ export class HealthRecord {
     return entryOf(record.fields, record.updatedAt);
   }
 
-  #entry(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed", repeat = false): { type: "health"; fields: FieldsOf<"health">; options: { id: string; actor?: string; history?: boolean } } {
+  #entry(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed", repeat = false): { type: "health"; fields: FieldsOf<"health">; options: { id: string; actor?: string; history?: boolean; replaces: true } } {
     const { by, note, skip, was, source, tests, flaky } = options;
     const actor = options.actor ?? by;
     return {
@@ -358,7 +344,7 @@ export class HealthRecord {
         ...(tests === undefined ? {} : { tests: [...tests] }),
         ...(flaky === undefined || flaky.length === 0 ? {} : { flaky: [...flaky] }),
       },
-      options: { id: healthId(nodeId, kept), ...(actor === undefined ? {} : { actor }), ...(kept === "ci" || repeat ? { history: false } : {}) },
+      options: { id: healthId(nodeId, kept), ...(actor === undefined ? {} : { actor }), ...(kept === "ci" || repeat ? { history: false } : {}), replaces: true },
     };
   }
 

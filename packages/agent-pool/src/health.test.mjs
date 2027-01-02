@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, realpath, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, realpath, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 
 import { setFactory, setPartOff } from "@storytree/project-and-caller";
@@ -463,4 +463,40 @@ test("8.15 · a restarted lane whose only log is an earlier run's, ending in hea
     ndjson(call("toolu_0", "Bash", { command: "echo an-earlier-run" }, 300), beats("toolu_0", "Bash", 300).slice(0, 20)));
   assert.equal(await main([], b), 1, lines.join("\n"));
   assert.deepEqual(lines, ["concern: increment_h stuck: running 1h35m, its log last grew 1h35m ago"]);
+});
+
+test("8.17 · pool health's line for a hand-off reads by the watcher's replaced runs: a red only a replaced run holds reads pending, the newer run's own failure reads red naming the check, and a newer run of another workflow or event replaces nothing", { skip: process.platform === "win32" && "platform:posix: the fake gh is a bash script" }, async (t) => {
+  const check = (name, workflow, runNumber, conclusion, event = "pull_request") => ({ __typename: "CheckRun", name, status: "COMPLETED", conclusion,
+    detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${80_817_000_000 + runNumber}/job/${80_817_000_000 + runNumber}${name.length}`,
+    checkSuite: { workflowRun: { event, runNumber, workflow: { id: workflow } } } });
+  const answer = (...nodes) => green({ commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } } } }] } });
+  const replaced = check("capability list", "W_list", 4909, "FAILURE");
+  const answers = {
+    51: answer(replaced, check("capability list", "W_list", 4910, "SUCCESS")),
+    52: answer(replaced, check("lint", "W_list", 4910, "FAILURE")),
+    53: answer(replaced, check("verify", "W_ci", 7606, "SUCCESS"), check("capability list", "W_list", 4910, "SUCCESS", "push")),
+  };
+  const { lanesDir, lines, b } = await box(t);
+  delete b.pull;
+  const bin = join(lanesDir, "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "gh.mjs"), `import { askedGh } from ${JSON.stringify(new URL("./testing/watcher/asked-gh.mjs", import.meta.url).href)};
+const args = process.argv.slice(2);
+const answers = ${JSON.stringify(answers)};
+process.stdout.write((await askedGh(answers[args.find((one) => one.startsWith("pr=")).slice(3)])(args)).stdout);
+`);
+  await writeFile(join(bin, "gh"), `#!/usr/bin/env bash
+exec "${process.execPath}" "$(dirname "$0")/gh.mjs" "$@"
+`);
+  await chmod(join(bin, "gh"), 0o755);
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = [bin, path].join(delimiter);
+  for (const [pr, increment] of [[51, "increment_a"], [52, "increment_b"], [53, "increment_c"]]) await hand(lanesDir, pr, increment);
+  await main(["--all"], { ...b, home: lanesDir, env: {} });
+  assert.deepEqual(lines.filter((line) => /^(concern|hand-off)/.test(line)), [
+    "hand-off PR #51 increment_a: handed 30m ago, pending, 0 fix sessions",
+    "hand-off PR #52 increment_b: handed 30m ago, red (lint failed), 0 fix sessions",
+    "hand-off PR #53 increment_c: handed 30m ago, red (capability list failed), 0 fix sessions",
+  ], lines.join("\n"));
 });

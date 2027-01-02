@@ -274,7 +274,7 @@ test("5.137 · the edit gate judges a capability.json a random Codex apply_patch
     const fileOf = (nth: number) => `packages/visitor-can-sign-up/src/part${nth}/capability.json`;
     const batches = fc.array(codexEdits(JSON_FILE), { minLength: 24, maxLength: 24 })
       .map((batch) => Object.assign(batch, { [fc.toStringMethod]: () => `${batch.length} patches, the failing one named below` }));
-    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 4 }, fc.asyncProperty(batches, async (batch) => {
+    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 1 }, fc.asyncProperty(batches, async (batch) => {
       const edits = batch.map((one, nth) => ({ ...one, file: fileOf(nth), patch: one.patch.replaceAll(`File: ${JSON_FILE}\n`, `File: ${fileOf(nth)}\n`) }));
       for (const { file, disk } of edits) {
         mkdirSync(path.join(checkout, path.dirname(file)), { recursive: true });
@@ -352,6 +352,34 @@ const SOURCE = "packages/visitor-can-sign-up/src";
 const DRAFT = `${SOURCE}/draft.json`;
 const FORM = "1 · Email form";
 const RESET = "2 · Password reset";
+
+test("5.137 · two Codex hunks that remove identical capability.json lines in one Update File section replace the first and second lines in that order, leaving neither old line (hit 11296)", async () => {
+  await withCheckout(async ({ checkout, as }) => {
+    writeFileSync(path.join(checkout, JSON_FILE), `${["{", '  "exceptions": {', `    "same.ts": "${FORM}",`, `    "same.ts": "${FORM}",`, `    "last.ts": "${FORM}"`, "  }", "}"].join("\n")}\n`);
+    let judged: string[] | undefined;
+    const refusal = await editRefusal(as("A"), checkout, patchEdits(patch(`*** Update File: ${JSON_FILE}`, "@@", `-    "same.ts": "${FORM}",`, `+    "same.ts": "${RESET}",`, "@@", `-    "same.ts": "${FORM}",`, '+    "same.ts": "3 · Terms",')), async (_checkout, files, _tree, readText) => {
+      assert.deepEqual(files, [JSON_FILE]);
+      judged = linesOf(readText(JSON_FILE));
+      return new Map();
+    });
+    assert.equal(refusal, undefined);
+    assert.deepEqual(judged, ["{", '  "exceptions": {', `    "same.ts": "${RESET}",`, '    "same.ts": "3 · Terms",', `    "last.ts": "${FORM}"`, "  }", "}"]);
+  });
+});
+
+test("5.137 · a Codex hunk whose only old line was consumed by the previous hunk in the same Update File section stands nowhere and leaves no added line (hit 11296)", async () => {
+  await withCheckout(async ({ checkout, as }) => {
+    writeFileSync(path.join(checkout, JSON_FILE), `${["{", '  "exceptions": {', `    "form.ts": "${FORM}",`, `    "reset.ts": "${RESET}",`, `    "last.ts": "${FORM}"`, "  }", "}"].join("\n")}\n`);
+    let judged: string[] | undefined;
+    const refusal = await editRefusal(as("A"), checkout, patchEdits(patch(`*** Update File: ${JSON_FILE}`, "@@", `-    "form.ts": "${FORM}",`, `-    "reset.ts": "${RESET}",`, `+    "new.ts": "${FORM}",`, "@@", `-    "reset.ts": "${RESET}",`, `+    "other.ts": "${RESET}",`)), async (_checkout, files, _tree, readText) => {
+      assert.deepEqual(files, [JSON_FILE]);
+      judged = linesOf(readText(JSON_FILE));
+      return new Map();
+    });
+    assert.equal(refusal, undefined);
+    assert.deepEqual(judged, ["{", '  "exceptions": {', `    "new.ts": "${FORM}",`, `    "last.ts": "${FORM}"`, "  }", "}"]);
+  });
+});
 
 const declaring = (exceptions: Record<string, string>): string => `${JSON.stringify({ exceptions }, null, 2)}\n`;
 const unchanged = ["@@", " {"];

@@ -3,13 +3,12 @@ import { test } from "node:test";
 
 import { LIBRARY_SCHEMA } from "../project/index.js";
 import { MemoryTransactions, SchemaRecords } from "../records/index.js";
-import { WorkInFlight } from "../work/index.js";
 import { HealthRecord, WorkModel } from "./index.js";
 
 test("37.1 · Through the map's entry, a plan written with the plan's model reads back as one tree of its capabilities and contracts, each with the health recorded for it, and a contract no run judged reads not verified (not-checked)", async () => {
   const records = new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA);
   const work = new WorkModel(records);
-  const health = new HealthRecord(records, work, new WorkInFlight(records));
+  const health = new HealthRecord(records, work);
   const story = await work.addStory({ title: "Visitor can sign up" });
   const form = await work.addCapability({ title: "Email form", story: story.id });
   const rejects = await work.addContract({ title: "Rejects a bad email", capability: form.id });

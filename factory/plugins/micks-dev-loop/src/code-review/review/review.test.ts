@@ -15,6 +15,7 @@ import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/s
 import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
+import { COPIED_TO, copiedCheckout, LOST_COPY, MOVED_LIST, NAMES_LOST_COPY, put } from "../testing/copied-checkout.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
 import { branchCheckout, clean, codeCheck, COVERING, DIFF, plan, planCheck, planReturn, savedBrief, sliceReturn, unverifying, commitLane, drivenCheckout, drivenStory, judged, leftToDrives, lineNaming } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
@@ -203,7 +204,7 @@ test("15.32 · an increment whose links name a contract marked for agentic user 
     await assert.rejects(reviews.brief(library, increment, ""), /The diff touches no file/, "a linked contract no agent drives is no reading");
 
     await library.editContract(contracts[0]!, { proof: { by: "agentic-user-acceptance-testing", reason: "a user reads it on screen" } });
-    await workRecords(library).editIncrement(increment, { links: [contracts[0]!] });
+    await workRecords(library).editIncrement(increment, { links: [contracts[0]!] }, { read: { links: [contracts[1]!] } });
     const brief = await reviews.brief(library, increment, "");
 
     assert.deepEqual(brief.packages, ["reading"]);
@@ -824,7 +825,7 @@ function shapedCheckout(base: string, changed: string): string {
 
 async function billedStory(library: Library) {
   const drive = await driveStory(library);
-  await library.editCapability(drive.panel.id, { guardrails: [{ check: "Open the panel on a seeded change", trigger: "change" }, { check: BILLED, trigger: "change" }] });
+  await library.editCapability(drive.panel.id, { guardrails: [{ check: "Open the panel on a seeded change", trigger: "change" }, { check: BILLED, trigger: "change" }] }, { read: { guardrails: [{ check: "Open the panel on a seeded change", trigger: "change" }] } });
   return drive;
 }
 
@@ -3692,8 +3693,8 @@ test("15.34 · a test slice's brief holds only the diff of test-code paths, the 
       assert.deepEqual([coded.slice, filesOf(coded.diff)], ["code", ["packages/library/src/a.ts", "packages/visitor-can-sign-up/src/form.ts"]]);
 
       assert.deepEqual(whole.checks.map(({ id }) => id), [...checks, code].sort());
-      assert.deepEqual(tested.checks.map(({ id }) => id).sort(), [...checks, qa.OUT_OF_KIND].sort());
-      assert.deepEqual(coded.checks.map(({ id }) => id).sort(), [code, qa.OUT_OF_KIND].sort());
+      assert.deepEqual(tested.checks.map(({ id }) => id).sort(), [...checks, qa.OUT_OF_KIND, "unnamed-defect"].sort());
+      assert.deepEqual(coded.checks.map(({ id }) => id).sort(), [code, qa.OUT_OF_KIND, "unnamed-defect"].sort());
 
       for (const brief of [whole, tested, coded]) assert.deepEqual(brief.contracts.map(({ id }) => id), contracts);
 
@@ -3816,11 +3817,11 @@ test("15.43 · the review brief of an increment leaving default rules out lists,
     }
     assert.deepEqual(await rulesOf(), { increment: incrementRule, leftOut }, "a brief of no slice has no role's rules");
 
-    await workRecords(library).editIncrement(increment, { leavesOut: [red, plain] } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [red, plain] } as never, { read: { leavesOut: [deps, ref] } });
     assert.deepEqual(((await rulesOf("test")) as { role?: unknown }).role, { agent: "test-reviewer", rules: [] });
     assert.ok((await textOf("test")).includes([roleLine("test-reviewer", "none"), leftOutHeading].join("\n")));
 
-    await workRecords(library).editIncrement(increment, { leavesOut: [ref], rules: undefined } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [ref], rules: undefined } as never, { read: { leavesOut: [red, plain] } });
     await library.retire(testReviewer.id, "no test reviewer in this project");
     assert.deepEqual(await rulesOf("test"), { leftOut: [leftOut[1]] }, "with no test-reviewer role the test slice has no role's rules");
     const roleless = await textOf("test");
@@ -3858,7 +3859,7 @@ test("15.80 · a brief of each slice, and of none, asks one rules check when its
     await workRecords(library).editArc(arc, { rules: "Cold rebuild: read nothing of 0.2's code." } as never);
     assert.deepEqual(await asked(), one, "the arc's rules and the increment's");
 
-    await workRecords(library).editIncrement(increment, { rules: undefined, leavesOut: [] } as never);
+    await workRecords(library).editIncrement(increment, { rules: undefined, leavesOut: [] } as never, { read: { leavesOut: [rule] } });
     assert.deepEqual((await reviews.brief(library, increment, DIFF)).rules, { arc: "Cold rebuild: read nothing of 0.2's code." });
     assert.deepEqual(await asked(), one, "the arc's rules alone");
 
@@ -3913,6 +3914,143 @@ test("15.80 · a return of each slice, or of none, leaving the rules check unans
       await ledger.answer(library.name, taken.hits[0]!.id, { answer: "fixed" });
       assert.deepEqual((await standingOf(reviews, library, increment)).standing, [], `the ${slice} breach is answered`);
     }
+  });
+});
+
+const UNNAMED = "unnamed-defect";
+
+const DEFECT = "the latest of the times is read by spreading the whole list into Math.max";
+
+const FAILS = "a list of 200,000 times, which throws RangeError";
+
+const DEFECT_WITH_FAILURE = new RegExp(`^${DEFECT}[\\s\\S]*${FAILS}$`);
+
+const DEFECT_PLACES = {
+  code: { file: "packages/library/src/a.ts", line: 1, agent: "builder" },
+  test: { file: COVERING, line: 1, agent: "test-writer" },
+} as const;
+
+const DEFECT_SLICES = ["code", "test"] as const;
+
+function defectReturn(brief: Brief, slice: (typeof DEFECT_SLICES)[number]): ReviewReturn {
+  assert.ok(brief.checks.some(({ id }) => id === UNNAMED), `the ${slice} brief asks ${UNNAMED}: ${brief.checks.map(({ id }) => id).join(", ")}`);
+  const { file, line } = DEFECT_PLACES[slice];
+  return sliceReturn(brief, { [UNNAMED]: [{ file, line, found: DEFECT, fails: FAILS }] });
+}
+
+test("15.107 · a code slice's brief and a test slice's each ask one unnamed-defect check, for a defect no other check names, never a preference, with its file, line and `fails`; a whole change's brief and a plan's ask none", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const asked = (brief: Brief) => brief.checks.filter(({ id }) => id === UNNAMED);
+
+    for (const slice of DEFECT_SLICES) {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, slice), DIFF);
+      assert.equal(asked(brief).length, 1, `the ${slice} slice's brief asks ${UNNAMED} once: ${brief.checks.map(({ id }) => id).join(", ")}`);
+      const { question } = asked(brief)[0]!;
+      for (const said of [/\bno other check\b/i, /\bprefer/i, /\bfile\b/i, /\bline\b/i, /"fails"/]) assert.match(question, said, `the ${slice} slice's question`);
+      assert.ok(briefText(brief).includes(question), `the ${slice} slice's brief text asks it:\n${briefText(brief)}`);
+    }
+
+    assert.deepEqual(asked(await reviews.brief(library, increment, DIFF)), [], "a whole change's brief");
+    assert.deepEqual(asked(await reviews.brief(library, qa.sliceChange(increment, "plan"), "")), [], "a plan's brief");
+  });
+});
+
+test("15.107 · a code or test slice's return leaving unnamed-defect unanswered, or holding a hit of it with no `fails` or one that says nothing, is refused naming it, recording nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+
+    for (const slice of DEFECT_SLICES) {
+      const change = qa.sliceChange(increment, slice);
+      const brief = await reviews.brief(library, change, DIFF);
+      assert.ok(brief.checks.some(({ id }) => id === UNNAMED), `the ${slice} brief asks ${UNNAMED}`);
+      const clear = sliceReturn(brief);
+      const { file, line } = DEFECT_PLACES[slice];
+      const bare = { file, line, found: DEFECT };
+      const full = { file, line: line + 1, found: DEFECT, fails: FAILS };
+      const before = await ledger.rows(library.name);
+
+      await assert.rejects(reviews.take(library.name, change, { ...clear, checks: clear.checks.filter(({ check }) => check !== UNNAMED) }), (error: Error) => /refused/.test(error.message) && error.message.includes(`check ${UNNAMED} `), `the ${slice} return leaving it out`);
+      for (const hits of [[bare], [{ ...bare, fails: "" }], [{ ...bare, fails: "   " }], [{ ...bare, fails: 200_000 }], [full, bare]]) {
+        await assert.rejects(reviews.take(library.name, change, sliceReturn(brief, { [UNNAMED]: hits })), (error: Error) => /refused/.test(error.message) && new RegExp(`${UNNAMED}[^\\n]*"fails"`).test(error.message), `the ${slice} return with ${JSON.stringify(hits)}`);
+      }
+      assert.deepEqual(await ledger.rows(library.name), before);
+
+      assert.deepEqual((await reviews.take(library.name, change, clear)).hits, [], `the ${slice} brief still awaits its return`);
+    }
+  });
+});
+
+test("15.107 · a hit of unnamed-defect saying how the code fails is recorded, its words what was found and ending with that, stands until it is answered, and the ledger counts it on a line of its own", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+
+    for (const slice of DEFECT_SLICES) {
+      const change = qa.sliceChange(increment, slice);
+      const brief = await reviews.brief(library, change, DIFF);
+      const taken = await reviews.take(library.name, change, defectReturn(brief, slice));
+
+      assert.deepEqual(taken.hits.map(({ check, file, line, agent }) => ({ check, file, line, agent })), [{ check: UNNAMED, ...DEFECT_PLACES[slice] }], `the ${slice} review's hit`);
+      assert.match(taken.hits[0]!.found!, DEFECT_WITH_FAILURE, `the ${slice} hit's words`);
+      const { standing } = await standingOf(reviews, library, increment);
+      assert.deepEqual(standing.map(({ id }) => id), [taken.hits[0]!.id], `the ${slice} hit stands`);
+      assert.match(standingText(standing), new RegExp(`hit ${taken.hits[0]!.id}  ${UNNAMED}  .*unanswered`));
+
+      await ledger.answer(library.name, taken.hits[0]!.id, { answer: "fixed" });
+      assert.deepEqual((await standingOf(reviews, library, increment)).standing, [], `the ${slice} hit is answered`);
+    }
+
+    const listing = (await registeredTools().quality_ledger!({}, { library, storytree, project: library.name })).text.split("\n");
+    assert.deepEqual(listing.filter((line) => line.includes(UNNAMED)), [
+      `  ${UNNAMED}  forest-world  ran 2, 1 hit (1 fixed, 0 rejected, 0 unanswered)`,
+      `  ${UNNAMED}  library  ran 2, 1 hit (1 fixed, 0 rejected, 0 unanswered)`,
+    ]);
+    assert.deepEqual((await ledger.reading(library.name)).filter(({ check, hits }) => check !== UNNAMED && hits > 0), [], "no other check counts its hits");
+  });
+});
+
+test("15.107 · the quality_take tool's input keeps a hit's `fails`, so a return through the tool is taken and its words end with it", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const tools: Record<string, (args: object, call: { library: Library; storytree: typeof storytree; project: string }) => Promise<{ text: string }>> = {};
+    const inputs: Record<string, { parse(args: object): object }> = {};
+    qualityTools().registerTools!((name, _description, input, act) => { tools[name] = act as never; inputs[name] = input as never; });
+
+    for (const slice of DEFECT_SLICES) {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, slice), DIFF);
+      const given = inputs.quality_take!.parse({ increment, slice, return: defectReturn(brief, slice) });
+      const { text } = await tools.quality_take!(given, { library, storytree, project: library.name });
+      assert.match(text, new RegExp(`^Recorded review ${increment}/${slice}#1: `), text);
+    }
+
+    const { hits } = await ledger.rows(library.name);
+    assert.deepEqual(hits.map(({ check, slice }) => ({ check, slice })), DEFECT_SLICES.map((slice) => ({ check: UNNAMED, slice })));
+    for (const { slice, found } of hits) assert.match(found!, DEFECT_WITH_FAILURE, `the ${slice} hit's words`);
+  });
+});
+
+test("15.30 · a return repeating word for word one taken for an earlier review, with an unnamed-defect hit of that review answered fixed since, is refused as left from that review, recording nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const change = qa.sliceChange(increment, "code");
+    const first = defectReturn(await reviews.brief(library, change, DIFF), "code");
+    const [hit] = (await reviews.take(library.name, change, first)).hits;
+
+    await ledger.answer(library.name, hit!.id, { answer: "fixed" });
+    await reviews.brief(library, change, `${DIFF}\n+export const b = 2;`);
+    const before = await ledger.rows(library.name);
+    await assert.rejects(reviews.take(library.name, change, { ...first, review: 2 }), /review 1's return word for word, hits already answered fixed/);
+    assert.deepEqual(await ledger.rows(library.name), before);
   });
 });
 
@@ -7002,7 +7140,7 @@ test("15.81 · the plan brief lists the twin pairs of a plugin of the checkout, 
     const story = ((await library.get(capability))!.fields as { story: string }).story;
     const shop = await library.importPluginPlan("shop", { story: { title: "Shop floor" }, capabilities: [{ title: "1 · Till", proposed: false, contracts: [{ title: "1.1 · A sale is rung" }] }] });
     const till = (await library.list("capability")).find(({ fields }) => fields.story === shop.story)!.id;
-    await workRecords(library).editIncrement(increment, { body: "Reuse what factory/plugins/alley/src/c.ts does, not factory/plugins/ghost/src/c.ts.", capabilities: [capability, till] } as never);
+    await workRecords(library).editIncrement(increment, { body: "Reuse what factory/plugins/alley/src/c.ts does, not factory/plugins/ghost/src/c.ts.", capabilities: [capability, till] } as never, { read: { capabilities: [capability] } });
     const folder = twinCheckout({
       yard: { story, files: TWIN_SOURCES("twinY", "twinZ") },
       shop: { story: shop.story, under: "factory/plugins", files: TWIN_SOURCES("twinA", "twinB") },
@@ -7270,5 +7408,113 @@ test("15.83 · quality take records the test evidence of a plugin standing in th
         await removeTemp(own);
       }
     });
+  });
+});
+
+test("15.100 · a brief of a change recording a copied folder holds only what the change altered there, a line altered with its old text and a file left behind as deleted, its new tests and contracts to answer leaving out what came unchanged, and reads a file outside the folder against origin/main", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    await voiceFactory(library, async (given) => {
+      const increment = await library.addIncrement({ arc: given.arc, title: "Voice moves", objective: "Voice lives here", body: "Red then green", capabilities: [given.capability] });
+      const tests = (...cases: string[]) => ['import { test } from "node:test";', ...cases, ""].join("\n");
+      const refuses = 'test("1.1 · A wrong secret is answered 404", () => { door(404); });';
+      const theirs = {
+        "package.json": JSON.stringify({ name: "voice", storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }),
+        "plan.json": JSON.stringify(voicePlan(CONNECTOR), null, 2),
+        "src/door/capability.json": JSON.stringify({ capability: "1 · Connector" }),
+        "src/door/door.ts": "export const timeout = 10;\nexport const retries = 2;\n",
+        "src/door/left.ts": "export const left = 1;\n",
+        "src/door/door.test.ts": tests(refuses, 'test("1.2 · A flood is cut off", () => { flood(10); });'),
+      };
+      const mine = {
+        ...theirs,
+        "plan.json": JSON.stringify(voicePlan({ ...CONNECTOR, contracts: [...CONNECTOR.contracts, { title: ADDED }] }), null, 2),
+        "src/door/door.ts": "export const timeout = 30;\nexport const retries = 2;\n",
+        "src/door/door.test.ts": tests(refuses, 'test("1.2 · A flood is cut off", () => { flood(30); });', `test("${ADDED}", () => { slow(); });`),
+      };
+      const { "src/door/left.ts": _left, ...copied } = mine;
+      const under = (folder: string, files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([file, text]) => [`${folder}/${file}`, text]));
+      const there = driveCheckout(under("plugins/voice", theirs));
+      const own = driveCheckout({ ...under(COPIED_TO, copied), "packages/reviewing/src/menu/list.ts": "export const list = 2;\n" }, { "packages/base-dev-loop/package.json": "{}\n" });
+      const call = { library, storytree, project: library.name };
+      try {
+        execFileSync(process.execPath, [LIST_MOVED, "--moved-from", join(there, "plugins", "voice"), "--to", COPIED_TO], { cwd: own });
+        execFileSync("git", ["add", "-A"], { cwd: own });
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "record the copy"], { cwd: own });
+
+        const brief = await briefedByTool(call, { increment: increment.id, worktree: own, slice: "code" });
+        assert.deepEqual(brief.files, [
+          `${COPIED_TO}/plan.json`,
+          `${COPIED_TO}/src/door/door.test.ts`,
+          `${COPIED_TO}/src/door/door.ts`,
+          `${COPIED_TO}/src/door/left.ts`,
+          MOVED_LIST,
+          "packages/reviewing/src/menu/list.ts",
+        ]);
+        const changedIn = (file: string) => (brief.diff.split(/^(?=diff --git )/m).find((section) => section.startsWith(`diff --git a/${file} `)) ?? "").split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line));
+        assert.deepEqual(changedIn(`${COPIED_TO}/src/door/door.ts`), ["-export const timeout = 10;", "+export const timeout = 30;"]);
+        assert.deepEqual(changedIn(`${COPIED_TO}/src/door/left.ts`), ["-export const left = 1;"]);
+        assert.deepEqual(changedIn("packages/reviewing/src/menu/list.ts"), ["-export const list = 1;", "+export const list = 2;"]);
+        assert.deepEqual([...(brief.answer ?? [])].sort(), [given.contracts[1]!, "voice:1.3"].sort());
+
+        const tested = await briefedByTool(call, { increment: increment.id, worktree: own, slice: "test" });
+        assert.deepEqual(tested.reds, [{ file: `${COPIED_TO}/src/door/door.test.ts`, line: 4, test: ADDED, red: false }]);
+      } finally {
+        await removeTemp(own);
+        await removeTemp(there);
+      }
+    });
+  });
+});
+
+test("15.100 · a review of a change recording a copied folder, taken with all its work uncommitted, is this change's own once committed: the next brief counts it, sets no review apart, and its since-review diff holds only what the change altered there", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const theirs = { "src/door/door.ts": "export const timeout = 10;\nexport const retries = 2;\n", "src/door/same.ts": "export const same = 1;\n" };
+    const own = await copiedCheckout(theirs, { ...theirs, "src/door/door.ts": "export const timeout = 30;\nexport const retries = 2;\n" });
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: own, encoding: "utf8" });
+    const call = { library, storytree, project: library.name };
+    const files = [`${COPIED_TO}/src/door/door.ts`, MOVED_LIST];
+    const altered = (brief: Brief) => (brief.diff.split(/^(?=diff --git )/m).find((section) => section.startsWith(`diff --git a/${files[0]} `)) ?? "").split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line));
+    try {
+      git("reset", "-q", "--soft", "HEAD~1");
+      const base = git("rev-parse", "HEAD").trim();
+      const first = await briefedByTool(call, { increment, worktree: own, slice: "code" });
+      assert.deepEqual(first.files, files);
+      keepRun(own, base, []);
+      const answered = await registeredTools().quality_take!({ increment, worktree: own, slice: "code", return: sliceReturn(first) }, call);
+      assert.ok(answered.data?.taken, answered.text);
+
+      put(own, { [files[0]!]: "export const timeout = 30;\nexport const retries = 5;\n" });
+      git("add", "-A");
+      git("commit", "-qm", "the work");
+      const second = await briefedByTool(call, { increment, worktree: own, slice: "code" });
+
+      assert.equal(second.apart, undefined, `review 1 read this change, so no review is set apart as another branch's: ${JSON.stringify(second.apart)}`);
+      assert.deepEqual(second.rounds?.counted, [1]);
+      assert.deepEqual([second.since?.review, second.since?.head], [1, base]);
+      assert.deepEqual(second.files, files);
+      assert.deepEqual([...second.diff.matchAll(/^diff --git a\/(\S+) /gm)].map((one) => one[1]), files);
+      assert.deepEqual(altered(second), ["-export const timeout = 10;", "-export const retries = 2;", "+export const timeout = 30;", "+export const retries = 5;"]);
+    } finally {
+      await removeTemp(own);
+    }
+  });
+});
+
+test("15.101 · a brief of a change recording a copied folder whose files the checkout lacks is refused, naming the commit, the folder and the command that brings them back", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const own = driveCheckout({ [`${COPIED_TO}/src/door/door.ts`]: "export const timeout = 30;\n", [MOVED_LIST]: JSON.stringify([LOST_COPY]) });
+    try {
+      await assert.rejects(briefedByTool({ library, storytree, project: library.name }, { increment, worktree: own, slice: "code" }), (error: Error) => {
+        for (const named of NAMES_LOST_COPY) assert.ok(error.message.includes(named), `the refusal names ${named}: ${error.message}`);
+        return true;
+      });
+    } finally {
+      await removeTemp(own);
+    }
   });
 });

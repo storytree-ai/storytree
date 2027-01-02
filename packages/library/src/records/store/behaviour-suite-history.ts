@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { changesOf, type ContractEntry, RACERS, warmUp } from "./behaviour-suite-helpers.js";
+import { changesOf, RACERS, warmUp } from "./behaviour-suite-helpers.js";
 import type { HistoryEntry, RecordEnvelope, Transactions } from "./types.js";
 
 export async function historyOrdersAndFilters(store: Transactions): Promise<void> {
@@ -179,14 +179,14 @@ export async function validateSeesMergedResult(store: Transactions): Promise<voi
   const needsTitle = (candidate: RecordEnvelope): void => {
     if (typeof candidate.fields.title !== "string" || candidate.fields.title === "") throw refusal;
   };
-  const tagged = await store.edit({ id: "v-1", fields: { tags: ["x", "y"] }, validate: needsTitle });
+  const tagged = await store.edit({ id: "v-1", fields: { tags: ["x", "y"] }, validate: needsTitle, read: { tags: ["x"] } });
   assert.deepEqual(tagged?.fields, { title: "Final", tags: ["x", "y"] });
 
   const before = { record: await store.get("v-1"), history: await store.history() };
   const refusedWrites = [
     () => store.edit({ id: "v-1", fields: { title: undefined }, validate: needsTitle }),
     () => store.edit({ id: "v-1", fields: { title: "" }, validate: needsTitle }),
-    () => store.save({ id: "v-1", type: "note", fields: { body: "no title" }, validate: needsTitle }),
+    () => store.save({ id: "v-1", type: "note", fields: { body: "no title" }, validate: needsTitle, read: { tags: ["x", "y"] } }),
     () => store.save({ id: "v-2", type: "note", fields: { body: "no title" }, validate: needsTitle }),
   ];
   for (const write of refusedWrites) {
@@ -247,13 +247,3 @@ export async function historyNarrowsToIds(store: Transactions): Promise<void> {
   assert.deepEqual(await store.history({ ids: [] }), [], "none for no ids");
   assert.deepEqual(await store.history({ ids: ["a\u0000", "b"] }), [all[1], all[4]], "an id holding a NUL names no record, and the ids beside it still answer");
 }
-
-export const HISTORY: readonly ContractEntry[] = [
-  ["2.8", "history returns every change in order with strictly increasing seq; it filters by id and by since", historyOrdersAndFilters],
-  ["2.12", "history narrows on the server: from a time, to some types, up to a change, to some health columns, to some fields, to the oldest or newest few, and all of them combined", historyNarrowsOnServer],
-  ["2.13", "list narrows by ids and stored fields, limits in id order and projects only the versions it names, each on its own fields", listNarrowsAndProjects],
-  ["2.9", "a validate check sees the merged result, and if it throws nothing is written", validateSeesMergedResult],
-  ["2.17", "history narrows to one writer's changes, on the server", historyNarrowsToWriter],
-  ["2.23", "history narrows to some actions, on the server, combined with the other filters", historyNarrowsToActions],
-  ["2.31", "history given ids returns those records' entries, oldest first, and no other record's; an empty list returns none", historyNarrowsToIds],
-];

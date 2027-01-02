@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
@@ -7,7 +6,7 @@ import { connect, LIBRARY_SCHEMA } from "../../../project/index.js";
 import { MemoryTransactions, SchemaRecords, type Transactions } from "../../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";
 import { HealthRecord, WorkModel } from "../../../map/index.js";
-import { WorkInFlight } from "../../index.js";
+import { flightOn, WorkInFlight } from "../../index.js";
 
 export interface Library {
   readonly work: WorkModel;
@@ -48,7 +47,7 @@ const postgres: Backend = {
     };
     try {
       const project = await storytree.openProject(name);
-      return { work: project.work, flight: project.flight, health: project.health, records: project.records, transactions: project.transactions, cleanup };
+      return { work: project.work, flight: flightOn(project.records, project.work), health: project.health, records: project.records, transactions: project.transactions, cleanup };
     } catch (error) {
       await cleanup();
       throw error;
@@ -70,21 +69,6 @@ export const ASK = {
   context: "Two are in reach; neither is set up",
   options: "Mailgun (simplest API) or SES (cheapest)",
 };
-
-export type Contract = (number: string, title: string, body: (library: Library) => Promise<void>) => void;
-
-export function contractOn(backend: Backend): Contract {
-  return (number, title, body) => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-}
 
 export async function laterThan(record: { readonly createdAt: string }): Promise<void> {
   await waitUntil(() => Date.now() > Date.parse(record.createdAt), 5_000, `the clock to pass ${record.createdAt}`);

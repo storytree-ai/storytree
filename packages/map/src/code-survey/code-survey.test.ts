@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { surveyStory } from "./code-survey.js";
+import { specifiersOf, storyEdges, surveyStory } from "./code-survey.js";
 import { manifestFrom } from "./survey-source.js";
 
 const capabilities = [
@@ -479,4 +479,93 @@ test("8.41 deciding which strings are a call's first argument reads text in prop
   const read = readBy(text);
   assert.ok(read < 10 * text.length, `${read} characters read for a ${text.length}-character file`);
   assert.deepEqual(surveyStory([{ path: "src/claims/claim.ts", text: "export const claim = () => 1;\n" }, file(3)], capabilities).tests?.[0]?.titles?.map(({ number }) => number), ["3.2", "3.3", "3.4"]);
+});
+
+test("8.79 five tests reaching the same files resolve those files' imports no more often than one test does, with every reach and import still reported", () => {
+  const source = [
+    { path: "src/shared.ts", text: 'import { leaf } from "@x/shop/leaf";\nimport type { Shape } from "@x/shop/shape";\nconst old = require("@x/shop/old");\nexport const shared = (shape: Shape) => [leaf, old, shape];\n' },
+    { path: "src/leaf.ts", text: "export const leaf = 1;\n" },
+    { path: "src/shape.ts", text: 'import type { Side } from "@x/shop/side";\nexport type Shape = Side;\n' },
+    { path: "src/side.ts", text: "export type Side = string;\n" },
+    { path: "src/old.js", text: "module.exports = 1;\n" },
+  ];
+  const surveyedBy = (count: number) => {
+    let reads = 0;
+    const shop = {
+      name: "@x/shop",
+      get root() { reads += 1; return ""; },
+      exports: { "./leaf": "./src/leaf.ts", "./shape": "./src/shape.ts", "./side": "./src/side.ts", "./old": "./src/old.js" },
+    };
+    const tests = Array.from({ length: count }, (_, at) => ({ path: `src/shared-${at}.test.ts`, text: `import { shared } from "./shared.js";\ntest("3.${at + 1} shared", () => shared);\n` }));
+    const surveyed = surveyStory([...source, ...tests], capabilities, {}, undefined, [shop]);
+    return { surveyed, reads };
+  };
+  const one = surveyedBy(1);
+  const five = surveyedBy(5);
+
+  assert.deepEqual(five.surveyed.files.map(({ path, capability }) => [path, capability]), source.map(({ path }) => [path, "cap-claims"]));
+  assert.deepEqual(five.surveyed.imports, [
+    { from: "src/shared.ts", to: "src/leaf.ts" },
+    { from: "src/shared.ts", to: "src/shape.ts" },
+    { from: "src/shared.ts", to: "src/old.js" },
+    { from: "src/shape.ts", to: "src/side.ts" },
+  ]);
+  assert.deepEqual(five.surveyed.tests?.map((file) => file.imports), Array.from({ length: 5 }, (_, at) => [{ from: `src/shared-${at}.test.ts`, to: "src/shared.ts" }]));
+  assert.ok(one.reads > 0, "the imports were resolved against the package");
+  assert.equal(five.reads, one.reads);
+});
+
+test("8.79 a later survey of the same file objects resolves their imports against the files that survey was handed", () => {
+  const main = { path: "src/main.ts", text: 'import { added } from "./added.js";\nexport const main = added;\n' };
+  const proof = { path: "src/main.test.ts", text: 'import { main } from "./main.js";\ntest("3.1 main", () => main);\n' };
+  assert.deepEqual(surveyStory([main, proof], capabilities).imports, []);
+  const after = surveyStory([main, proof, { path: "src/added.ts", text: "export const added = 1;\n" }], capabilities);
+  assert.deepEqual(after.imports, [{ from: "src/main.ts", to: "src/added.ts" }]);
+  assert.equal(after.files.find((file) => file.path === "src/added.ts")?.capability, "cap-claims");
+});
+
+test("8.4 a nameless export the parser recovers from neither aborts the survey nor hides the file's import, and the edge it makes between capabilities is still derived", () => {
+  for (const nameless of ["export interface {}", "export namespace {}"]) {
+    const tree = [
+      { path: "src/main.ts", text: "export const answer = 42;\n" },
+      { path: "src/user.ts", text: `import { answer } from "./main.js";\nexport const user = answer;\n${nameless}\n` },
+    ];
+    assert.deepEqual(surveyStory(tree, capabilities).imports, [{ from: "src/user.ts", to: "src/main.ts" }], nameless);
+    const owners = new Map([["src/main.ts", "cap-claims"], ["src/user.ts", "cap-merges"]]);
+    assert.deepEqual(storyEdges([{ id: "shop", files: tree, packages: [], owners }]).get("shop"),
+      [{ story: "shop", from: "cap-merges", to: "cap-claims", typeOnly: false, files: [{ from: "src/user.ts", to: "src/main.ts", typeOnly: false }] }], nameless);
+  }
+});
+
+test("8.18 after a story is surveyed, an import of a name its testing/ barrel passes on is still an edge to the capability of the file defining it", () => {
+  const till = [
+    { path: "till/src/testing/index.ts", text: 'export { price } from "../prices.js";\n' },
+    { path: "till/src/prices.ts", text: "export const price = 1;\n" },
+  ];
+  const shop = [{ path: "shop/src/cart.ts", text: 'import { price } from "@x/till/testing";\nexport const cart = price;\n' }];
+  const packages = [{ name: "@x/till", root: "till/", exports: { "./testing": "./src/testing/index.ts" } }];
+  surveyStory(till, capabilities, {}, undefined, packages);
+  const edges = storyEdges([
+    { id: "shop", files: shop, packages: [], owners: new Map([["shop/src/cart.ts", "cap-cart"]]) },
+    { id: "till", files: till, packages, owners: new Map([["till/src/prices.ts", "cap-prices"]]) },
+  ]);
+  assert.deepEqual(edges.get("shop"), [{ story: "till", from: "cap-cart", to: "cap-prices", typeOnly: false, files: [{ from: "shop/src/cart.ts", to: "till/src/prices.ts", typeOnly: false }] }]);
+});
+
+test("8.14 a suite file that requires node:test by an escaped name still lends its titles to the test file that runs it", () => {
+  const surveyed = surveyStory([
+    { path: "src/suite.js", text: 'const { test } = require("node\\u003atest");\nmodule.exports = () => test("3.2 the suite holds", () => {});\n' },
+    { path: "src/memory.test.js", text: 'const suite = require("./suite.js");\nsuite();\n' },
+  ], capabilities);
+  assert.deepEqual(surveyed.tests?.map((file) => [file.path, file.titles]), [["src/memory.test.js", [{ number: "3.2", title: "3.2 the suite holds" }]]]);
+});
+
+test("8.12 a half-typed require the parser recovers with no argument neither aborts the survey nor hides the file's import from it, its specifiers or its edges", () => {
+  const half = { path: "src/half.ts", text: 'import "./main";\nrequire(,);\n' };
+  const tree = [{ path: "src/main.ts", text: "export const answer = 42;\n" }, half];
+  assert.deepEqual(surveyStory(tree, capabilities).imports, [{ from: "src/half.ts", to: "src/main.ts" }]);
+  assert.deepEqual(specifiersOf(half), ["./main"]);
+  const owners = new Map([["src/main.ts", "cap-claims"], ["src/half.ts", "cap-merges"]]);
+  assert.deepEqual(storyEdges([{ id: "shop", files: tree, packages: [], owners }]).get("shop"),
+    [{ story: "shop", from: "cap-merges", to: "cap-claims", typeOnly: false, files: [{ from: "src/half.ts", to: "src/main.ts", typeOnly: false }] }]);
 });

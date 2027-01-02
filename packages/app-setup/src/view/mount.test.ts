@@ -31,7 +31,7 @@ function helpBridge(overrides: Partial<SetupHelpBridge & JourneyBridge> = {}): S
   return {
     agentConnections: async () => [], agentsToConnect: async () => [], connectAgent: unused, readSetupLicense: unused, checkSetupFolder: unused,
     factoryFolder: unused, chooseFactory: unused, addProject: unused, removeProject: unused, projectSentence: unused, setProjectSentence: unused, deletableProjects: unused, deleteProject: unused,
-    openFeedbackDraft: unused, copyHelpText: unused, ...overrides,
+    copyHelpText: unused, ...overrides,
   };
 }
 
@@ -51,6 +51,17 @@ test("3.1 the mounted guide opens with no project and its Help entry reopens it 
     assert.equal(panel.hidden, false);
     assert.equal(launch.getAttribute("aria-expanded"), "true");
     assert.ok(document.activeElement === panel.querySelector("h2"));
+  } finally { mounted.stop(); }
+});
+
+test("3.1 · the Help panel offers exactly the First-run guide and License pages, and nothing in it offers Send feedback or a GitHub issue draft", () => {
+  const mounted = mountSetupHelp(document.body, helpBridge(), { platform: undefined });
+  try {
+    const panel = document.querySelector<HTMLElement>("#setup-help-panel")!;
+    assert.deepEqual([...panel.querySelectorAll("nav button")].map((button) => button.textContent), ["First-run guide", "License"]);
+    assert.deepEqual([...panel.querySelectorAll<HTMLElement>("[data-content]")].map((page) => page.dataset.content), ["guide", "license"]);
+    assert.doesNotMatch(panel.textContent!, /feedback|have a suggestion|GitHub (issue|draft)/i);
+    assert.equal(panel.querySelectorAll("form, input, textarea").length, 0, "nothing to write a message in");
   } finally { mounted.stop(); }
 });
 
@@ -370,40 +381,6 @@ test("3.15 the guide's troubleshooting is for the platform it runs on, read from
   }
   const unknown = summaries({ platform: platformOf("Node.js/22") }).join("\n");
   for (const each of [/SmartScreen/, /FUSE/, /Privacy & Security/]) assert.match(unknown, each, "a platform it cannot tell gets every platform's steps");
-});
-
-test("3.22 · the feedback page has no account step, even handed a bridge that carries a feedbackIdentity member, which is never called; the draft opened and the text copied are exactly the title and message typed", async () => {
-  const asked: string[] = [];
-  const drafts: unknown[] = [];
-  const copied: string[] = [];
-  const account = { id: "76c80829-6cfd-4f1e-95e8-9a9c781529ce", email: "me@example.test" };
-  const feedbackIdentity = {
-    status: async () => { asked.push("status"); return account; },
-    signIn: async () => { asked.push("signIn"); return account; },
-    signOut: async () => { asked.push("signOut"); },
-  };
-  const mounted = mountSetupHelp(document.body, helpBridge({
-    feedbackIdentity,
-    openFeedbackDraft: async (draft: unknown) => { drafts.push(draft); return { status: "opened" }; },
-    copyHelpText: async (text: string) => { copied.push(text); },
-  } as Partial<SetupHelpBridge & JourneyBridge>));
-  const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
-  try {
-    await setImmediate();
-    click('[data-page="feedback"]');
-    await setImmediate();
-    const page = document.querySelector<HTMLElement>('[data-content="feedback"]')!;
-    assert.equal(page.hidden, false);
-    assert.deepEqual([...page.querySelectorAll("button")].map((button) => button.textContent), ["Open GitHub draft", "Copy prepared text"]);
-    assert.doesNotMatch(page.textContent!, /sign(ed|ing)?[ -]?(in|out)|storytree account|me@example\.test/i);
-    document.querySelector<HTMLInputElement>("[name=title]")!.value = "Suggestion";
-    document.querySelector<HTMLTextAreaElement>("[name=body]")!.value = "Please add this.\n\nIt happens on every start.";
-    click('[type="submit"]'); await setImmediate();
-    click("[data-copy-feedback]"); await setImmediate();
-    assert.deepEqual(drafts, [{ title: "Suggestion", body: "Please add this.\n\nIt happens on every start." }]);
-    assert.deepEqual(copied, ["Suggestion\n\nPlease add this.\n\nIt happens on every start."]);
-    assert.deepEqual(asked, []);
-  } finally { mounted.stop(); }
 });
 
 test("3.4 / 3.7 / 3.6 the Projects section's line naming an added project is cleared once that project is removed or deleted, and kept for another", async () => {

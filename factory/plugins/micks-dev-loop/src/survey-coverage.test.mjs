@@ -353,12 +353,14 @@ test("13.30 · while another run holds the worktree's run slot, a coverage surve
   const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
   const lease = leaseHome(t);
-  const password = process.env.PGPASSWORD;
-  process.env.PGPASSWORD = lease.PGPASSWORD;
-  t.after(() => {
-    if (password === undefined) delete process.env.PGPASSWORD;
-    else process.env.PGPASSWORD = password;
-  });
+  for (const [name, value] of Object.entries(lease)) {
+    const before = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (before === undefined) delete process.env[name];
+      else process.env[name] = before;
+    });
+  }
   const own = Object.fromEntries(Object.entries({ ...process.env, ...lease, STORYTREE_CHECKOUT: storytree }).filter(([name]) => !name.startsWith("STORYTREE_TEST_PG_") && name !== "STORYTREE_HEAVY_LOCK_HOLDER"));
   const mapFile = path.join(root, "packages/keys/survey-coverage.json");
   const started = [];

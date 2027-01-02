@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { movedBase } from "@storytree/base-dev-loop/repeat-new-tests";
 import { asImported, handWrittenWaits, timerNames, waitCalls, type TimerNames, type WaitHelper } from "./hand-written-wait.js";
 import { codeKey, codeOf, mask } from "./scan.js";
 import { nonExcludingLocks } from "./non-excluding-lock.js";
@@ -44,6 +45,11 @@ export function graduatedChecks(root: string, from = "origin/main"): GraduatedRe
     base = git(root, "merge-base", from, "HEAD").trim();
   } catch {
     return { ran: false, reason: `${from} is not in this checkout (or shares no history with it), so there is no change to check.` };
+  }
+  try {
+    base = movedBase(root, base);
+  } catch (error) {
+    return { ran: false, reason: (error as Error).message };
   }
   const changed = git(root, "diff", "--name-only", "--no-renames", base).split("\n").filter((file) => SOURCE.test(file)).sort();
   const before = new Set(changed.filter((file) => TEST_FILE.test(file)).flatMap((file) => [...titlesAt(root, base, file)]));

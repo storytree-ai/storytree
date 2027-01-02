@@ -1,9 +1,22 @@
-import { inProject, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { inProject, type FieldsOf, type RecordStore, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import type { KnowledgeWriteOptions } from "../../knowledge/index.js";
 import { foldFyis, type FyiNote } from "./fyi-inbox.js";
 import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 import { idList } from "../../knowledge/decisions/adr.js";
 import { librariesNamed, PROJECTS_INPUT, unopenedSaid, type Reach } from "../../knowledge/notes/elsewhere.js";
+
+export async function offerRecordedNote(records: RecordStore, note: SchemaRecord<"research" | "experiment">, given?: KnowledgeWriteOptions): Promise<void> {
+  const { arc, ...options } = given ?? {};
+  const by = options.actor ?? "storytree";
+  if (note.type === "research") {
+    const { title, description } = note.fields as FieldsOf<"research">;
+    await records.create("fyi", { title: `Research report: ${title}`, what: description, about: note.id, by, at: new Date().toISOString(), ...(arc === undefined ? {} : { arc }) }, options);
+  } else {
+    const { title, description } = note.fields as FieldsOf<"experiment">;
+    await records.create("fyi", { title: `Plan frozen: ${title} (no results yet)`, what: description, about: note.id, by, at: new Date().toISOString() }, options);
+  }
+}
 
 interface FyiLibrary {
   readonly name: string;
@@ -29,7 +42,7 @@ const NO_TOOL = { absent: "FYIs are recorded and marked heard from the command l
 
 const RED = ["Red: ", "Still red after a fix: "];
 
-const REASON_DESCRIBE = "why it must reach the owner: stuck, broken or costing (about to cost him); asked, only for what he asked to hear of by name (a status he asked for, the secret-check exemptions change, an away-rule call); none, as when the trouble is over. Without one the FYI stays in the library and is not read to him, unless it answers a note of his, is about a research record or says what his answer found";
+const REASON_DESCRIBE = "why it must reach the owner: stuck, broken or costing (about to cost him); asked, only for what he asked to hear of by name (a status he asked for, the secret-check exemptions change, an away-rule call, the answer to something he asked inside a voice note of another kind); none, as when the trouble is over. Without one the FYI stays in the library and is not read to him, unless it answers a voice note of his of kind question or is about a research record";
 
 async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi">[]): Promise<SchemaRecord<"fyi">[]> {
   if (!fyis.some(({ fields }) => RED.some((prefix) => fields.title.startsWith(prefix)))) return [...fyis];
@@ -64,7 +77,7 @@ const create = verb({
     at: { kind: "text", optional: true, describe: "when it happened, an ISO 8601 time; now when left out" },
     by: { kind: "text", optional: true, describe: "who noticed it; the caller when left out" },
     replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated; a research or experiment record's unheard report stays unless named here" },
-    answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers" },
+    answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers; only a voice note of kind question makes it reach him by this alone, so a reply to something he asked inside any other note also takes --reason asked" },
     arc: { kind: "text", optional: true, describe: "the arc to place it on, also where the write lands; refused when its about places it on another arc" },
     reason: { kind: "text", optional: true, describe: REASON_DESCRIBE },
   },

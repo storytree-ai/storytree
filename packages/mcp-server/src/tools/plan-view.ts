@@ -1,6 +1,7 @@
 import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
 import { oversizedSaid } from "@storytree/arc-surface/verbs";
-import { readClaims, readSessions } from "@storytree/session-management";
+import { holdsThrough, readClaims, readSessions } from "@storytree/session-management";
+import { heldThrough } from "@storytree/session-management/tools";
 import { inProject } from "@storytree/library/verbs";
 import { workRecords } from "@storytree/work-records";
 import type { Answer, Call } from "./server.js";
@@ -50,6 +51,7 @@ async function readPlan({ library, log, project, quietMs }: PlanReading, closed:
   const now = Date.now();
   const arcRead = closed === undefined ? workRecords(library).boardArcs({ from: dayOf(now, -1), to: dayOf(now, 1) }) : workRecords(library).closedArcs(closed);
   const [tree, views, claims, inView, decisions] = await Promise.all([library.projectTree(), arcRead, readClaims(log, project, { quietMs }), readSessions(log, project, { quietMs, of: "in-view" }), library.decisions()]);
+  const holds = await holdsThrough(library, claims, tree.stories.flatMap((story) => story.capabilities.map((capability) => capability.id)));
   const closedOn = new Map(views.map((view) => [view.arc.id, view.closed]));
   const arcs = tree.arcs.filter((arc) => closedOn.has(arc.id));
   const priorityOf = new Map(views.map((view) => [view.arc.id, view.arc.fields.priority]));
@@ -57,6 +59,7 @@ async function readPlan({ library, log, project, quietMs }: PlanReading, closed:
   return {
     tree,
     claims,
+    holds,
     shelfOf: shelvesOf(decisions),
     closedOn,
     arcs,
@@ -76,7 +79,9 @@ async function showPlan(reading: PlanReading, closed: DayWindow | undefined, id:
   return sizeOf(full) <= budget ? full : overviewAnswer(plan, head, budget);
 }
 
-function heldBy({ holderOf }: Plan, id: string): string {
+function heldBy({ holderOf, holds }: Plan, id: string): string {
+  const through = holds.get(id);
+  if (through !== undefined) return heldThrough(through);
   const claim = holderOf.get(id);
   return claim === undefined ? "nobody holds it" : `held by ${claim.label} ${claim.session}${claim.holder === "idle" ? " (idle)" : ""}: ${claim.reason}`;
 }

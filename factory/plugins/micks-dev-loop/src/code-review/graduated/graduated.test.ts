@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -9,6 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { GRADUATED_CHECKS, graduatedChecks } from "./graduated.js";
 import * as graduated from "./graduated.js";
+import { COPIED_TO, copiedCheckout, LOST_COPY, MOVED_LIST, NAMES_LOST_COPY, put } from "../testing/copied-checkout.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
@@ -91,6 +92,32 @@ test("22.2 · it reads the checkout alone and writes nothing; without origin/mai
   assert.equal(found.ran, false);
   assert.match(found.ran ? "" : found.reason, /origin\/main/);
   assert.equal(git(at, "status", "--porcelain"), before);
+});
+
+test("22.2 · in a checkout that records a copied folder, where the checks run, no file, staged change or ref differs afterwards", async (t: TestContext) => {
+  const at = await copiedCheckout({ "src/altered.mjs": OLD_TRIP }, { "src/altered.mjs": `${OLD_TRIP}export const added = LIMIT;\n` });
+  t.after(() => removeTemp(at));
+  const pending = `${COPIED_TO}/src/pending.mjs`;
+  write(at, { [pending]: "export const staged = 1;\n" });
+  git(at, "add", "--", pending);
+  write(at, { [pending]: "export const unstaged = 2;\n", "untracked.txt": "untracked\n" });
+  const state = () => ({
+    status: git(at, "status", "--porcelain", "--untracked-files=all", "--ignored"),
+    staged: git(at, "ls-files", "--stage"),
+    head: git(at, "symbolic-ref", "HEAD"),
+    refs: git(at, "for-each-ref"),
+    files: readdirSync(at, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.relative(at, path.join(entry.parentPath, entry.name)))
+      .filter((file) => file.split(path.sep)[0] !== ".git")
+      .sort()
+      .map((file) => [file, readFileSync(path.join(at, file), "utf8")]),
+  });
+  const before = state();
+
+  assert.deepEqual(graduatedChecks(at), { ran: true, trips: [{ check: "self-equal-assertion", file: `${COPIED_TO}/src/altered.mjs`, line: 3 }] });
+
+  assert.deepEqual(state(), before);
 });
 
 test("22.1 · a self-equal assertion written inside a string is not a trip, though a regex literal holding a quote comes before it", (t: TestContext) => {
@@ -3230,4 +3257,19 @@ test("22.14 · the escape's own instance: the agent runner's launch.test.mjs as 
     ran: true,
     trips: [42, 64, 183, 210].map((line) => ({ check: "non-excluding-lock", file: "plugins/micks-agent-runner/src/launch.test.mjs", line })),
   });
+});
+
+test("22.20 · in a folder recorded as copied, of two files that each trip a check only the one altered since the copy is checked; when the checkout lacks the copied files the checks do not run and the reason names the commit, the folder and the command", async (t: TestContext) => {
+  const theirs = { "src/copied.mjs": OLD_TRIP, "src/altered.mjs": OLD_TRIP };
+  const at = await copiedCheckout(theirs, { ...theirs, "src/altered.mjs": `${OLD_TRIP}export const added = LIMIT;\n` });
+  t.after(() => removeTemp(at));
+
+  assert.deepEqual(graduatedChecks(at), { ran: true, trips: [{ check: "self-equal-assertion", file: `${COPIED_TO}/src/altered.mjs`, line: 3 }] });
+
+  put(at, { [MOVED_LIST]: JSON.stringify([LOST_COPY]) });
+  git(at, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "lost");
+  const lost = graduatedChecks(at);
+  assert.equal(lost.ran, false, JSON.stringify(lost));
+  const reason = lost.ran ? "" : lost.reason;
+  for (const named of NAMES_LOST_COPY) assert.ok(reason.includes(named), `the reason names ${named}: ${reason}`);
 });

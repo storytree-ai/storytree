@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { SchemaRecord } from "../../records/index.js";
-import { amid, type Write } from "../../work/in-flight/testing/amid.js";
-import { memory, postgres, type Backend, type Library } from "../../work/in-flight/testing/pending-changes.js";
+import { amid, type Write } from "../../testing/amid.js";
+import { memory, postgres, type Backend, type Instance, type Library } from "../../testing/instances.js";
 
 interface Case {
   readonly holder: string;
   readonly added: string;
-  readonly operate: Write;
+  readonly operate: Write<Instance>;
   readonly stored: readonly string[];
   readonly face: readonly string[];
 }
@@ -19,8 +19,8 @@ async function addingAtEveryReadOfTheHolder(backend: Backend, arrange: (library:
     try {
       const { holder, added, operate, stored, face } = await arrange(library);
       let linked = false;
-      const idle: Write = async () => {};
-      const link: Write = (_, other) => {
+      const idle: Write<Instance> = async () => {};
+      const link: Write<Instance> = (other) => {
         linked = true;
         return other.records.inOneWrite(async () => {
           const held = (await other.records.get(holder)) as SchemaRecord<"capability">;
@@ -28,7 +28,7 @@ async function addingAtEveryReadOfTheHolder(backend: Backend, arrange: (library:
         });
       };
 
-      await amid(library, holder, operate, [...Array<Write>(earlier).fill(idle), link]);
+      await amid(library, holder, operate, [...Array<Write<Instance>>(earlier).fill(idle), link]);
 
       if (!linked) {
         assert.ok(earlier > 0, "the link was added at least once");
@@ -57,7 +57,7 @@ for (const backend of [memory, postgres]) {
       const { here, there, capability } = await planned(library);
       const [dropped, taken, added] = [await capability("1 · Send", there), await capability("2 · Queue", there), await capability("3 · Bounce", there)];
       const holder = await capability("4 · Form", here, [dropped]);
-      return { holder, added, operate: (_, one) => one.work.editCapability(holder, { dependsOn: [taken] }), stored: [taken, added], face: [taken, added] };
+      return { holder, added, operate: (one) => one.work.editCapability(holder, { dependsOn: [taken] }, { read: { dependsOn: [dropped] } }), stored: [taken, added], face: [taken, added] };
     });
   });
 
@@ -66,7 +66,7 @@ for (const backend of [memory, postgres]) {
       const { here, there, elsewhere, capability } = await planned(library);
       const [beside, ahead, added] = [await capability("1 · Fields", here), await capability("2 · Send", there), await capability("3 · Invoice", elsewhere)];
       const holder = await capability("4 · Form", here, [beside, ahead]);
-      return { holder, added, operate: (_, one) => one.work.editCapability(holder, { story: there }), stored: [beside, added], face: [beside, ahead, added] };
+      return { holder, added, operate: (one) => one.work.editCapability(holder, { story: there }), stored: [beside, added], face: [beside, ahead, added] };
     });
   });
 
@@ -75,7 +75,7 @@ for (const backend of [memory, postgres]) {
       const { here, there, elsewhere, capability } = await planned(library);
       const [moved, ahead, added] = [await capability("1 · Fields", here), await capability("2 · Send", there), await capability("3 · Queue", there)];
       const holder = await capability("4 · Form", here, [moved, ahead]);
-      return { holder, added, operate: (_, one) => one.work.editCapability(moved, { story: elsewhere }), stored: [moved, ahead, added], face: [moved, ahead, added] };
+      return { holder, added, operate: (one) => one.work.editCapability(moved, { story: elsewhere }), stored: [moved, ahead, added], face: [moved, ahead, added] };
     });
   });
 
@@ -85,7 +85,7 @@ for (const backend of [memory, postgres]) {
       const [beside, ahead, added] = [await capability("1 · Fields", here), await capability("2 · Send", there), await capability("3 · Queue", there)];
       const holder = await capability("4 · Form", here);
       await library.records.edit(holder, { dependsOn: [beside, ahead] });
-      return { holder, added, operate: (_, one) => one.work.moveDependsOnToEdges(), stored: [ahead, added], face: [beside, ahead, added] };
+      return { holder, added, operate: (one) => one.work.moveDependsOnToEdges(), stored: [ahead, added], face: [beside, ahead, added] };
     });
   });
 }

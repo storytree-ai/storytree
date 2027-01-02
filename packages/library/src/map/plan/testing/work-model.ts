@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
 import { connect, LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../../../project/index.js";
-import { DependencyLoopError, MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type RecordEnvelope, type RecordType, type Transactions } from "../../../records/index.js";
+import { DependencyLoopError, handedStoryKinds, MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, withStoryKinds, type RecordEnvelope, type RecordType, type Transactions } from "../../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";
 import { WorkModel } from "../index.js";
 
@@ -24,7 +23,7 @@ const memory: Backend = {
   label: "memory",
   async open() {
     const transactions = new MemoryTransactions();
-    const records = new SchemaRecords(transactions, LIBRARY_SCHEMA);
+    const records = new SchemaRecords(transactions, withStoryKinds(LIBRARY_SCHEMA, handedStoryKinds()));
     return { work: new WorkModel(records), records, transactions, cleanup: async () => {} };
   },
 };
@@ -57,21 +56,6 @@ export const NO_STORY = "story_000000000000";
 export const NO_CAPABILITY = "capability_000000000000";
 
 export const UNSTORABLE = ["story_\u0000", "story_\uD83C"];
-
-export type Contract = (number: string, title: string, body: (library: Library) => Promise<void>) => void;
-
-export function contractOn(backend: Backend): Contract {
-  return (number, title, body) => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-}
 
 export async function assertCreated(
   transactions: Transactions,

@@ -13,7 +13,7 @@ test("3.2 from the guide, checking a folder whose connection is incomplete shows
   mkdirSync(folder);
   let picked: string | undefined;
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(dir, "home"), chooseFolder: async () => picked, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(dir, "home"), chooseFolder: async () => picked, copyText: unused, library: () => { throw new Error("not used here"); } });
 
   assert.equal(await help.checkSetupFolder(), null);
   picked = folder;
@@ -36,7 +36,7 @@ test("8.45 from the guide, checking a folder names each plugin in this computer'
   plugin("ci-health", {});
   writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "stand-ins": { "ci-health": "ci-health" } }));
   const unused = async () => { throw new Error("not used here"); };
-  const help = setupHelpActions({ licenseFile: "", storytreeHome: home, chooseFolder: async () => dir, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
+  const help = setupHelpActions({ licenseFile: "", storytreeHome: home, chooseFolder: async () => dir, copyText: unused, library: () => { throw new Error("not used here"); } });
 
   const factory = ((await help.checkSetupFolder()) ?? []).filter((line) => line.check === "factory");
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -20,7 +20,7 @@ async function problemsAt(root) {
   return bareTestHarnessProblems(root);
 }
 
-async function problemsOf(t, files) {
+async function problemsOf(t, files, deleted = []) {
   const root = mkdtempSync(path.join(tmpdir(), "bare-test-harness-"));
   t.after(() => removeTemp(root));
   for (const [file, text] of Object.entries(files)) {
@@ -29,6 +29,7 @@ async function problemsOf(t, files) {
   }
   execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   execFileSync("git", ["add", "-A"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  for (const file of deleted) rmSync(path.join(root, file));
   return problemsAt(root);
 }
 
@@ -207,4 +208,12 @@ test(`14.19 · pnpm lint's RULES include a rule named bare-test-harness whose pr
 test(`14.19 · bareTestHarnessProblems finds no problem in this checkout's own .github/workflows (${ESCAPE})`, async () => {
   const root = fileURLToPath(new URL("../../../..", import.meta.url));
   assert.deepEqual(await problemsAt(root), []);
+});
+
+test("14.21 · bareTestHarnessProblems returns exactly the kept workflow's problem when another tracked offending workflow is deleted from disk and the deletion is not staged", async (t) => {
+  const offending = ciYml(`node --import tsx ${HARNESS}`);
+  const files = { ...REPOSITORY_FILES, ".github/workflows/archived.yml": offending, ".github/workflows/ci.yml": offending };
+  const problems = await problemsOf(t, files, [".github/workflows/archived.yml"]);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assertRefuses(problems[0], { workflow: "ci.yml", job: "platforms", at: HARNESS });
 });

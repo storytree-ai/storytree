@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
-import { byCreation, type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { entryOf, healthId, verdictOf, type HealthEntry, type OpenIncrement, type OpenWait } from "../../map/index.js";
+import { byCreation, type FieldsOf, liveRecord, type SchemaRecord, type RecordStore, type WriteOptions } from "../../records/index.js";
+import { entryOf, healthId, verdictOf, type HealthEntry } from "../../map/index.js";
+import type { OpenIncrement, OpenWait } from "../in-flight/work-in-flight-types.js";
 import type { WorkInFlight } from "../in-flight/work-in-flight.js";
 import type { Holds } from "../in-flight/waits.js";
 import { beingDone, NO_HOLDS } from "../routing.js";
@@ -31,10 +32,10 @@ export type TellingFlight = Pick<WorkInFlight, "releaseOnVerdict" | "holds" | "c
 const VERDICT_TITLES = ["Red: ", "Green again: ", "Still red after a fix: "];
 
 export class VerdictTelling {
-  readonly #records: SchemaRecords;
+  readonly #records: RecordStore;
   readonly #flight: TellingFlight | undefined;
 
-  constructor(records: SchemaRecords, flight?: TellingFlight) {
+  constructor(records: RecordStore, flight?: TellingFlight) {
     this.#records = records;
     this.#flight = flight;
   }

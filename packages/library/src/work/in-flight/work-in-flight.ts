@@ -1,11 +1,12 @@
-import { byCreation, checkReference, checkReferences, type FieldsOf, inTurn, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { Knowledge } from "../../knowledge/index.js";
+import { byCreation, checkReference, checkReferences, declaredEdit, type FieldsOf, inTurn, type ListChanges, liveRecord, SchemaError, type RecordStore, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 import * as overlap from "./capability-overlap.js";
+import * as routing from "./routed-capabilities.js";
 import { handedClosingSteps } from "./closing-steps.js";
 import { checkArcRules, checkMovedListing, checkReadOnlyListing } from "./read-only-work.js";
 import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
+import { askedSomething } from "../questions/message-links.js";
 import { heldOnOpen, type Change, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
 import * as ruleRetirements from "../questions/rule-retirements.js";
 import type { QuestionRetiredByRule, RuleRetirement } from "../questions/rule-retirements.js";
@@ -13,7 +14,7 @@ import * as waits from "./waits.js";
 import * as waitWrites from "./wait-writes.js";
 import { WorkModel, type ProjectTree } from "../../map/index.js";
 import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdict-telling.js";
-import type { OpenIncrement, HealthEntry } from "../../map/index.js";
+import type { HealthEntry, PartWork, VerdictReactions } from "../../map/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
 import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, outcomeOf, rank, refuseUneditable, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type Overtake, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
@@ -21,26 +22,24 @@ import { checkOvertakes, overtakingAtClose } from "./overtaking.js";
 import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snapshot, type IncrementField } from "./work-snapshot.js";
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
-export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, Overtake, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
+export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, OpenWait, Overtake, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
 export type { AppliedPending, NewRecord, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
 
-const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
+const VOICE_NOTE = /\bvoice\.note_[0-9a-f]{12}\b/g;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
-export class WorkInFlight {
-  readonly #records: SchemaRecords;
+export class WorkInFlight implements VerdictReactions {
+  readonly #records: RecordStore;
   readonly #work: WorkModel;
   readonly #project: string | undefined;
   readonly #serially = inTurn();
-  readonly #knowledge: Knowledge;
   readonly #telling: VerdictTelling;
 
-  constructor(records: SchemaRecords, work: WorkModel = new WorkModel(records), project?: string) {
+  constructor(records: RecordStore, work: WorkModel = new WorkModel(records), project?: string) {
     this.#records = records;
     this.#work = work;
     this.#project = project;
-    this.#knowledge = new Knowledge(records);
     this.#telling = new VerdictTelling(records, this);
   }
 
@@ -48,8 +47,16 @@ export class WorkInFlight {
     return this.#telling.afterVerdict(contractId, earlier, entry, write, options);
   }
 
-  openWork(owners: ReadonlyMap<string, string>): Promise<Map<string, OpenIncrement[]>> {
-    return this.#telling.openWork(owners);
+  async openWork(owners: ReadonlyMap<string, string>): Promise<Map<string, PartWork>> {
+    return new Map([...(await this.#telling.openWork(owners))].map(([capability, openWork]) => [capability, { openWork }]));
+  }
+
+  routed(): Promise<Set<string>> {
+    return routing.routedCapabilities(this.#records);
+  }
+
+  async parked(): Promise<Map<string, PartWork>> {
+    return new Map([...(await this.parkedCapabilities())].map(([capability, parkedOn]) => [capability, { parkedOn }]));
   }
 
   tellUntold(from: string, options?: WriteOptions): Promise<ToldTurn[]> {
@@ -161,15 +168,26 @@ export class WorkInFlight {
     return (await this.#records.select("question", ["links"])).some((question) => Date.parse(question.createdAt) > opened && (question.fields.links ?? []).some((link) => own.has(link)));
   }
 
+  async #firstAsked(ids: readonly string[]): Promise<string | undefined> {
+    for (const id of ids) if (await askedSomething(this.#records, id)) return id;
+    return undefined;
+  }
+
+  async #reported(text: string, made: string): Promise<boolean> {
+    const reports = await Promise.all((text.match(RESEARCH) ?? []).map((id) => this.#records.get(id)));
+    return reports.some((report) => report !== null && JSON.stringify(report.fields).includes(made));
+  }
+
   async #offerFindings(increment: SchemaRecord<"increment">, close: CloseInput, options?: WriteOptions, bornClosed = false): Promise<void> {
     const { id, fields } = increment;
     if (close.disposition !== "landed" || close.pr !== undefined || close.note === undefined) return;
+    if (fields.waitsFor?.some(({ releaser }) => releaser === "owner")) return;
     const from = [fields.body, ...(fields.links ?? [])].join("\n");
-    if (!FROM_HIS_ANSWER.test(from)) return;
     if ((close.note.match(QUESTION) ?? []).some((question) => !from.includes(question))) return;
     if (!bornClosed && (await this.#askedSince(increment))) return;
-    const answers = from.match(/\bvoice\.note_[0-9a-f]{12}\b/)?.[0];
-    await this.#records.create("fyi", { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), ...(answers === undefined ? {} : { answers }) }, options);
+    const answers = await this.#firstAsked(from.match(VOICE_NOTE) ?? []);
+    if (answers === undefined || (await this.#reported(`${from}\n${close.note}`, bornClosed ? answers : id))) return;
+    await this.#records.create("fyi", { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), answers }, options);
   }
 
   correctIncrementClosure(id: string, close: CloseInput, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
@@ -205,9 +223,13 @@ export class WorkInFlight {
     });
   }
 
-  editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+  editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"increment"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => this.#editIncrement(id, change, options)));
+  }
+
+  #editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
     const reading = typeof change !== "function" && change.appendBody !== undefined ? () => change : change;
-    return this.#serially(() => questions.changing(this.#records, reading, async (fieldsFrom) => {
+    return questions.changing(this.#records, reading, async (fieldsFrom) => {
       if (typeof change !== "function") refuseUneditable(change);
       const increment = await liveRecord(this.#records, id, ["increment"]);
       if (increment === null) return null;
@@ -223,7 +245,7 @@ export class WorkInFlight {
       await this.#checkLeftOut(edit.leavesOut, increment.fields.arc);
       await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...edit });
       return (await this.#records.edit(id, edit, options)) as SchemaRecord<"increment"> | null;
-    }, options?.signal));
+    }, options?.signal);
   }
 
   pendChange(id: string, change: PlanChange, options?: pending.PendOptions): Promise<Pended | null> {
@@ -311,8 +333,8 @@ export class WorkInFlight {
     return this.#serially(() => questions.renewQuestion(this.#records, id, options));
   }
 
-  editQuestion(id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
-    return this.#serially(() => questions.editQuestion(this.#records, id, change, options));
+  editQuestion(id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"question"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => questions.editQuestion(this.#records, id, change, options)));
   }
 
   linkNamedEvidence(id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
@@ -402,29 +424,17 @@ export class WorkInFlight {
   }
 
   retire(id: string, reason: string, options?: WriteOptions): Promise<void> {
-    return this.#serially(() => this.#retire(id, reason, options));
+    return this.guarded(id, () => this.#work.retire(id, reason, options));
   }
 
-  readonly #retireOne: pending.Retire = (id, reason, options) => this.#retire(id, reason, options);
-
-  async #retire(id: string, reason: string, options?: WriteOptions): Promise<void> {
-    const record = await liveRecord(this.#records, id, ["question", "capability"]);
-    if (record?.type === "question") await questions.refuseRetiringHeld(this.#records, id);
-    if (record?.type === "capability") {
-      const capabilities = await this.#records.select("capability", ["dependsOn"]);
-      const live = new Set(capabilities.map((capability) => capability.id));
-      const byEdge = (await this.#records.list("edge")).filter((edge) => edge.fields.to === id && live.has(edge.fields.from)).map((edge) => edge.fields.from);
-      const dependents = [...new Set([...capabilities.filter((capability) => capability.fields.dependsOn?.includes(id) === true).map((capability) => capability.id), ...byEdge])];
-      if (dependents.length > 0) throw new questions.RetireRefusedError(id, dependents, "dependsOn");
-      const covers = await this.#knowledge.frontCovers(id);
-      if (covers.length > 0) throw new questions.RetireRefusedError(id, covers.map((cover) => cover.id), "frontCoverOf");
-      for (const edge of await this.#records.list("edge")) {
-        if (edge.fields.from === id) await this.#records.retire(edge.id, reason, options);
-      }
-    }
-    await this.#records.retire(id, reason, options);
+  guarded(id: string, retire: () => Promise<void>): Promise<void> {
+    return this.#serially(async () => {
+      if ((await liveRecord(this.#records, id, ["question"])) !== null) await questions.refuseRetiringHeld(this.#records, id);
+      await retire();
+    });
   }
 
+  readonly #retireOne: pending.Retire = (id, reason, options) => this.#work.retire(id, reason, options);
 
   createArc(arc: NewArc, options?: WriteOptions & { readonly id?: string; readonly onlyIfNew?: boolean }): Promise<SchemaRecord<"arc">> {
     return this.#serially(async () => {
@@ -434,8 +444,12 @@ export class WorkInFlight {
     });
   }
 
-  editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
-    return this.#serially(() => questions.changing(this.#records, change, async (fieldsFrom) => {
+  editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"arc"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => this.#editArc(id, change, options)));
+  }
+
+  #editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
+    return questions.changing(this.#records, change, async (fieldsFrom) => {
       const arc = await liveRecord(this.#records, id, ["arc"]);
       if (arc === null) return null;
       const fields = fieldsFrom(arc.fields);
@@ -443,7 +457,7 @@ export class WorkInFlight {
       await checkReferences(this.#records, "links", fields.links, "record");
       if (fields.rules !== undefined && fields.rules !== arc.fields.rules) await checkArcRules(this.#records, id, fields.rules);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc"> | null;
-    }, options?.signal));
+    }, options?.signal);
   }
 
   async arcsFor(storyId: string): Promise<SchemaRecord<"arc">[]> {
@@ -573,26 +587,8 @@ export class WorkInFlight {
     });
   }
 
-  async parkedCapabilities(at: Date = new Date()): Promise<Map<string, ParkedOn[]>> {
-    const [arcs, increments, questions] = await Promise.all([
-      this.#records.select("arc", ["title", "waits", "parked", "parkedUntil"]),
-      this.#records.select("increment", ["arc", "status", "waits", "waitsFor", "heldOn", "outcome", "capabilities"]),
-      this.#records.select("question", ["arc", "lifecycle"]),
-    ]);
-    const of = <T extends { fields: { arc: string } }>(records: readonly T[], arc: string): T[] => records.filter((record) => record.fields.arc === arc);
-    const parked = new Map(arcs.filter((arc) => arcState(arc, of(increments, arc.id).sort(byCreation), of(questions, arc.id), at) === "parked").map((arc) => [arc.id, arc.fields.title]));
-    const named = new Map<string, { arcs: ParkedOn[]; asks: boolean }>();
-    for (const increment of [...increments].sort(byCreation)) {
-      if (increment.fields.status === "closed") continue;
-      const title = parked.get(increment.fields.arc);
-      const asks = title === undefined || noteWaits(increment.fields.waitsFor, at).some(({ releaser, holds }) => holds && releaser === "owner") || heldOnOpen(increment, questions).length > 0;
-      for (const capability of increment.fields.capabilities ?? []) {
-        const seen = named.get(capability) ?? { arcs: [], asks: false };
-        if (title !== undefined && !seen.arcs.some(({ arc }) => arc === increment.fields.arc)) seen.arcs.push({ arc: increment.fields.arc, title });
-        named.set(capability, { arcs: seen.arcs, asks: seen.asks || asks });
-      }
-    }
-    return new Map([...named].flatMap(([capability, { arcs, asks }]) => (asks ? [] : [[capability, arcs] as const])));
+  parkedCapabilities(at: Date = new Date()): Promise<Map<string, ParkedOn[]>> {
+    return routing.parkedCapabilities(this.#records, at);
   }
 
   async #snapshot(fields: readonly IncrementField[] = FACT_FIELDS): Promise<Snapshot> {

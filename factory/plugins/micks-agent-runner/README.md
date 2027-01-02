@@ -24,14 +24,19 @@ What is his, on top of the copy:
 - **The laptop's hand-over over ssh to the box**: `node src/watch.mjs handover <pr> <increment>` from the laptop runs
   this plugin's `watch.mjs hand` on the box (`factory/plugins/micks-agent-runner/src` of the box's
   checkout), in that checkout.
+- **A cloud lane** reads `src/pool-brief-cloud.md`, then `src/pool-brief.md` beside it for a build (a question prep reads
+  the first alone). While the library is out it waits with `src/library-wait.mjs`, and after an hour leaves its report
+  with `src/lane-report.mjs`.
 - **The cloud lanes' reports**, `src/lane-reports.mjs` (ADR-1628 D2): the box's dispatcher looks in the
   `<project_id>-lane-reports` bucket at most every 5 minutes, with the box's own Google login (a service account's key
   at `~/.config/gcloud/application_default_credentials.json`), and records each report once, quoted as data, on its
   increment and on its lane's row in `pool-cloud.json`. It deletes nothing (the bucket's lifecycle rule does), and `src/health.mjs` says how
   collecting stands.
+- **A run's own folder**, its log's path with `.log` replaced by `.texts`: named at the head of its brief, for the text it
+  will publish, and kept when the lane ends.
 - **The lanes folder's sweep**, `src/sweep.mjs`: deletes a lane's logs and sessions (`pool-`, `night-`, `mintlib-`, `gate-`) unchanged
   for 30 days, gzips a lane `.log` unchanged for a day, caps `factory-health/timer.log` at 10 MiB and keeps everything else;
-  `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps (a dry run prints and changes nothing);
+  `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps the configured lanes folder, or `<dir>` (a dry run prints and changes nothing);
   `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer. `--help` prints the usage, and any other
   argument, or a `--lanes` with no folder, is refused with it; neither changes anything.
 - **The GitHub token helper**, `src/token-helper.mjs`, installed by `box/token-helper/install.sh` as a fixed copy
@@ -63,13 +68,18 @@ machine of Mick's with neither runs on `box/agent-pool.json`. Every field may be
 machine reading the file.
 
 - `machine`: the ssh host the pool runs on, which a hand-over from any other machine reaches; none, and a hand-over works
-  only on the pool's own machine (or through the library). A machine file that names none takes the box's `machine` and
-  `machineCheckout`; a file `AGENT_POOL_CONFIG` names is read as it is.
+  only on the pool's own machine (or through the library). A machine file that names none takes the box's `machine`,
+  `machineCheckout` and `machineUser`, keeping its own `machineCheckout` or `machineUser` where it names one; a file
+  `AGENT_POOL_CONFIG` names is read as it is.
 - `checkout`: the shared checkout every lane's worktree is cut from and the watcher runs from; by default the storytree
   repository this plugin stands in (in a factory clone, the one its `storytree` link names).
 - `machineCheckout`: the pool's checkout on `machine`, as written there (its own `~`), where a hand-over over ssh runs; by
   default `checkout`.
-- `lanes`: the folder of briefs, logs, hand-offs and the pool's controls; by default `~/.storytree/agent-pool`.
+- `machineUser`: who a hand-over over ssh signs in to `machine` as; by default, or empty, ssh's own user. Set it in the
+  machine's own `~/.storytree/agent-pool.json` (or the file `AGENT_POOL_CONFIG` names), which the ssh command question
+  prep prints off the box reads too, and which is all that command reads.
+- `lanes`: the folder of briefs, logs, hand-offs and the pool's controls; by default `~/.storytree/agent-pool`. The box's
+  scripts and units ask `node src/lanes-folder.mjs` for it.
 - `briefs`: a folder whose `pool-brief*.md`, where it holds one, a lane is briefed with in place of the one in `src/`; by
   default none.
 - `addDirs`: folders each engine may write besides its worktree (the lanes folder is always one).
@@ -225,5 +235,5 @@ loop with `pool-stop` in the lanes folder, as on the box. Their tests (10.1, 10.
 a stand-in node and are skipped off Windows.
 
 The machine file the registration writes names no box, so this plugin's pool-config.mjs gives a machine file naming
-none the box from `box/agent-pool.json` (machine and machineCheckout): the laptop's hand-over reaches the box with no
-hand-written config.
+none the box from `box/agent-pool.json` (machine, machineCheckout and machineUser): the laptop's hand-over reaches the
+box with no hand-written config.

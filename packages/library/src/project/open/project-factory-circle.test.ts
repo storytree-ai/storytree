@@ -7,8 +7,7 @@ import { createReader, databaseOf, withStorytree } from "../../testing/project-l
 import { beforeQuery, deleteDatabaseUnder, dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
 import { FactoryCircle, type InheritedRecords } from "./factory.js";
-import { amid } from "../../work/in-flight/testing/amid.js";
-import type { Library } from "../../work/in-flight/testing/pending-changes.js";
+import { amid } from "../../testing/amid.js";
 import type { FieldsOf, RecordType } from "../../records/index.js";
 
 test("1.35 a project records whether it is the user's factory or a product naming its factory, and refuses to be both (ADR-1040)", async () => {
@@ -287,8 +286,8 @@ test("1.65 · Adding to or removing from a list of a record a product only inher
       return other.openProject(product);
     };
     try {
-      await amid({ another } as unknown as Library, reviewer.id, (_, one) => one.records.edit(reviewer.id, {}, { add: { context: [second.id] } }), [
-        (_, two) => two.records.inOneWrite(() => two.records.edit(reviewer.id, {}, { add: { context: [third.id] } })),
+      await amid({ another }, reviewer.id, (one) => one.records.edit(reviewer.id, {}, { add: { context: [second.id] } }), [
+        (two) => two.records.inOneWrite(() => two.records.edit(reviewer.id, {}, { add: { context: [third.id] } })),
       ]);
 
       const theirs = await another();
@@ -632,5 +631,38 @@ test("1.66 · a product project already open whose factory is then deleted reads
     for (const record of own) assert.deepEqual(await built.records.get(record.id), record);
     await built.records.retire(theirs[0].id, "not part of this product");
     assert.deepEqual(await built.records.history({ id: theirs[0].id }), []);
+  });
+});
+
+test("2.37 · in a product that has a factory, one write that read nothing is refused setting whole a list on the product's own record or on one it inherits, naming the record and field and writing nothing; after a get of the record in that write, the list is set", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const role = (title: string) => ({ title, description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: ["principle_000000000001"], tools: "All", workflow: "Build it." });
+    const inherited = await made.records.create("agent", role("builder"));
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    await before.close();
+    const built = await storytree.openProject(product);
+    const own = await built.records.create("agent", role("reviewer"));
+    const set = { context: ["principle_000000000002"] };
+
+    for (const [whose, record, stored] of [["the product's own", own, ["created"]], ["inherited from the factory", inherited, []]] as const) {
+      await assert.rejects(
+        built.records.inOneWrite(() => built.records.edit(record.id, set)),
+        (error: unknown) => error instanceof Error && error.message.includes(record.id) && error.message.includes("context"),
+        `a record ${whose}, read by no one in the write`,
+      );
+      assert.deepEqual((await built.records.get(record.id))?.fields, record.fields, `a record ${whose} is as it was`);
+      assert.deepEqual((await built.records.history({ id: record.id })).map((entry) => entry.action), stored, "nothing was written");
+
+      await built.records.inOneWrite(async () => {
+        await built.records.get(record.id);
+        await built.records.edit(record.id, set);
+      });
+      assert.deepEqual((await built.records.get(record.id))?.fields, { ...record.fields, ...set }, `a record ${whose}, read in the write`);
+    }
+    assert.deepEqual(await made.records.get(inherited.id), inherited, "the factory's record is as it was");
   });
 });

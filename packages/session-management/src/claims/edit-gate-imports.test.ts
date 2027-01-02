@@ -302,9 +302,9 @@ test("5.41 one yes from the user covers an increment's edits to imported code: g
       assert.equal(await recordPromptYes(as, checkout, files("app/stats/chart.tsx"), imports), undefined, "an edit that was not asked about records nothing");
       assert.equal(await gate("lib/util.ts"), "imported", "a file no listed capability covers is still refused");
 
-      await workRecords(library).editIncrement(mine, { capabilities: [stats, nav] });
+      await workRecords(library).editIncrement(mine, { capabilities: [stats, nav] }, { read: { capabilities: [stats] } });
       assert.equal(await gate("components/nav/menu.tsx"), "ask", "a capability listed after the yes is asked again");
-      await library.editCapability(stats, { covers: ["app/stats", ".env.local"] });
+      await library.editCapability(stats, { covers: ["app/stats", ".env.local"] }, { read: { covers: ["app/stats"] } });
       assert.equal(await gate(".env.local"), "ask", "a cover widened after the yes is asked again");
       assert.equal(await gate("app/stats/page.tsx"), undefined, "what it covered at the yes stays allowed");
 

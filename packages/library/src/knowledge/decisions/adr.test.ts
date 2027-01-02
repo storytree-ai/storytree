@@ -589,8 +589,7 @@ test("31.20 · decision(id) carries supersededInPart, each accepted decision sup
   const bounces = await records.create("decision", { status: "accepted", title: "Bounces are dropped", text: "Drop them.", narrows: [queue.id] });
   t.mock.timers.tick(1);
   await records.create("decision", { status: "proposed", title: "Bounces are kept", text: "Keep them.", supersedesClauses: [{ decision: queue.id, clauses: ["D3"] }] });
-  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [queue.id] });
+  const note = await library.defineTerm({ term: "Queue", meaning: "Mail waiting to go.", links: [queue.id] });
   const settled = await fileSlip(library, "Mail sent inline", { state: "done", settledBy: queue.id });
 
   const view = await library.decision(queue.id);
@@ -603,7 +602,7 @@ test("31.20 · decision(id) carries supersededInPart, each accepted decision sup
   const file = readFileSync(path.join(folder, "queue.md"), "utf8");
   const readOnly = file.slice(file.indexOf("# read only"), file.indexOf("\n---\n", 4)).split("\n");
   assert.ok(readOnly.includes(`superseded-in-part: ${JSON.stringify(inPart)}`), `a read-only superseded-in-part line:\n${file}`);
-  assert.ok(readOnly.includes(`linked-from: ${JSON.stringify([increment.id, settled.id].sort())}`), `a read-only linked-from line, in id order:\n${file}`);
+  assert.ok(readOnly.includes(`linked-from: ${JSON.stringify([note.id, settled.id].sort())}`), `a read-only linked-from line, in id order:\n${file}`);
 
   const { cursor } = await library.changesSince(0);
   const pushed = await verbOf("push").act({ decision: queue.id, file: "queue.md" }, here, WORDS);
@@ -630,7 +629,7 @@ test("31.23 · decisionLinkChanges and `adr changes` count, per UTC day and in t
   assert.deepEqual((await library.decisionLinkChanges(span)).total, { ...none, added: 3, decisions: 3 }, "three decision links added on creation, the story link not counted");
 
   await library.editNote(old.id, { justifications: { [log.id]: "Follow it for where bounces are logged." } } as never, b);
-  await library.editNote(signed.id, { supersedesClauses: [{ decision: hand.id, clauses: ["D1", "D2"] }] } as never, a);
+  await library.editNote(signed.id, { supersedesClauses: [{ decision: hand.id, clauses: ["D1", "D2"] }] } as never, { ...a, read: { supersedesClauses: [{ decision: hand.id, clauses: ["D1"] }] } });
   await library.editNote(queue.id, { text: "Queue it, always." }, b);
   await library.pruneLink(retries.id, queue.id, "The queue rule moved.", a);
   assert.equal((await library.decisionLinkChanges(span)).total.pruned, (await library.archivedLinks()).length, "pruned equals the archive's entries");

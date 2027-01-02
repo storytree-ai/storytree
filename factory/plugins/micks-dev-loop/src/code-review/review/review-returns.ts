@@ -20,6 +20,16 @@ export const OUT_OF_KIND_CHECK = {
   question: "Does any file in this slice do the other kind's work: production logic in a testing/ helper or fixture, or a test-only fake kept among the production sources? Name the file, the line and the agent it goes to, \"to\": \"builder\" for code to move into production, \"test-writer\" for test code to move into the tests.",
 } as const;
 
+export const UNNAMED_DEFECT_CHECK = {
+  id: "unnamed-defect",
+  title: "Unnamed defect",
+  question: "Did you see a defect in this slice that no other check in this brief names: a failure you can state? Name the file, the line and, in \"fails\", the input or state that makes the code fail. Something you would only prefer done otherwise is no hit.",
+} as const;
+
+export function hitWords({ found, fails }: { readonly found: string; readonly fails?: string }): string {
+  return named(fails) ? `${found}; fails on: ${fails}` : found;
+}
+
 export function rulesCheck(rules: NonNullable<Brief["rules"]>, slice: Brief["slice"]): Brief["checks"][number][] {
   if (rules.arc === undefined && rules.increment === undefined) return [];
   const [judged, place] = slice === "plan"
@@ -147,7 +157,7 @@ export function sameAnswers(a: ReviewReturn, b: ReviewReturn): boolean {
 }
 
 export function repeats(review: ReviewReturn, hit: HitRow): boolean {
-  return review.checks.some(({ check, hits = [] }) => check === hit.check && hits.some(({ file, line, found }) => file === hit.file && line === hit.line && found === hit.found));
+  return review.checks.some(({ check, hits = [] }) => check === hit.check && hits.some((one) => one.file === hit.file && one.line === hit.line && hitWords(one) === hit.found));
 }
 
 function answeredIn(problems: string[], what: string, wanted: readonly (string | number)[], given: readonly (string | number)[], required: boolean | ((id: string | number) => boolean) = true): void {
@@ -222,8 +232,9 @@ export function refusals(brief: Brief, review: ReviewReturn): string[] {
     || (brief.readings ?? []).includes(file);
   const answered = (what: string, wanted: readonly (string | number)[], given: readonly (string | number)[], required: boolean | ((id: string | number) => boolean) = true): void => answeredIn(problems, what, wanted, given, required);
   answered("contract", brief.contracts.map(({ id }) => id), (review.contracts ?? []).map(({ contract }) => contract), (id) => (brief.answer === undefined ? brief.empty !== true : brief.answer.includes(String(id))));
-  for (const { check, hits = [], named = [] } of review.checks ?? []) {
-    for (const { file, line, found, part, to } of hits) {
+  for (const { check, hits = [], named: places = [] } of review.checks ?? []) {
+    for (const { file, line, found, part, to, fails } of hits) {
+      if (check === UNNAMED_DEFECT_CHECK.id && !named(fails)) problems.push(`check ${check}'s hit at ${file}:${line} does not say how the code fails: give "fails", the input or state that makes it fail`);
       if (check === OUT_OF_KIND && !AGENTS.includes(to as Agent)) problems.push(`check ${check}'s hit at ${file}:${line} names ${to === undefined ? "no agent" : `"${to}"`} to go to: give "to", "builder" for code to move into production or "test-writer" for test code to move into the tests`);
       if (typeof file !== "string" || file.trim() === "") problems.push(`check ${check} has a hit with no file`);
       if (part !== undefined && !trialParts(brief.checks.find(({ id }) => id === check)).includes(part)) problems.push(`check ${check}'s hit at ${file}:${line} names the part "${part}", which is no part of it on trial`);
@@ -232,7 +243,7 @@ export function refusals(brief: Brief, review: ReviewReturn): string[] {
       if (typeof file === "string" && !brief.packages.includes(hitPackage(brief, file))) problems.push(`check ${check}'s hit at ${file}:${line} is in package ${hitPackage(brief, file)}, which the diff does not touch`);
       if (typeof file === "string" && file.trim() !== "" && !inChange(file)) problems.push(`check ${check}'s hit at ${file}:${line} names a file no diff in the whole change touches`);
     }
-    for (const { file, line, found } of named) {
+    for (const { file, line, found } of places) {
       if (typeof file !== "string" || file.trim() === "") problems.push(`check ${check} names a place with no file`);
       if (!Number.isInteger(line) || line < 1) problems.push(`check ${check}'s named place in ${file} has line ${line}: a line is a whole number from 1`);
       if (typeof found !== "string" || found.trim() === "") problems.push(`check ${check}'s named place at ${file}:${line} does not say what it is`);

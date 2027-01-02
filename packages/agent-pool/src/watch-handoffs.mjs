@@ -34,7 +34,7 @@ export function wrongRepo({ pr, increment, named, owner, ours }) {
     + ` the watcher would read PR #${pr} as ${home}'s. Plan the increment in the library of the repository its pull request is on, and hand that one over.`;
 }
 
-export const VIEW = ["--json", "headRefName,isCrossRepository,headRepository,headRepositoryOwner,state"];
+export const VIEW = ["--json", "headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,state"];
 
 export const recordPath = (dir, pr) => join(dir, `${pr}.json`);
 export const versionPath = (dir) => join(dir, "watch-loop.version");
@@ -116,7 +116,11 @@ const requestNote = ({ pr, session, keepOpen }) => `PR #${pr} is open and green 
   + ` which ${keepOpen ? "leaves this open (more pull requests are to come) on its merge" : "closes this on its merge"} or starts a fix session on a red.`;
 const REQUEST = /^\s*- event\s+PR #(\d+) is open and green and handed to the [^,]*?watcher through the library by session ([^\s,]+)(, to keep this open)?, .* — (increment_\w+)\s/;
 
-export async function handThroughLibrary({ pr, increment, session, branch, keepOpen = false, storytree, now = Date.now }) {
+export async function handThroughLibrary({ pr, increment, session, branch, head, keepOpen = false, storytree, now = Date.now }) {
+  if (!keepOpen) {
+    try { await storytree(["health", "contracts", increment, "--commit", head]); }
+    catch (error) { throw new Error(`not handed over: ${error.message.trim().split("\n").join("; ")}`); }
+  }
   await storytree(["arc", "increment", "wait", increment, "--for", "event", "--note", requestNote({ pr, session, keepOpen }),
     "--check-back", new Date(now() + HELD_MS).toISOString().slice(0, 10)]);
   const held = !branch ? "its branch could not be read, so no claims are held for it, and its close-out releases them"

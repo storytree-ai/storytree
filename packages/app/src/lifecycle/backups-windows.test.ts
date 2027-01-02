@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { ProjectSnapshot, SnapshotPage } from "@storytree/library";
-import { backUp, keepBackups } from "./backups.js";
+import { keepBackups } from "./backups.js";
 
 function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
   return async function* () {
@@ -27,59 +27,7 @@ const snapshot: ProjectSnapshot = {
 const stamp = "2026-10-08T00-00-00-000Z.json";
 const windowsOnly = { skip: process.platform !== "win32" ? "platform:win32: Windows Authz effective-access proof runs on Windows CI" : false, timeout: 300_000 };
 
-for (const existing of [false, true]) {
-  test(`10.1 · Windows excludes an unrelated user before the first snapshot byte with ${existing ? "existing" : "new"} backup folders`, windowsOnly, async (t) => {
-    const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-['é] $-"));
-    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-    const dir = path.join(home, "backups"), folder = path.join(dir, "synthetic");
-    const outside = path.join(home, "unrelated.txt");
-    fs.writeFileSync(outside, "unrelated home data");
-    const retained = path.join(folder, "2026-10-07T00-00-00-000Z.json");
-    const stale = `${retained}.partial`;
-    const before = [home, outside];
-    if (existing) {
-      fs.mkdirSync(folder, { recursive: true });
-      fs.writeFileSync(retained, JSON.stringify(snapshot) + "\n");
-      fs.writeFileSync(stale, "interrupted");
-      before.push(dir, folder, retained, stale);
-    }
-    allowUnrelated(before);
-    const notes = path.join(folder, "notes.txt");
-    if (existing) fs.writeFileSync(notes, "unrelated notes");
-    const original = access(before);
-    const originalNotes = existing ? access([notes]) : [];
-    for (const row of original) assert.ok(row.stranger & 1, `the unrelated user can initially read/list ${row.file}`);
-    const write = fs.writeSync;
-    const partial = path.join(folder, `${stamp}.partial`);
-    let observed = false;
-    const mock = t.mock.method(fs, "writeSync", ((fd: number, data: string) => {
-      if (!observed) {
-        assert.equal(fs.statSync(partial).size, 0, "the ACL is installed on the exclusive empty partial before any bytes");
-        assertPrivate([dir, folder, partial, ...(existing ? [retained] : [])]);
-        assert.equal(fs.existsSync(path.join(folder, stamp)), false, "publication waits for a complete snapshot");
-      }
-      observed = true;
-      return write(fd, data);
-    }) as typeof write);
-    syncBuiltinESMExports();
-    t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-    const written = await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshotPages: pagesOf(snapshot) } });
-    assert.equal(observed, true);
-    assert.deepEqual(written, [path.join(folder, stamp)]);
-    assertPrivate(written);
-    assert.deepEqual(JSON.parse(fs.readFileSync(written[0]!, "utf8")), snapshot, "records and history survive publication");
-    assert.equal(fs.readdirSync(folder).some(file => file.endsWith(".partial")), false);
-    if (existing) {
-      assert.deepEqual(JSON.parse(fs.readFileSync(retained, "utf8")), snapshot);
-      assert.deepEqual(access([notes]), originalNotes, "unrelated child permissions stay untouched");
-      assert.equal(fs.readFileSync(notes, "utf8"), "unrelated notes");
-    }
-    assert.deepEqual(access([home, outside]), original.slice(0, 2), "unrelated home permissions stay untouched");
-    assert.equal(fs.readFileSync(outside, "utf8"), "unrelated home data");
-  });
-}
-
-test("10.1 · Windows repairs retained snapshots before freshness reuse, including removed projects and partials", windowsOnly, async (t) => {
+test("1.52 · Windows repairs retained snapshots before freshness reuse, including removed projects and partials", windowsOnly, async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-10-08T01:00:00.000Z") });
   const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-acl-retained-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -112,7 +60,7 @@ test("10.1 · Windows repairs retained snapshots before freshness reuse, includi
   for (const file of files) assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), snapshot);
 });
 
-test("10.1 · a Windows permission failure prevents snapshot bytes and freshness reuse", async (t) => {
+test("1.52 · a Windows permission failure prevents freshness reuse", async (t) => {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-acl-failure-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -121,8 +69,6 @@ test("10.1 · a Windows permission failure prevents snapshot bytes and freshness
   const mock = t.mock.method(childProcess, "execFileSync", () => { throw new Error("synthetic ACL refusal"); });
   syncBuiltinESMExports();
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-  await assert.rejects(backUp({ dir, projects: ["synthetic"], storytree: { snapshotPages: pagesOf(snapshot) } }), /synthetic ACL refusal/);
-  assert.deepEqual(fs.readdirSync(dir), [], "no snapshot bytes are written when privacy could not be established");
   const logs: string[] = [];
   let listed = false;
   const backups = keepBackups({ dir, log: line => logs.push(line), storytree: {

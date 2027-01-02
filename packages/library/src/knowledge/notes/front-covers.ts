@@ -1,4 +1,4 @@
-import { byCreation, type Expected, type RecordType, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
+import { byCreation, type Expected, type RecordType, type RecordStore, type SchemaRecord } from "../../records/index.js";
 
 export function artifactsOnly(types: () => readonly RecordType[]): Expected {
   return {
@@ -10,7 +10,7 @@ export function artifactsOnly(types: () => readonly RecordType[]): Expected {
   };
 }
 
-export async function frontCovers(records: SchemaRecords, nodeId: string): Promise<SchemaRecord<"decision">[]> {
+export async function frontCovers(records: RecordStore, nodeId: string): Promise<SchemaRecord<"decision">[]> {
   const decisions = await records.list("decision");
   const superseded = new Set(decisions.filter((decision) => decision.fields.status === "accepted").flatMap((decision) => decision.fields.supersedes ?? []));
   return decisions.filter((decision) => decision.fields.frontCoverOf?.includes(nodeId) === true && !superseded.has(decision.id)).sort(byCreation);

@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
+
+import { gitFiles } from "./workflow-env.mjs";
 
 const COMMAND = /\b(?:pgrep|pkill)\b/g;
 const VALUE_FLAGS = new Set(["-d", "-F", "-g", "-G", "-P", "-s", "-t", "-u", "-U"]);
@@ -32,8 +32,7 @@ export function shellProblems(file, text) {
 }
 
 export async function processMatchProblems(root) {
-  const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--", "*.sh"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const problems = [];
-  for (const file of stdout.split("\0").filter(Boolean)) problems.push(...shellProblems(file, await readFile(path.join(root, file), "utf8")));
+  for (const file of await gitFiles(root, "*.sh")) problems.push(...shellProblems(file, await readFile(path.join(root, file), "utf8")));
   return problems;
 }

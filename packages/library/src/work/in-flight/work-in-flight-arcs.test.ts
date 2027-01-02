@@ -93,6 +93,10 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     await flight.addWaitFor(dated.id, { releaser: "event", note: "deletion finishes", checkBack: new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10) });
     const parked = async () => Object.fromEntries([...(await flight.parkedCapabilities()).entries()].map(([id, arcs]) => [id, arcs.map(({ title }) => title).sort()]));
     assert.deepEqual(await parked(), { [form!.id]: ["Later", "Shelved"], [mail!.id]: ["Shelved"] }, "parked by the owner, or asleep on a dated event; one no open increment names is not parked");
+    assert.deepEqual(Object.fromEntries([...(await flight.parked())].map(([id, work]) => [id, { parkedOn: work.parkedOn?.map(({ arc, title }) => ({ arc, title })).sort((a, b) => a.title.localeCompare(b.title)) }])), {
+      [form!.id]: { parkedOn: [{ arc: later.id, title: "Later" }, { arc: shelved.id, title: "Shelved" }] },
+      [mail!.id]: { parkedOn: [{ arc: shelved.id, title: "Shelved" }] },
+    }, "the health reactions adapter carries each parked capability's arcs in PartWork");
 
     const now = await flight.addIncrement({ arc: live.id, ...WORK });
     await flight.editIncrement(now.id, { capabilities: [mail!.id] });
@@ -357,6 +361,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
     const launch = await flight.createArc({ title: "Launch v2", intent: "An intent", endState: "An end state", stories: [story.id, other.id] });
     assert.deepEqual((await transactions.get(launch.id))?.fields.stories, [story.id, other.id]);
-    assert.deepEqual((await flight.editArc(invite.id, { stories: [unlisted.id] }))?.fields.stories, [unlisted.id]);
+    assert.deepEqual((await flight.editArc(invite.id, { stories: [unlisted.id] }, { read: { stories: [other.id] } }))?.fields.stories, [unlisted.id]);
   }));
 });

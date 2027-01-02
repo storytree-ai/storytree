@@ -4,7 +4,7 @@ Before stable moves, a model-driven user on the old laptop installs that exact b
 would and builds a project end to end; when that passes, the owner gets one yes-or-no question, and his yes pins it.
 This folder holds the run (`harness/run.sh`), its judge (`harness/judge.sh`, `harness/criteria.md`) and the routine
 that starts it every fortnight (`harness/fortnight.sh`, installed on the Mint box by `harness/install-timer.sh`).
-Evidence stays out of the repository's history: each run writes `~/storytree-lanes/stable-acceptance/<stamp>-<version>/`
+Evidence stays out of the repository's history: each run writes `stable-acceptance/<stamp>-<version>/` in the pool's lanes folder
 on the Mint box.
 
 ## Status, 2026-10-16
@@ -12,10 +12,10 @@ on the Mint box.
 The whole run works on the old laptop with 0.3.1474 (`20261016T042441Z-0.3.1474` on the Mint box): a fresh user installed
 exactly that build with the stable one-liner, the app opened, the user's Claude Code passed the connection check and
 built the tip calculator, its 8 tests passed again under the run's own `npm test`, its feedback went into the Send
-feedback page, cleanup left the laptop as it was, and the judge passed six of seven criteria. It failed criterion 4:
-the agent planned nothing in storytree ("you only asked for the connection check and the app"), though the first-run
-guide promises a story appears as the agent plans. That is the product's gap, not the run's, and it is
-increment_5f4c0ba16db3; until it lands, every candidate fails the run and nothing is put to the owner.
+feedback page (a page since removed), cleanup left the laptop as it was, and the judge passed six of seven criteria.
+It failed criterion 4: the agent planned nothing in storytree ("you only asked for the connection check and the app"),
+though the first-run guide promises a story appears as the agent plans. That is the product's gap, not the run's, and it
+is increment_5f4c0ba16db3; until it lands, every candidate fails the run and nothing is put to the owner.
 
 One run takes about 5 minutes (the user's turns about 1) and about $0.53 at list price, the judge $0.10 of it
 (`cost.mjs`): cheap enough for the weekly cadence the owner offered (`STABLE_ACCEPTANCE_INTERVAL_DAYS=7`). The timer
@@ -41,8 +41,7 @@ is installed on the Mint box (`stable-acceptance.timer`), counting the fortnight
 | setup | the fresh user | the app's first-open steps the installer leaves to it: Connect Claude Code on the guide, then `~\tipjar` added as the guide offers in a terminal (`storytree doctor --set-up tipjar`, `steps/project.ps1`: its Add a project… button opens Windows' folder picker, which DevTools cannot reach); a screenshot after each |
 | turn1 | the fresh user | the first-run guide's steps: the connection check, then a small tip calculator with tests (`prompts/turn-1.txt`) |
 | shots1 | the fresh user | the forest and stories after the build |
-| turn2 | the fresh user | the same session: feedback for storytree's makers and the test command (`prompts/turn-2.txt`) |
-| feedback | the fresh user | that feedback typed into Help → Send feedback, then Open GitHub draft (a browser draft; nothing is submitted) |
+| turn2 | the fresh user | the same session: the test command (`prompts/turn-2.txt`) |
 | verify | the fresh user | in the folder turn 1 wrote the project into (`sum.mjs` reads it from the transcript, whose profile folder comes back scrubbed as `<home>`, which `verify.ps1` reads as the user's own), the tests run again by the named command and the project's library read |
 | after | owner's SSH login | the user, its task, profile, run folder and logon right removed; `state.ps1` again and diffed |
 | judge | Mint box | `judge.sh`: a separate `claude -p` (Sonnet, read-only tools) against `criteria.md`; exit 0 only on PASS |
@@ -68,10 +67,9 @@ The run exits non-zero when the judge does not pass or the last `UPGRADE:` line 
 - **Never copy a Claude Code sign-in between users.** On 2026-10-16 a trial user given a copy of the laptop's
   sign-in refreshed it; the refresh rotated the token, and the laptop's own Claude Code was signed out until the
   owner signs in again. The run uses a token made for it (`claude setup-token`), kept on the Mint box at
-  `~/storytree-lanes/secrets/stable-acceptance.claude-token` (or `STABLE_ACCEPTANCE_TOKEN_FILE`). A token pasted
+  `secrets/stable-acceptance.claude-token` in that folder (or `STABLE_ACCEPTANCE_TOKEN_FILE`). A token pasted
   from a wrapped terminal line arrives with spaces in it, which Claude Code reads as no sign-in: the run strips them.
-- **The run's user has no browser.** It never signed in at the desktop, so Windows refuses to open any link for it, and
-  the feedback page's Open GitHub draft falls back to "copy your prepared text"; the judge counts that as taken.
+- **The run's user has no browser.** It never signed in at the desktop, so Windows refuses to open any link for it.
 - **The user needs Node**, as a developer's laptop has: the agent's test command is `npm test`, and without Node the
   run measured the laptop, not the build.
 

@@ -11,6 +11,7 @@ import {
   withTestClient,
 } from "../../testing/pg.js";
 import { withLibrary } from "../../testing/with-library.js";
+import { editRefusesAnUndeclaredList, editRefusesAStaleList } from "./behaviour-suite-lists.js";
 import {
   historyNarrowsOnServer,
   historyNarrowsToActions,
@@ -157,5 +158,9 @@ for (const { suite, open } of STORES) {
       withLibrary({ open }, ({ store }) => editAddsAndRemovesEntries(store)));
     test("2.34 adding to or removing from a field holding something other than a list, or one the same edit also sets whole, is refused naming the field, with nothing written", () =>
       withLibrary({ open }, ({ store }) => editRefusesListChangesOfNonLists(store)));
+    test("2.36 an edit that sets a list whole, or a save over a live record, naming the lists read, is refused naming the record and field, writing nothing, when a stored list differs by value from what was read; when all are the same the lists are replaced", () =>
+      withLibrary({ open }, ({ store }) => editRefusesAStaleList(store)));
+    test("2.37 an edit that sets or removes whole a stored list holding entries, or a save over a live record holding one, is refused naming the record and field, writing nothing, when it does not name what was read, unless one write holds both it and a read of that record, or the save says it replaces a reading whole", () =>
+      withLibrary({ open }, ({ store }) => editRefusesAnUndeclaredList(store)));
   });
 }

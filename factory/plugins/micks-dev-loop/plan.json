@@ -115,6 +115,14 @@
             "by": "test-criterion",
             "reason": "A test can give ownView a note's history in which this session edits one field and another session, named as landed, later adds a skill, and read the view's fields and the skill files expectedFiles names; and can read the landed sessions from a git repository with a merge commit naming an increment and an activity log holding that increment's claims. And can judge a drifted skill file whose only rendering write is a landed session's, with this session's earlier edit of the note, and read it as the branch's own."
           }
+        },
+        {
+          "title": "4.14 · While a merge of origin/main is uncommitted, the guidance build and check read the branch's base as the merge will leave it: text landed on main is kept, and a file still holding the text main replaced fails the check",
+          "description": "With a merge in progress the branch's base on origin/main is the common ancestor of origin/main and the merge of HEAD and MERGE_HEAD, not HEAD's old one. So another session's role or skill edit that the merge brings in counts as landed (4.13): the build, run to resolve a conflict in generated guidance, never writes the branch's old text back over it, and the check fails a generated file put back to that old text, or resolved to the branch's own copy, as the branch's own drift, even when a third session has since edited the same role and not landed it. The gate's choice of whether to run the check (7.1) reads the branch's changes from the same base, so a file put back to its text at the old base still counts as changed. Remedies friction_64e97bfb3eed (increment_9c9df51e5c8c), where a build before the merge commit removed main's landed text from two files on PR #2215 and the check passed.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can merge origin/main into a branch without committing, run the build and the check as a session of that branch, and read main's landed text kept in the file, the check failing on a file put back to the old text, and the gate's reading naming that file as changed."
+          }
         }
       ]
     },
@@ -722,7 +730,7 @@
         },
         {
           "title": "8.50 · A lag window that cannot get a quiet box within three hours, counted from when the last heavy run asked for before it opened has gone, or within its six hours, records NOT RUN with the reason and measures nothing",
-          "description": "From ADR-1425: never a verdict from a loaded box. A benchmark running when the window opens ends it at once (8.59); any other busy box is waited for. A window waits for a quiet box (8.24) at most three hours before its first comparison (lanes already running finish in that time). Heavy runs that already held the heavy-run lock or waited in its queue when the window opened do not use up that wait: the three hours count from the last reading that still found one of them, and never run past the window's six hours. A heavy run asked for after the window opened moves nothing. The window takes no place in the lock's queue: holding it would make the running lanes' own runs wait for the measure, and their engines, waiting, would keep the box busy (8.24). After its first comparison it waits until its six hours end. One that cannot get a quiet box records the window NOT RUN in the history with what kept the box busy, as a tick that cannot measure is (8.14), starts no comparison, mints no verdict, and releases its pauses (8.49). Six days after the last measuring run it marks the budget contracts not re-run (8.28).",
+          "description": "From ADR-1425: never a verdict from a loaded box. A benchmark running when the window opens ends it at once (8.59); any other busy box is waited for, though a window whose opening engines mostly still run after two hours gives up then (8.63). A window waits for a quiet box (8.24) at most three hours before its first comparison (lanes already running finish in that time). Heavy runs that already held the heavy-run lock or waited in its queue when the window opened do not use up that wait: the three hours count from the last reading that still found one of them, and never run past the window's six hours. A heavy run asked for after the window opened moves nothing. The window takes no place in the lock's queue: holding it would make the running lanes' own runs wait for the measure, and their engines, waiting, would keep the box busy (8.24). After its first comparison it waits until its six hours end. One that cannot get a quiet box records the window NOT RUN in the history with what kept the box busy, as a tick that cannot measure is (8.14), starts no comparison, mints no verdict, and releases its pauses (8.49). Six days after the last measuring run it marks the budget contracts not re-run (8.28).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can queue heavy runs before and after the window opens, keep the box busy, and read when the window gave up or measured, its NOT RUN with the reason, no run started and no verdict minted."
@@ -814,6 +822,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can set the environment's choice and read the launch options the instrument asks for."
+          }
+        },
+        {
+          "title": "8.62 · The lag window and the Tailscale byte samples keep their files in the lanes folder the pool configuration names, ~/storytree-lanes on a machine with no pool configuration",
+          "description": "The lag window's folder (lag-box) and the byte samples (tailscale-bytes/samples.jsonl) are in the folder micks-agent-runner's pool configuration gives, which is also where the pool reads the stop file a lag window writes (8.49). (increment_c17fbf5bb578)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start each with a home whose configuration names another folder and read the path it uses."
+          }
+        },
+        {
+          "title": "8.63 · A lag window still waiting for its first quiet box two hours after it opened, with more than half of the agent engines that ran at its opening still running, records NOT RUN saying how many and hands the pool back then",
+          "description": "From increment_907e7d56e4ef (friction_b7ae93fa4835): windows held the pool for hours and measured nothing, because what decides whether the box goes quiet within the wait is how soon the lanes running at the opening end. Replayed on an opening every three hours from 10 December to 1 January (148 with lanes running), 8.50 alone gets 105 quiet and 43 that never are; this rule ends 20 of those 43 at two hours and gives up 1 of the 105, an estimate, since the pool was not really held in the replay. In: the headless agent engines running as the window opens and, at each reading before the first comparison, those running now, the same engines that make the box busy (8.24), and the time since the opening. Out: at two hours or later with more than half of the opening engines still running, NOT RUN with how many of how many and what kept the box busy, no comparison, and the pauses released (8.49). Engines started after the opening count for neither side. With none running at the opening it never applies. At exactly half the window waits on, by 8.50. After the first comparison it does not apply. A window where a lane or two runs on for hours still gives up by 8.50.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can name the engines running at the opening and at each minute after, keep the box busy, and read when the window gave up or measured, its NOT RUN with the reason and its pauses, and count the engines in a listing of processes."
           }
         }
       ]
@@ -1226,7 +1250,7 @@
       ],
       "contracts": [
         {
-          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives and the evidence links 15.99 names.",
+          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none; a folder the change records as copied from another repository is read as 15.100 says), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives and the evidence links 15.99 names.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the brief's sections: the diff, every contract, every live check, the arc's and increment's rules, and no increment body."
@@ -2012,6 +2036,30 @@
             "by": "test-criterion",
             "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
           }
+        },
+        {
+          "title": "15.107 · A code or test slice's brief also asks one check for a defect no other check names, a failure the reviewer can state and never a preference; `quality take` refuses a return leaving it unanswered, or a hit of it that does not say in `fails` the input or state that makes the code fail, recording nothing, and records such a hit, its words ending with that input or state, as one that stands until it is answered and that `quality ledger` counts on a line of its own; a plan's and a whole change's brief ask no such check",
+          "description": "storytree increment_4b6710ef74df (arc_72704c6c7703, friction_b52064290b20): in two drill reviews the reviewer saw a spread that throws once its list is large enough, no check named it, and it reached the session only as prose beside a review with no hits.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read which checks each slice's brief asks, the take's refusals, the hit standing until it is answered and the ledger's own count of it."
+          }
+        },
+        {
+          "title": "15.100 · A review of a change whose moved-tests.json records a folder copied from another repository (6.8) reads that folder against its files at the commit it was copied from: its brief's diff, new tests and touched contracts hold only what the change altered in them, and every other file is read against the default branch as before",
+          "description": "Of the copied folder, a line that came unchanged is no part of the diff, a line altered shows the old text beside the new, and a file left behind shows as deleted. The record counts only when the change itself adds it: one the default branch already holds, from a move that landed, is passed over, even when the change edits the list. The later briefs of the same change, its standing slices and its since-last-review diff read the same way. (friction_7606a4d9d8f1, increment_10b3224ed6a4)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy a folder from a second repository, alter one line, record the copy, and read the brief's diff, new tests and contracts to answer."
+          }
+        },
+        {
+          "title": "15.101 · A brief of a change that records a copied folder whose files this checkout does not hold is refused, naming the commit and folder and the command that brings them back, and never falls back to reading the whole folder as new",
+          "description": "The copied files are held in the checkout's object store and never pushed, so another machine, or git's clean-up after about two weeks, can lack them.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record a copy whose files the checkout lacks and read the refusal."
+          }
         }
       ]
     },
@@ -2513,6 +2561,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can settle two leaks of one part and read one open triage holding both places, then settle one of another part, and one after the triage closes, and read a new triage for each."
+          }
+        },
+        {
+          "title": "18.17 · Graduating a part of a check, or striking one, keeps a part another library instance graduates or strikes on the same check at the same moment",
+          "description": "Planned by storytree increment_a13473fb5791 (arc_b83fe9d0afbe), from voice.note_b07088a9cb7d: the library's write path keeps every entry added to a record's list.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can graduate and strike parts of one check from two library instances at once and read every part."
           }
         }
       ]
@@ -3133,6 +3189,13 @@
             "by": "test-criterion",
             "reason": "A test can read which files of a change holding both test code and production code have breaks planted."
           }
+        },
+        {
+          "title": "20.76 · The mutation report of a change that records a copied folder (15.100) plants its breaks on the change's own lines only in those altered in it since the copy, never in a line copied unchanged; a test file altered since the copy is still judged old against new on all the source it reaches (20.15)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy a module, alter one line of it and read which lines the report planted breaks in."
+          }
         }
       ]
     },
@@ -3149,10 +3212,10 @@
           }
         },
         {
-          "title": "22.2 · It needs no plan, library or running app and writes nothing: it reads the checkout alone, and what it found is its answer, for the caller to record.",
+          "title": "22.2 · It needs no plan, library or running app and changes no file, staged change or ref: it reads the checkout alone, and what it found is its answer, for the caller to record. Only for a change that records a copied folder (22.20) does it leave anything, git objects that no ref names.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can run it on a bare checkout with no library and confirm it writes nothing."
+            "reason": "A test can run it on a bare checkout with no library, and on one that records a copied folder, and confirm that no file, staged change or ref changed."
           }
         },
         {
@@ -3282,6 +3345,13 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change holding a src/testing/ helper with a removal, a sleep and a loop, and each exemption, and read which lines trip with the helper each names."
+          }
+        },
+        {
+          "title": "22.20 · The graduated checks read a folder the change records as copied from another repository (15.100) against its files at that commit: a file copied unchanged is not checked, one the change altered is; when the checkout lacks the copied files the checks do not run, and say how to bring them back",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy two files that each trip a check, alter one, and read which of them trips, and the reason given when the copied files are gone."
           }
         }
       ]
@@ -3665,6 +3735,21 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can remove a field and the assertion comparing it on two values, run the report with its own runner, and read the weakening unconfirmed, and read it confirmed when the field still holds values."
+          }
+        },
+        {
+          "title": "25.34 · An assertion a paired test loses is not listed when the change adds to that test an assertion of the same matcher and the same expected value whose subject is the old one but for one or more calls in it, the subject itself or a call inside it, that keep every old argument, in order and first, and gain one or more after them; one such added assertion answers one lost one, and one whose subject changed in any other way, whose matcher or expected value changed or whose matcher states no expected value, whose gaining call is slice, subarray, substring, substr or split, or whose old subject the change's own added assertions still check with that matcher or a looser one, is listed as before",
+          "description": "The report paired a lost assertion with an added one by its subject's text, so a tested function that gained a parameter read as an assertion removed: assert.deepEqual(patchEdits(patch), edits) turned assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits) was hit 9882 on increment_298822185f2a, and a no-weakening rejection could not be confirmed (25.11). An end or limit gained by slice, subarray, substring, substr or split cuts away part of what was checked, so it stays listed. A matcher states an expected value when it is one of the equality and length matchers, assert.match or doesNotMatch, assert.throws or rejects given a second argument that is not a string (a string there is a message), or expect's toContain, toContainEqual, toMatch, toMatchObject or toThrow given an argument. Not promised: an argument gained before or between the old ones, and any other matcher, such as assert.ok(f(a)), assert.throws(() => f(a)) or toHaveProperty, which takes more than one value. The hit stood on packages/session-management/package.json, which the change does not touch, because 25.7 puts the weakenings under a contract amended in the library (3.91 there) on the package.json naming its story. friction_ded0b0fe5cfb, increment_251704701f16.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose asserted call, alone or inside a larger subject, gains an argument at its end and read no weakening, and read it listed when an old argument, the function, the matcher or the expected value changed with it."
+          }
+        },
+        {
+          "title": "25.31 · The weakened-test report reads a test in a folder the change records as copied from another repository (15.100) against its version at that commit: an assertion removed since the copy is reported, and a test copied unchanged is not among the change's tests",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can copy two test files, drop an assertion from one, and read the report's weakenings and tests."
           }
         }
       ]

@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, closedIds, type Expected, type FieldsOf, handedNoteKind, inProject, judgedBy, liveRecord, loopThrough, type PhraseRecordKinds, type RankedRecordKinds, readingKinds, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, closedIds, declaredEdit, type Expected, type FieldsOf, handedNoteKind, inProject, judgedBy, type ListChanges, liveRecord, loopThrough, type PhraseRecordKinds, type RankedRecordKinds, readingKinds, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, stepsNamed, type StoryStep, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
@@ -59,8 +59,11 @@ export interface PhrasePage {
 const SHARED_EMBEDDER = defaultEmbedder();
 
 export type NewDefinition = FieldsOf<"definition">;
-export interface KnowledgeWriteOptions extends WriteOptions {
-  readonly arc?: string;
+export interface KnowledgeWriteOptions extends WriteOptions {}
+
+export interface NoteRecordedStep extends StoryStep {
+  readonly step: "note recorded";
+  recorded(records: SchemaRecords, note: SchemaRecord<"research" | "experiment">, options?: KnowledgeWriteOptions): Promise<void>;
 }
 
 type EditOptions = WriteOptions & { readonly checkCurrent?: (note: Note) => void };
@@ -181,14 +184,18 @@ export class Knowledge {
     return this.#log.archivedLinks(from);
   }
 
-  async pruneLink(from: string, to: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    const decision = await this.#liveDecision(from);
-    return (await this.#editNote(from, prunedEdit(decision, to, reason, options?.actor ?? "unknown"), options, movedEdges)) as SchemaRecord<"decision">;
+  pruneLink(from: string, to: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
+    return this.#records.inOneWrite(async () => {
+      const decision = await this.#liveDecision(from);
+      return (await this.#editNote(from, prunedEdit(decision, to, reason, options?.actor ?? "unknown"), options, movedEdges)) as SchemaRecord<"decision">;
+    }, options?.signal);
   }
 
-  async restoreLink(from: string, to: string, justification?: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    const decision = await this.#liveDecision(from);
-    return (await this.#editNote(from, restoredEdit(decision, to, justification), options, movedEdges)) as SchemaRecord<"decision">;
+  restoreLink(from: string, to: string, justification?: string, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
+    return this.#records.inOneWrite(async () => {
+      const decision = await this.#liveDecision(from);
+      return (await this.#editNote(from, restoredEdit(decision, to, justification), options, movedEdges)) as SchemaRecord<"decision">;
+    }, options?.signal);
   }
 
   async #liveDecision(id: string): Promise<SchemaRecord<"decision">> {
@@ -197,8 +204,7 @@ export class Knowledge {
     return decision;
   }
 
-  async writeKnowledge<K extends WrittenKind>(kind: K, fields: NewKnowledge<K>, given?: KnowledgeWriteOptions): Promise<SchemaRecord<K>> {
-    const { arc, ...options } = given ?? {};
+  async writeKnowledge<K extends WrittenKind>(kind: K, fields: NewKnowledge<K>, options?: KnowledgeWriteOptions): Promise<SchemaRecord<K>> {
     if (!knowledgeKinds().includes(kind)) {
       throw new RangeError(`writeKnowledge writes ${knowledgeKinds().join(", ")}, not ${JSON.stringify(kind)}`);
     }
@@ -206,19 +212,12 @@ export class Knowledge {
     const stored = filed === undefined ? fields : filed(fields as Record<string, unknown>) as NewKnowledge<K>;
     await this.#checkNoteReferences(stored, kind);
     const written = await this.#records.create(kind, stored as FieldsOf<K>, options);
-    if (kind === "research") await this.#offerResearch(written as SchemaRecord<"research">, options, arc);
-    if (kind === "experiment" && (written as SchemaRecord<"experiment">).fields.frozen !== undefined) await this.#offerFrozenPlan(written as SchemaRecord<"experiment">, options);
+    if (kind === "research" || (kind === "experiment" && (written as SchemaRecord<"experiment">).fields.frozen !== undefined)) await this.#tellRecorded(written as SchemaRecord<"research" | "experiment">, options);
     return written;
   }
 
-  async #offerResearch({ id, fields }: SchemaRecord<"research">, options?: WriteOptions, arc?: string): Promise<void> {
-    const fyi = { title: `Research report: ${fields.title}`, what: fields.description, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), ...(arc === undefined ? {} : { arc }) };
-    await this.#records.create("fyi", fyi, options);
-  }
-
-  async #offerFrozenPlan({ id, fields }: SchemaRecord<"experiment">, options?: WriteOptions): Promise<void> {
-    const fyi = { title: `Plan frozen: ${fields.title} (no results yet)`, what: fields.description, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString() };
-    await this.#records.create("fyi", fyi, options);
+  async #tellRecorded(note: SchemaRecord<"research" | "experiment">, options?: KnowledgeWriteOptions): Promise<void> {
+    for (const told of stepsNamed<NoteRecordedStep>("note recorded")) await told.recorded(this.#records, note, options);
   }
 
   async defineTerm(definition: NewDefinition, options?: WriteOptions): Promise<SchemaRecord<"definition">> {
@@ -226,7 +225,11 @@ export class Knowledge {
     return this.#records.create("definition", definition, options);
   }
 
-  async refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K> | null> {
+  refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions & Pick<ListChanges, "read">): Promise<SchemaRecord<K> | null> {
+    return declaredEdit(this.#records, id, fields, options, (fields, options) => this.#refile(id, kind, fields, options));
+  }
+
+  async #refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options: WriteOptions & Pick<ListChanges, "read">): Promise<SchemaRecord<K> | null> {
     const writable = knowledgeKinds().filter((one) => handedNoteKind(one)?.note.captured === undefined);
     if (!writable.includes(kind)) {
       throw new RangeError(`refile writes ${writable.join(", ")}, not ${JSON.stringify(kind)}`);
@@ -237,13 +240,15 @@ export class Knowledge {
     await this.#checkNoteReferences(fields, kind);
     await this.#refuseLinkLoop(id, fields);
     const refiled = await this.#records.create(kind, fields as FieldsOf<K>, { ...options, id });
-    if (kind === "research" && note.type !== "research") await this.#offerResearch(refiled as SchemaRecord<"research">, options);
+    const { read: _read, ...writer } = options;
+    if (kind === "research" && note.type !== "research") await this.#tellRecorded(refiled as SchemaRecord<"research">, writer);
     return refiled;
   }
 
-  async editNote(id: string, fields: NoteEdit, options?: EditOptions): Promise<Note | null> {
-    const edited = await this.#editNote(id, fields, options, (_stored, edit) => edit);
-    if (edited?.type === "experiment" && "frozen" in fields && fields.frozen !== undefined) await this.#offerFrozenPlan(edited as SchemaRecord<"experiment">, options);
+  async editNote(id: string, fields: NoteEdit, options?: EditOptions & ListChanges): Promise<Note | null> {
+    const edited = await declaredEdit(this.#records, id, fields, options, (fields, options) => this.#editNote(id, fields, options, (_stored, edit) => edit));
+    const { add: _add, remove: _remove, read: _read, ...writer } = options ?? {};
+    if (edited?.type === "experiment" && "frozen" in fields && fields.frozen !== undefined) await this.#tellRecorded(edited as SchemaRecord<"experiment">, writer);
     return edited;
   }
 

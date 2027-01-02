@@ -212,8 +212,8 @@ async function retireGone(library: Library, scope: {
     for (const contract of [...own, ...onEdges]) await library.editContract(contract.id, { capability: to!, title: contract.fields.title });
     for (const edge of edges.filter((one) => one.fields.from === capability.id || one.fields.to === capability.id)) await library.retire(edge.id, `${capability.id} retires: the story is redrawn from its code`);
     for (const dependent of (await library.list("capability")).filter((one) => one.fields.dependsOn?.includes(capability.id) === true)) {
-      const links = [...new Set(dependent.fields.dependsOn!.flatMap((id) => (id !== capability.id ? [id] : to === undefined || to === dependent.id ? [] : [to])))];
-      await library.editCapability(dependent.id, { dependsOn: links });
+      const moved = to === undefined || to === dependent.id ? [] : [to];
+      await library.editCapability(dependent.id, {}, { remove: { dependsOn: [capability.id] }, add: { dependsOn: moved } });
     }
     await library.retire(capability.id, "the story is redrawn from its code, and no part of the drawing is this capability");
     retired.push({ id: capability.id, title: capability.fields.title, ...(own.length + onEdges.length === 0 || to === undefined ? {} : { contractsTo: { id: to, title: "" } }) });
@@ -238,7 +238,7 @@ async function moveInherited(library: Library, scope: {
     const [number, ...rest] = capability.fields.title.split(" · ");
     const unnamed = rest.join(" · ") === pathTitle(capability.fields.covers ?? []);
     const title = unnamed && capabilityNumbered(capability.fields.title) ? `${number} · ${part.title}` : capability.fields.title;
-    await library.editCapability(capability.id, { covers: [...part.covers], ...(title === capability.fields.title ? {} : { title }) });
+    await library.editCapability(capability.id, { covers: [...part.covers], ...(title === capability.fields.title ? {} : { title }) }, { read: { covers: capability.fields.covers } });
     titles.set(capability.id, title);
   }
   return moves.length;

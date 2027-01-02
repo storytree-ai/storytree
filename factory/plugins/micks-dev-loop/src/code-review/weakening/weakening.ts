@@ -61,11 +61,13 @@ const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const TEST_CALLS = new Set(["test", "it", "describe", "suite"]);
 const SUITE_CALLS = new Set(["describe", "suite"]);
 const STRICT = new Set(["equal", "strictEqual", "deepEqual", "deepStrictEqual", "partialDeepStrictEqual", "throws", "rejects", "toBe", "toEqual", "toStrictEqual", "toThrow", "toHaveLength", "toBeNull", "toBeUndefined"]);
+const CUTTING = new Set<unknown>(["slice", "subarray", "substring", "substr", "split"]);
 const EXPECTING = new Set(["equal", "strictEqual", "deepEqual", "deepStrictEqual", "partialDeepStrictEqual", "notEqual", "notStrictEqual", "notDeepEqual", "notDeepStrictEqual", "toBe", "toEqual", "toStrictEqual", "toHaveLength"]);
 
 interface Assertion {
   readonly method: string;
   readonly takesPromise?: boolean;
+  readonly settles?: string | undefined;
   readonly subject: string;
   readonly expected?: string;
   readonly literal: boolean;
@@ -124,16 +126,16 @@ function assertionIn(node: Node, text: string): Assertion | undefined {
   }
   let target = object;
   let negated = false;
-  let takesPromise = false;
+  let settles: string | undefined;
   while (target.type === "MemberExpression" && ["not", "resolves", "rejects"].includes(propertyOf(target) ?? "")) {
     negated ||= propertyOf(target) === "not";
-    takesPromise ||= propertyOf(target) !== "not";
+    if (propertyOf(target) !== "not") settles = propertyOf(target);
     target = target["object"] as Node;
   }
   if (target.type !== "CallExpression" || nameOf(target["callee"] as Node) !== "expect") return undefined;
   const subject = (target["arguments"] as Node[])[0];
   const expected = EXPECTING.has(method) ? args[0] : undefined;
-  return { ...form, method: negated ? `not.${method}` : method, takesPromise, parts: [subject, args[0]].filter((one): one is Node => one !== undefined), subject: subject === undefined ? "" : source(subject), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, at: node.start, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
+  return { ...form, method: negated ? `not.${method}` : method, takesPromise: settles !== undefined, settles, parts: [subject, args[0]].filter((one): one is Node => one !== undefined), subject: subject === undefined ? "" : source(subject), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, at: node.start, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
 }
 
 function pinnedIn(assertion: Assertion, text: string, read: (part: string) => string = (part) => part): string {
@@ -276,6 +278,17 @@ function unpaired(was: readonly Assertion[], now: readonly Assertion[]): { reado
   return { added, removed };
 }
 
+const repins = (gone: Assertion) => ({ subject, method }: Assertion): boolean => subject === gone.subject && method === gone.method;
+
+const loosens = (gone: Assertion) => ({ subject, text, method }: Assertion): boolean => (subject === gone.subject || holds(text, gone.subject)) && STRICT.has(gone.method) && !STRICT.has(method);
+
+const lengthens = (gone: Assertion) => ({ method, settles, expected, parts }: Assertion): boolean => method === gone.method && settles === gone.settles
+  && (expected !== undefined
+    ? expected === gone.expected || (gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!))
+    : /^(?:not\.)?(?:match|doesNotMatch|throws|rejects|toContain|toContainEqual|toMatch|toMatchObject|toThrow)$/.test(method) && parts[1] !== undefined && sameSyntax(gone.parts[1], parts[1])
+      && !((method === "throws" || method === "rejects") && (parts[1].type === "StringLiteral" || parts[1].type === "TemplateLiteral")))
+  && !sameSyntax(gone.parts[0], parts[0]) && sameSyntax(gone.parts[0], parts[0], "calls");
+
 function pairing(old: readonly TestCase[], now: readonly TestCase[]): (one: TestCase) => TestCase | undefined {
   const oldTitles = new Set(old.map(({ title }) => title));
   const paired = new Set<TestCase>();
@@ -331,17 +344,18 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
       .filter((gone) => take(added.find(({ subject, method, expected, parts }) => subject === gone.subject && method === gone.method && expected !== undefined && gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!))) === undefined)
       .filter((gone) => !gained.some((now) => impliedBy(gone, now, before[one.file]!, after[match.file]!)));
     for (const gone of unkept) {
-      const same = take(added.find(({ subject, method }) => subject === gone.subject && method === gone.method));
+      const same = take(added.find(repins(gone)));
       if (same !== undefined) {
         if (gone.literal && same.expected !== gone.expected && !(STRICT.has(gone.method) && same.literal && onlyGains(gone.parts.at(-1)!, same.parts.at(-1)!))) losing({ file: match.file, line: same.line, kind: "re-pinned", test: match.title, ...under, ...confirmed([gone.text]), what: `\`${same.text}\` expects \`${same.expected}\` where it expected \`${gone.expected}\``, names: { lost: minus(gone.expectedNames, same.expectedNames), added: minus(same.expectedNames, gone.expectedNames) } }, one.file, [gone]);
         continue;
       }
-      const looser = take(added.find(({ subject, text, method }) => (subject === gone.subject || holds(text, gone.subject)) && STRICT.has(gone.method) && !STRICT.has(method)));
+      const looser = take(added.find(loosens(gone)));
       if (looser !== undefined) {
         losing({ file: match.file, line: looser.line, kind: "loosened", test: match.title, ...under, ...confirmed([gone.text]), what: `\`${gone.text}\` is loosened to \`${looser.text}\``, names: { lost: minus(gone.names, looser.names), added: [] } }, one.file, [gone]);
         continue;
       }
       if (take(added.find(({ subject }) => subject === gone.subject && gone.subject !== "")) !== undefined) continue;
+      if (!gained.some((now) => repins(gone)(now) || loosens(gone)(now)) && take(added.find(lengthens(gone))) !== undefined) continue;
       const calls = helpersAfter(match.file);
       if (take(added.find((candidate) => candidate.method === gone.method && candidate.expected === gone.expected && throughCall(candidate.subject, calls, candidate.takesPromise === true).some((read) => holds(read, gone.subject)))) !== undefined) continue;
       const lostPins = pinnedIn(gone, before[one.file]!);
@@ -382,7 +396,12 @@ function keptInOrder<T>(was: readonly T[], now: readonly T[], same: (a: T, b: T)
   return at === was.length;
 }
 
-function sameSyntax(a: unknown, b: unknown, grows = false): boolean {
+function calledName(callee: Node): unknown {
+  const at = (callee["property"] ?? callee) as { name?: unknown; value?: unknown };
+  return at.name ?? at.value;
+}
+
+function sameSyntax(a: unknown, b: unknown, grows: "none" | "file" | "calls" = "none"): boolean {
   const same = (was: unknown, now: unknown): boolean => sameSyntax(was, now, grows);
   if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((one, at) => same(one, b[at]));
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a === b;
@@ -391,8 +410,9 @@ function sameSyntax(a: unknown, b: unknown, grows = false): boolean {
   return [...keys].every((key) => {
     const was = (a as Record<string, unknown>)[key];
     const now = (b as Record<string, unknown>)[key];
-    if (grows && ((type === "ArrayExpression" && key === "elements") || (type === "ImportDeclaration" && key === "specifiers"))) return keptInOrder(was as unknown[], now as unknown[], same);
-    if (grows && type === "VariableDeclarator" && key === "init" && (was as Node | null)?.type === "ObjectExpression" && (now as Node | null)?.type === "ObjectExpression") return entriesGained((was as Node)["properties"] as Node[], (now as Node)["properties"] as Node[]);
+    if (grows === "calls" && (type === "CallExpression" || type === "OptionalCallExpression") && key === "arguments" && !CUTTING.has(calledName((a as Node)["callee"] as Node))) return (was as unknown[]).every((one, at) => same(one, (now as unknown[])[at]));
+    if (grows === "file" && ((type === "ArrayExpression" && key === "elements") || (type === "ImportDeclaration" && key === "specifiers"))) return keptInOrder(was as unknown[], now as unknown[], same);
+    if (grows === "file" && type === "VariableDeclarator" && key === "init" && (was as Node | null)?.type === "ObjectExpression" && (now as Node | null)?.type === "ObjectExpression") return entriesGained((was as Node)["properties"] as Node[], (now as Node)["properties"] as Node[]);
     return same(was, now);
   });
 }
@@ -405,7 +425,7 @@ function entryName(entry: Node): string | undefined {
 
 function entriesGained(was: readonly Node[], now: readonly Node[]): boolean {
   const names = was.map(entryName);
-  return keptInOrder(was, now, (a, b) => sameSyntax(a, b, true), (one, kept) => {
+  return keptInOrder(was, now, (a, b) => sameSyntax(a, b, "file"), (one, kept) => {
     const name = entryName(one);
     return name !== undefined && !names.includes(name) && !names.slice(0, kept).includes(undefined);
   });
@@ -440,7 +460,7 @@ function grownOnly(file: string, before: string, after: string): boolean {
   const old = parseProgram(file, before);
   const now = parseProgram(file, after);
   if (old === undefined || now === undefined || old.errors > 0 || now.errors > 0) return false;
-  return keptInOrder(old.program["body"] as Node[], now.program["body"] as Node[], (a, b) => sameSyntax(a, b, true), addable);
+  return keptInOrder(old.program["body"] as Node[], now.program["body"] as Node[], (a, b) => sameSyntax(a, b, "file"), addable);
 }
 
 function titleOf(name: string): string {

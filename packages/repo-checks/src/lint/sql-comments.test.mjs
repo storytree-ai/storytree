@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -85,4 +85,19 @@ test("14.16 · pnpm lint registers the rule as sql-comments with sqlCommentProbl
   const rule = RULES.find(({ name }) => name === "sql-comments");
   assert.ok(rule, `RULES names: ${RULES.map(({ name }) => name).join(", ")}`);
   assert.equal(rule.problems, sqlCommentProblems);
+});
+
+test("14.21 · with no origin/main, sqlCommentProblems returns exactly the kept .sql file's problem when another tracked offending .sql file is deleted from disk and the deletion is not staged", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "sql-comments-deleted-"));
+  t.after(() => removeTemp(root));
+  git(root, "init", "-q");
+  const offending = "SELECT 1;\n-- a note\n";
+  write(root, "packages/gone/src/gone.sql", offending);
+  write(root, "packages/kept/src/kept.sql", offending);
+  commit(root, "base");
+  rmSync(path.join(root, "packages/gone/src/gone.sql"));
+
+  const problems = await sqlCommentProblems(root);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.ok(problems[0].startsWith("packages/kept/src/kept.sql:2 SQL comment: "), problems[0]);
 });

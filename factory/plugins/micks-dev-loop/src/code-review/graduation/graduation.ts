@@ -21,22 +21,26 @@ export async function graduate(library: Library, id: string, graduated: Pick<Gra
     throw new Error(`Architecture checks has no graduated check "${graduated.enforcedBy}"; it has ${GRADUATED_CHECKS.join(", ")}.`);
   }
   if (graduated.part.trim() === "") throw new Error("Name the part of the check that graduated.");
-  const earlier = await graduatedOf(library, id);
-  await library.editNote(id, { graduated: [...earlier, {
-    part: graduated.part, enforcedBy: graduated.enforcedBy, ...(graduated.whole ? { whole: true } : {}),
-    trial: dayOf(at), ...(graduated.arc === undefined ? {} : { arc: graduated.arc }),
-  }] });
+  await library.inOneWrite(async () => {
+    const earlier = await graduatedOf(library, id);
+    await library.editNote(id, { graduated: [...earlier, {
+      part: graduated.part, enforcedBy: graduated.enforcedBy, ...(graduated.whole ? { whole: true } : {}),
+      trial: dayOf(at), ...(graduated.arc === undefined ? {} : { arc: graduated.arc }),
+    }] });
+  });
 }
 
 export async function strike(library: Library, id: string, part: string, at = new Date()): Promise<void> {
-  const parts = await graduatedOf(library, id);
-  const index = parts.findIndex((one) => one.part === part && onTrial(one));
-  if (index === -1) {
-    const trials = parts.filter(onTrial).map((one) => `"${one.part}"`);
-    throw new Error(`${id} has no part "${part}" on trial${trials.length === 0 ? "" : `; on trial: ${trials.join(", ")}`}.`);
-  }
-  parts[index] = { ...parts[index]!, struck: dayOf(at) };
-  await library.editNote(id, { graduated: parts });
+  await library.inOneWrite(async () => {
+    const parts = await graduatedOf(library, id);
+    const index = parts.findIndex((one) => one.part === part && onTrial(one));
+    if (index === -1) {
+      const trials = parts.filter(onTrial).map((one) => `"${one.part}"`);
+      throw new Error(`${id} has no part "${part}" on trial${trials.length === 0 ? "" : `; on trial: ${trials.join(", ")}`}.`);
+    }
+    parts[index] = { ...parts[index]!, struck: dayOf(at) };
+    await library.editNote(id, { graduated: parts });
+  });
 }
 
 export type GraduatedFindings =

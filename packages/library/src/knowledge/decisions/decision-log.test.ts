@@ -213,7 +213,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     assert.deepEqual((await knowledge.frontCovers(login.id)).map(({ id }) => id), [both.id], "and of the one it names first");
     assert.deepEqual((await knowledge.frontCovers(story.id)).map(({ id }) => id), ["decision-v2"], "a version 2 decision is a cover of its one shelf");
 
-    const moved = await knowledge.editNote(single.id, { frontCoverOf: [login.id, story.id] });
+    const moved = await knowledge.editNote(single.id, { frontCoverOf: [login.id, story.id] }, { read: { frontCoverOf: [form.id] } });
     assert.deepEqual((moved?.fields as { frontCoverOf?: unknown } | undefined)?.frontCoverOf, [login.id, story.id]);
     assert.deepEqual((await knowledge.frontCovers(form.id)).map(({ id }) => id), [both.id]);
     assert.deepEqual((await knowledge.frontCovers(login.id)).map(({ id }) => id), [single, both].sort(byCreation).map(({ id }) => id));
@@ -242,7 +242,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     assert.deepEqual(await transactions.get(shelved.id), shelved, "the shelved decision is unchanged");
     assert.deepEqual(await transactions.get(marked.id), marked, "the marked decision is unchanged");
 
-    const moved = await knowledge.editNote(shelved.id, { wholeProject: true, frontCoverOf: undefined });
+    const moved = await knowledge.editNote(shelved.id, { wholeProject: true, frontCoverOf: undefined }, { read: { frontCoverOf: [story.id] } });
     const movedFields = moved?.fields as { frontCoverOf?: unknown; wholeProject?: unknown } | undefined;
     assert.equal(movedFields?.wholeProject, true);
     assert.equal(movedFields?.frontCoverOf, undefined, "taking the mark leaves the shelf");

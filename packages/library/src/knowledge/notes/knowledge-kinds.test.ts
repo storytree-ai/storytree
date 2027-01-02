@@ -63,10 +63,10 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(saved.fields.allowedTools, tools, "saved as given");
     assert.deepEqual((await transactions.get(saved.id))?.fields.allowedTools, tools, "reads back as given");
 
-    const edited = await knowledge.editNote(saved.id, { allowedTools: ["Glob", "Bash"] } as never);
+    const edited = await knowledge.editNote(saved.id, { allowedTools: ["Glob", "Bash"] } as never, { read: { allowedTools: tools } });
     assert.deepEqual((edited?.fields as Record<string, unknown> | undefined)?.allowedTools, ["Glob", "Bash"], "edited as given");
 
-    const removed = await knowledge.editNote(saved.id, { allowedTools: undefined } as never);
+    const removed = await knowledge.editNote(saved.id, { allowedTools: undefined } as never, { read: { allowedTools: ["Glob", "Bash"] } });
     assert.equal("allowedTools" in (removed?.fields ?? {}), false, "removed when unset");
     assert.equal("allowedTools" in ((await transactions.get(saved.id))?.fields ?? {}), false, "stays removed on reading back");
 
@@ -103,11 +103,11 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(read?.skills, skills, "skills read back as given");
     assert.equal(read?.omitClaudeMd, true, "the flag reads back as given");
 
-    const edited = (await knowledge.editNote(saved.id, { skills: ["escalate"], omitClaudeMd: false } as never))?.fields as Record<string, unknown> | undefined;
+    const edited = (await knowledge.editNote(saved.id, { skills: ["escalate"], omitClaudeMd: false } as never, { read: { skills } }))?.fields as Record<string, unknown> | undefined;
     assert.deepEqual(edited?.skills, ["escalate"], "skills edited as given");
     assert.equal(edited?.omitClaudeMd, false, "a flag edited to false stays false");
 
-    const removed = await knowledge.editNote(saved.id, { skills: undefined, omitClaudeMd: undefined } as never);
+    const removed = await knowledge.editNote(saved.id, { skills: undefined, omitClaudeMd: undefined } as never, { read: { skills: ["escalate"] } });
     const stored = (await transactions.get(saved.id))?.fields ?? {};
     assert.equal("skills" in (removed?.fields ?? {}), false, "skills removed when unset");
     assert.equal("omitClaudeMd" in (removed?.fields ?? {}), false, "the flag removed when unset");
@@ -229,7 +229,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
     const before = await transactions.history();
     await assert.rejects(
-      knowledge.refile(term.id, "research", { ...research, researched: "someday" }),
+      knowledge.refile(term.id, "research", { ...research, researched: "someday" }, { read: { links: [cited.id] } }),
       (error: unknown) => error instanceof SchemaError && error.fields.includes("researched"),
       "fields that do not fit the new kind are refused",
     );
@@ -243,7 +243,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.equal(await knowledge.refile("definition_000000000000", "research", research), null, "an id that is no live artifact refiles nothing");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
 
-    const refiled = await knowledge.refile(term.id, "research", research);
+    const refiled = await knowledge.refile(term.id, "research", research, { read: { links: [cited.id] } });
     assert.equal(refiled?.id, term.id);
     assert.equal(refiled?.type, "research");
     assert.equal(refiled?.createdAt, term.createdAt, "it keeps its creation date");
@@ -253,81 +253,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual((await knowledge.relatedNotes(cited.id)).map(({ id }) => id), [term.id], "it still links where it did");
     const written = (await transactions.history({ id: term.id })).map(({ record }) => record.type);
     assert.deepEqual(written, ["definition", "research"], "its history keeps what it was");
-  }));
-
-  test("6.20 a research note written, or refiled as research, also records an FYI about it, so it is offered to the owner until heard", () => withLibrary(backend, async ({ knowledge, transactions }) => {
-    const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
-    const research = { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" };
-    await assert.rejects(knowledge.writeKnowledge("research", { ...research, findings: "" }), SchemaError);
-    assert.deepEqual(await fyis(), [], "a refused write records no FYI");
-
-    const written = await knowledge.writeKnowledge("research", research, { actor: "session:lane" });
-    const [fyi, ...more] = await fyis();
-    assert.deepEqual(more, []);
-    assert.deepEqual(
-      { ...fyi, at: undefined },
-      { title: "Research report: Voice engines compared", what: "Three speech engines tried on the box", about: written.id, by: "session:lane", at: undefined },
-      "it is about the report, by its writer, and unheard",
-    );
-
-    const term = await knowledge.defineTerm({ term: "Dated research", meaning: "Specs kept beside code" });
-    await knowledge.refile(term.id, "research", { ...research, title: "OpenSpec" });
-    assert.deepEqual((await fyis()).map(({ about }) => about).sort(), [written.id, term.id].sort(), "a note refiled as research is offered too");
-    await knowledge.refile(term.id, "research", { ...research, title: "OpenSpec again" });
-    assert.equal((await fyis()).length, 2, "refiling research as research offers it no second time");
-    await knowledge.writeKnowledge("principle", { title: "A title", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
-    assert.equal((await fyis()).length, 2, "another kind records none");
-  }));
-
-  test("6.29 an experiment written frozen, or edited to freeze it, records one FYI \"Plan frozen: <title> (no results yet)\" about it, by its writer; an unfrozen write, a refused one or the later outcome edit records none", () => withLibrary(backend, async ({ knowledge, transactions }) => {
-    const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
-    const experiment = {
-      title: "Twin build of nextjs-vite-rewrite",
-      description: "Does the Map help agents on a long multi-agent build?",
-      arms: [
-        { name: "map-reads-on", description: "The factory as it runs" },
-        { name: "map-reads-off", description: "The factory with Map reads denied" },
-      ],
-      hypotheses: ["Lanes with Map reads spend fewer tokens before their first edit"],
-      measures: ["Tokens per landed increment"],
-      criteria: { helps: "The on arm's pass share rises faster", noHelp: "The curves stay within 5 points", inconclusive: "Either arm stops before 20 merges" },
-      budget: "The owner's subscription",
-      stopRules: ["Stop at 14 days of wall clock"],
-    };
-    const frozen = "2026-10-17T03:00:00.000Z";
-
-    await assert.rejects(knowledge.writeKnowledge("experiment", { ...experiment, frozen, hypotheses: [] }), SchemaError);
-    await assert.rejects(knowledge.writeKnowledge("experiment", { ...experiment, frozen: "next week" } as never), SchemaError);
-    assert.deepEqual(await fyis(), [], "a refused write records no FYI");
-
-    const open = await knowledge.writeKnowledge("experiment", experiment, { actor: "session:lane" });
-    await knowledge.editNote(open.id, { budget: "Two weeks of the subscription" }, { actor: "session:lane" });
-    assert.deepEqual(await fyis(), [], "an unfrozen write or edit records no FYI");
-
-    const written = await knowledge.writeKnowledge("experiment", { ...experiment, title: "Written frozen", frozen }, { actor: "session:lane" });
-    const [fyi, ...more] = await fyis();
-    assert.deepEqual(more, [], "one FYI, not more");
-    assert.deepEqual(
-      { ...fyi, at: undefined },
-      { title: "Plan frozen: Written frozen (no results yet)", what: "Does the Map help agents on a long multi-agent build?", about: written.id, by: "session:lane", at: undefined },
-      "it is about the frozen plan, by its writer, and unheard",
-    );
-    assert.match(String(fyi?.at), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
-
-    await knowledge.editNote(open.id, { frozen });
-    const afterFreeze = await fyis();
-    assert.equal(afterFreeze.length, 2, "freezing by an edit records one more");
-    assert.deepEqual(
-      { ...afterFreeze.find(({ about }) => about === open.id), at: undefined },
-      { title: "Plan frozen: Twin build of nextjs-vite-rewrite (no results yet)", what: "Does the Map help agents on a long multi-agent build?", about: open.id, by: "storytree", at: undefined },
-      "an edit with no actor names storytree as its writer",
-    );
-
-    await assert.rejects(knowledge.editNote(open.id, { frozen: "2026-10-18T03:00:00.000Z" }), /frozen/);
-    assert.equal((await fyis()).length, 2, "a refused re-freeze records none");
-    await knowledge.editNote(open.id, { outcome: "Inconclusive: the off arm stopped at 12 merges" }, { actor: "session:lane" });
-    await knowledge.editNote(written.id, { outcome: "The Map helped" });
-    assert.equal((await fyis()).length, 2, "the outcome edit records none");
   }));
 });
 

@@ -13,7 +13,7 @@ import { propertiesOf, redsOf } from "./review-reds.js";
 import { ORDINARY, UNREACHABLE } from "./review-reach.js";
 import { evidenceLinks, unkeptRuns } from "./review-evidence.js";
 import { diffCrossesNoCapability, touchedCapabilities, touchedContracts } from "./review-touched.js";
-import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer } from "./review-returns.js";
+import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer, UNNAMED_DEFECT_CHECK } from "./review-returns.js";
 import { carriedStore, checkoutOf, planChanges } from "./review-git.js";
 import { briefText } from "./review-text.js";
 import { keptWords, wordDrives, wordLines, wordsLive } from "./review-words.js";
@@ -331,7 +331,7 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
     ...(properties.length === 0 ? {} : { properties }),
     checks: [...stillAsked(await liveChecks(library))
       .filter(({ projects, slice: of }) => (projects === undefined || projects.includes(project)) && (slice === undefined ? of !== "plan" : of === slice))
-      .map(({ id, title, question, graduated }) => ({ id, title, question, ...(graduated === undefined ? {} : { graduated }) })), ...(slice === undefined ? [] : [OUT_OF_KIND_CHECK]), ...rulesCheck(rules, slice)],
+      .map(({ id, title, question, graduated }) => ({ id, title, question, ...(graduated === undefined ? {} : { graduated }) })), ...(slice === undefined ? [] : [OUT_OF_KIND_CHECK, UNNAMED_DEFECT_CHECK]), ...rulesCheck(rules, slice)],
     ...(apart.length === 0 ? {} : { apart }),
     ...(branchAll.length === 0 ? {} : { rounds }),
     ...(reset === undefined ? {} : { reset }),
@@ -351,11 +351,11 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
 
 export async function saveBrief(pool: Pool, brief: Brief, digest?: string, checkouts: readonly ReadCheckout[] = []): Promise<void> {
   await inTransaction(pool, async (client) => {
+    await fileApart(client, brief.project, brief.change, brief.apart ?? []);
     await client.query(
       `INSERT INTO quality_briefs (project, change, iteration, brief, drill, slice, size, digest) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (project, change, iteration) DO UPDATE SET brief = EXCLUDED.brief, at = now(), size = EXCLUDED.size, digest = EXCLUDED.digest`,
       [brief.project, brief.change, brief.iteration, JSON.stringify(checkouts.length === 0 ? brief : { ...brief, checkouts }), isDrill(brief.change), brief.slice ?? "whole", briefText(brief).length, digest ?? null],
     );
-    await fileApart(client, brief.project, brief.change, brief.apart ?? []);
   });
 }

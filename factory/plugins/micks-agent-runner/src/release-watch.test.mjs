@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { boxDefaults, HOME, main, releasesOnGitHub } from "./watch.mjs";
-import { attempted, judgeNightly, judgeReleases, NIGHTLY_ARC, NIGHTLY_LIMIT_MS, raisedSince, RELEASE_ARC, RELEASE_LIMIT_MS, RUNNER_ATTEMPTS, runnerFault, runnerReruns, watchReleases } from "./release-watch.mjs";
+import { attempted, judgeNightly, judgeReleases, NIGHTLIES, NIGHTLY_ARC, NIGHTLY_LIMIT_MS, raisedSince, RELEASE_ARC, RELEASE_LIMIT_MS, RUNNER_ATTEMPTS, runnerFault, runnerReruns, watchReleases } from "./release-watch.mjs";
 
 const at = Date.parse("2026-10-13T12:00:00Z");
 const minutes = (n) => new Date(at + n * 60_000).toISOString();
@@ -1664,4 +1664,70 @@ test("19.4 · a release fix pull request that did not merge, or merged before th
     assert.deepEqual(f.asked, [88], what);
     assert.deepEqual(f.nightlies, [], what);
   }
+});
+
+const rerunRepo = "storytree-ai/shop";
+const oneLine = (brief) => brief.replace(/\s+/g, " ");
+
+async function briefStarted(t, judged) {
+  const b = await box(t, { judged });
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 1, b.lines.join("\n"));
+  return b.fixes[0].brief;
+}
+
+function namesNoEarlierAttempt(brief, run, what) {
+  const said = oneLine(brief);
+  assert.ok(said.includes(`gh run view ${run} --log-failed`), `${what}: the brief reads run ${run}\n${brief}`);
+  assert.doesNotMatch(said, /latest attempt|earlier attempts?|\/attempts\/|actions\/jobs\/|\battempts? \d/i, what);
+}
+
+function pointsAtEarlierAttempts(brief, run, earlier, what) {
+  const said = oneLine(brief);
+  assert.ok(said.includes(`gh run view ${run} --log-failed`), `${what}: the brief reads run ${run}\n${brief}`);
+  assert.match(said, /\bonly\b[^.]*\blatest attempt\b|\blatest attempt\b[^.]*\bonly\b/i, `${what}: that command reads only the latest attempt\n${brief}`);
+  assert.match(said, earlier, `${what}: the brief says which earlier attempts there are\n${brief}`);
+  for (const command of [`gh api repos/${rerunRepo}/actions/runs/${run}/attempts/<n>/jobs`, `gh api repos/${rerunRepo}/actions/jobs/<job>/logs`]) {
+    assert.ok(said.includes(command), `${what}: the brief gives \`${command}\`\n${brief}`);
+  }
+}
+
+const onlyTheFirst = /\battempt 1\b/i;
+const firstToThird = /\battempts 1(?: to | through | ?[-–] ?)3\b|\battempts 1, 2,? and 3\b/i;
+
+test("13.11 · every listed nightly's fix brief on a rerun run says the log command reads only the latest attempt, says which earlier attempts there are and gives the commands that read an attempt's jobs and a job's log with the run's repository and number; on a first attempt it names none", async (t) => {
+  const id = 53130414364;
+  for (const nightly of NIGHTLIES) {
+    const briefAt = (n) => {
+      const red = { ...mainRun({ id, sha: "c9", created: -400, conclusion: "failure", attempt: n, job: "verify on macOS" }), repo: rerunRepo };
+      return briefStarted(t, { reruns: [], alarm: null, [nightly.key]: judgeNightly([red], { nightly }) });
+    };
+    namesNoEarlierAttempt(await briefAt(1), id, `${nightly.name}, attempt 1`);
+    pointsAtEarlierAttempts(await briefAt(2), id, onlyTheFirst, `${nightly.name}, attempt 2`);
+    pointsAtEarlierAttempts(await briefAt(4), id, firstToThird, `${nightly.name}, attempt 4`);
+  }
+});
+
+test("19.5 · a release fix brief, on a release attempt or main's CI run past its first attempt, says the log command reads only the latest attempt, says which earlier attempts there are and gives the commands that read an attempt's jobs and a job's log with the run's repository and number; on a first attempt it names none", async (t) => {
+  const limit = RELEASE_LIMIT_MS / 60_000;
+  const published = mainRun({ id: 1, sha: "c0", created: -20 });
+  const green = (n) => [{ ...mainRun({ id: 53130414002, sha: "c1", created: 5, attempt: n }), repo: rerunRepo }, published];
+  const red = (id, created, n, more) => ({ ...attempt({ id, created, attempt: n }), repo: rerunRepo, ...more });
+  const redMain = (n) => [{ ...mainRun({ id: 53130414003, sha: "c2", created: 10, conclusion: "failure", attempt: n }), repo: rerunRepo }, published];
+  const release50 = (n) => judge({ attempts: [red(53130414050, 25, n), red(53130414040, 10, 2)], main: [published], now: 60 });
+  const briefFor = (judged, run) => {
+    assert.equal(judged.alarm?.run.id, run, "the alarm names the run the case is about");
+    return briefStarted(t, judged);
+  };
+
+  const running = red(53130414060, 55, 1, { status: "in_progress", conclusion: null });
+  const unreleased = judge({ attempts: [running, red(53130414050, 25, 1)], main: green(1), now: 5 + 15 + limit + 1 });
+  namesNoEarlierAttempt(await briefFor(unreleased, 53130414050), 53130414050, "release attempt on its first attempt");
+  const waiting = judge({ main: green(1), now: 5 + 15 + limit + 1 });
+  namesNoEarlierAttempt(await briefFor(waiting, 53130414002), 53130414002, "main's CI run on its first attempt");
+
+  pointsAtEarlierAttempts(await briefFor(release50(2), 53130414050), 53130414050, onlyTheFirst, "release attempt 2");
+  pointsAtEarlierAttempts(await briefFor(release50(4), 53130414050), 53130414050, firstToThird, "release attempt 4");
+  pointsAtEarlierAttempts(await briefFor(judge({ main: redMain(2) }), 53130414003), 53130414003, onlyTheFirst, "main's CI run at attempt 2");
+  pointsAtEarlierAttempts(await briefFor(judge({ main: redMain(4) }), 53130414003), 53130414003, firstToThird, "main's CI run at attempt 4");
 });

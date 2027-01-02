@@ -26,7 +26,6 @@
     "./journey-events/deletion": "./src/door/journey-deletion.ts",
     "./journey-events/release": "./src/door/journey-release.ts",
     "./journey-events/verbs": "./src/door/journey-verbs.ts",
-    "./journey-events/feedback": "./src/door/journey-feedback.ts",
     "./tools": "./src/door/tools.ts",
     "./journey-events/named": "./src/door/journey-named.ts",
     "./testing/shop/record-library": "./testing/shop/record-library.ts"

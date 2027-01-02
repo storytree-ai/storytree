@@ -12,7 +12,7 @@ import PROJECT_RECORDS from "#parts/projectRecords";
 import STORY_KINDS from "#parts/storyKinds";
 import { mount } from "@storytree/plugin-loader/switch";
 import { readPartsOff, readStandIns } from "@storytree/project-and-caller";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, Tray } from "electron";
 
 import {
   agentActiveAt,
@@ -272,7 +272,6 @@ function answerSetupAndLibrary(page: PageHandlers, treesRead: Map<unknown, Annot
       const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
       return result.canceled ? undefined : result.filePaths[0];
     },
-    openExternal: (url) => shell.openExternal(url),
     copyText: async (text) => { clipboard.writeText(text); },
     library: () => {
       if (storytree === undefined) throw new Error("The library is not open");

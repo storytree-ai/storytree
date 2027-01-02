@@ -65,6 +65,8 @@ export interface StoryReading {
     | { read(record: SchemaRecord, context: unknown): Promise<{ readonly text: string; readonly data?: Record<string, unknown> }> }
     | { refused(id: string, projectFlag: string): string };
   readonly naming?: string;
+  holding?(library: unknown): Promise<Readonly<Record<string, readonly string[]>>>;
+  readWith?(library: unknown, ids: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
 export interface StoryRecordKind {

@@ -39,6 +39,10 @@ export class SwitchedRecords extends SchemaRecords {
     return this.#records.get(id);
   }
 
+  override getNote(id: string): Promise<SchemaRecord | null> {
+    return this.#records.getNote(id);
+  }
+
   override create<T extends RecordType>(type: T, fields: FieldsOf<T>, options?: CreateOptions): Promise<SchemaRecord<T>> {
     return this.#records.create(type, fields, options);
   }
@@ -49,6 +53,10 @@ export class SwitchedRecords extends SchemaRecords {
 
   override retire(...args: Parameters<SchemaRecords["retire"]>): ReturnType<SchemaRecords["retire"]> {
     return this.#records.retire(...args);
+  }
+
+  override hasRead(id: string): boolean {
+    return this.#records.hasRead(id);
   }
 
   override history(filter?: HistoryFilter): Promise<HistoryEntry[]> {

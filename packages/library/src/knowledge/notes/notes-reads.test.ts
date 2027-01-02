@@ -265,65 +265,6 @@ test("6.46 · library search and read, and the search_notes and open tools, read
   assert.match(named.text, /project elsewhere: not read: it could not be opened from this computer: permission denied for table record/);
 });
 
-test("6.64 · The open tool given another project's name and an increment's id there refuses it naming `storytree library read <id> --project <name>`; the folder's own project, named or not, keeps the command without --project", async (t) => {
-  const storytree = await connect({ url: testServerUrl() });
-  const [factoryName, productName] = [uniqueProjectName(), uniqueProjectName()];
-  t.after(async () => {
-    try {
-      for (const name of [productName, factoryName]) await storytree.dropProject(name).catch(() => undefined);
-    } finally {
-      await storytree.close();
-    }
-  });
-  const factory = await storytree.openProject(factoryName);
-  await factory.markFactory();
-  const product = await storytree.openProject(productName);
-  await product.recordFactory(factoryName);
-  const incrementIn = async (library: typeof factory, title: string): Promise<string> => {
-    const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-    return (await library.addIncrement({ arc: arc.id, title, objective: "Build it", body: "Steps." })).id;
-  };
-  const inFactory = await incrementIn(factory, "Land by pull request");
-  const inProduct = await incrementIn(product, "Email form");
-  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
-  const read: Verb<VerbInputs, LibraryVerbContext> = family.verbs.find((one) => mounted(one.command) && one.command.name === "read")!;
-  const open: Verb<VerbInputs, NoteToolContext> = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")!;
-  const contextOf = (library: typeof factory): LibraryVerbContext & NoteToolContext => ({
-    library, project: library.name, session: "lane", folder: process.cwd(),
-    claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
-    notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
-  });
-  const fromFactory = contextOf(factory);
-  const fromProduct = contextOf(product);
-  const refusal = (id: string, project: string | undefined, context: NoteToolContext): Promise<string> => open.act({ id, field: undefined, project }, context, WORDS).then(
-    (answer) => assert.fail(`open answered for ${id}: ${answer.text}`),
-    (error: unknown) => {
-      assert.ok(error instanceof VerbRefusal, String(error));
-      return error.message;
-    },
-  );
-  const saying = (id: string, command: string): string => `${id} is an increment: read it with \`${command}\`.`;
-
-  assert.deepEqual(
-    {
-      productFromFactory: await refusal(inProduct, productName, fromFactory),
-      factoryFromProduct: await refusal(inFactory, factoryName, fromProduct),
-      ownNamed: await refusal(inProduct, productName, fromProduct),
-      ownUnnamed: await refusal(inProduct, undefined, fromProduct),
-      factorysOwnNamed: await refusal(inFactory, factoryName, fromFactory),
-    },
-    {
-      productFromFactory: saying(inProduct, `storytree library read ${inProduct} --project ${productName}`),
-      factoryFromProduct: saying(inFactory, `storytree library read ${inFactory} --project ${factoryName}`),
-      ownNamed: saying(inProduct, `storytree library read ${inProduct}`),
-      ownUnnamed: saying(inProduct, `storytree library read ${inProduct}`),
-      factorysOwnNamed: saying(inFactory, `storytree library read ${inFactory}`),
-    },
-  );
-  const whole = await read.act({ ids: [inProduct], linked: false, field: undefined, out: undefined, project: productName }, fromFactory, WORDS);
-  assert.match(whole.text, new RegExp(`^project ${productName}:\\n[\\s\\S]*${inProduct}[\\s\\S]*Email form`), "the command named reads the increment from the folder that was refused");
-});
-
 test("33.3 · Every kind ARTIFACT_KINDS registers or a story hands is ranked by library search --kind; one whose note declares it captured is refused by library new and write_note naming its capture command and tool, and any other reaches its writer, refused only for its missing fields; the core registers neither friction nor a re-steer", async (t) => {
   t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
@@ -364,7 +305,8 @@ test("33.3 · Every kind ARTIFACT_KINDS registers or a story hands is ranked by 
   assert.deepEqual(await library.list("principle"), [], "nothing was written");
 });
 
-test("6.48 · The open tool and library read, on a story or a capability, list everything attached to it: its covers, a story's capabilities with theirs, the open increments naming it or a capability of the story with the questions holding them, and every other record naming it in a field; a closed increment and a prose mention are not listed", async (t) => {
+test("6.48 · The open tool and library read, on a story or a capability, list everything attached to it: its covers, a story's capabilities with theirs, and every other record naming it in a field; a prose mention is not listed", async (t) => {
+  t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -396,14 +338,7 @@ test("6.48 · The open tool and library read, on a story or a capability, list e
   const linkCover = await library.recordDecision({ status: "accepted", title: "The link lasts a day", text: "Then it expires.", frontCoverOf: link.id });
   const contract = await library.addContract({ title: "Rejects a bad email", capability: form.id });
   const prose = await library.recordDecision({ status: "accepted", title: "Mentions both", text: `The story ${story.id} and its form ${form.id}, in prose only.` });
-  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-  const question = await library.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
-  const closed = await library.addIncrement({ arc: arc.id, title: "First form", objective: "Done before", body: "Red then green", capabilities: [form.id] });
-  await library.advanceIncrement(closed.id, "active");
-  await library.closeIncrement(closed.id, { pr: "#1", disposition: "landed" });
-  const held = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Build it", body: "Red then green", capabilities: [form.id], heldOn: [question.id] });
-  const active = await library.addIncrement({ arc: arc.id, title: "Confirmation mail", objective: "Send it", body: "Red then green", capabilities: [link.id] });
-  await library.advanceIncrement(active.id, "active");
+  const cited = await fileSlip(library, "Sign-up shipped", { state: "done", settledBy: story.id });
 
   const byId = <T extends { id: string }>(list: readonly T[]): T[] => [...list].sort((one, other) => one.id.localeCompare(other.id));
   type Attached = { shelf: unknown[]; capabilities: { id: string; title: string; shelf: unknown[] }[]; increments: { id: string; title: string; heldOn: string[] }[]; namedBy: { id: string; kind: string; label: string }[] };
@@ -418,27 +353,27 @@ test("6.48 · The open tool and library read, on a story or a capability, list e
   assert.deepEqual(ofForm.data.attached?.shelf, ofForm.data.shelf, "a capability's own covers");
   assert.deepEqual((ofForm.data.attached.shelf as { id: string }[]).map(({ id }) => id), [formCover.id]);
   assert.deepEqual(ofForm.data.attached.capabilities, [], "a capability lists no capabilities");
-  assert.deepEqual(ofForm.data.attached.increments, [{ id: held.id, title: "Address form", heldOn: [question.id] }], "the open increment naming it, with the question holding it, and not the closed one");
-  assert.deepEqual(byId(ofForm.data.attached.namedBy).map(({ id, kind }) => ({ id, kind })), byId([{ id: contract.id, kind: "contract" }, { id: edge.id, kind: "edge" }]), "the other records naming it in a field, and not the prose mention, its cover or an increment");
+  assert.deepEqual(ofForm.data.attached.increments, [], "nothing open names it as work");
+  assert.deepEqual(byId(ofForm.data.attached.namedBy).map(({ id, kind }) => ({ id, kind })), byId([{ id: contract.id, kind: "contract" }, { id: edge.id, kind: "edge" }]), "the other records naming it in a field, and not the prose mention or its cover");
 
   const ofStory = await opened(story.id);
   assert.deepEqual((ofStory.data.attached.shelf as { id: string }[]).map(({ id }) => id), [storyCover.id], "a story's own covers");
   assert.deepEqual(byId(ofStory.data.attached.capabilities), byId([{ id: form.id, title: "1 · Form", shelf: ofForm.data.shelf }, { id: link.id, title: "2 · Confirmation link", shelf: ofLink.data.shelf }]), "each of its capabilities with its covers");
-  assert.deepEqual(byId(ofStory.data.attached.increments), byId([{ id: held.id, title: "Address form", heldOn: [question.id] }, { id: active.id, title: "Confirmation mail", heldOn: [] }]), "the open increments naming any of its capabilities");
+  assert.deepEqual(ofStory.data.attached.increments, [], "nothing open names it or its capabilities as work");
   const storyNamedBy = ofStory.data.attached.namedBy.map(({ id }) => id);
-  assert.ok(storyNamedBy.includes(arc.id), "the arc naming the story in its stories list");
-  for (const listedElsewhere of [storyCover.id, held.id, active.id, closed.id, prose.id]) assert.ok(!storyNamedBy.includes(listedElsewhere), listedElsewhere);
+  assert.ok(storyNamedBy.includes(cited.id), "the record naming the story in a field");
+  for (const listedElsewhere of [storyCover.id, prose.id]) assert.ok(!storyNamedBy.includes(listedElsewhere), listedElsewhere);
 
   const readText = async (id: string) => (await read.act({ ids: [id], linked: false, field: undefined } as never, readContext, WORDS)).text;
   const shown = [
-    { door: "open", part: form.id, text: ofForm.text, attached: [formCover.id, held.id, question.id, contract.id, edge.id] },
-    { door: "library read", part: form.id, text: await readText(form.id), attached: [formCover.id, held.id, question.id, contract.id, edge.id] },
-    { door: "open", part: story.id, text: ofStory.text, attached: [storyCover.id, form.id, formCover.id, link.id, linkCover.id, held.id, question.id, active.id, arc.id] },
-    { door: "library read", part: story.id, text: await readText(story.id), attached: [storyCover.id, form.id, formCover.id, link.id, linkCover.id, held.id, question.id, active.id, arc.id] },
+    { door: "open", part: form.id, text: ofForm.text, attached: [formCover.id, contract.id, edge.id] },
+    { door: "library read", part: form.id, text: await readText(form.id), attached: [formCover.id, contract.id, edge.id] },
+    { door: "open", part: story.id, text: ofStory.text, attached: [storyCover.id, form.id, formCover.id, link.id, linkCover.id, cited.id] },
+    { door: "library read", part: story.id, text: await readText(story.id), attached: [storyCover.id, form.id, formCover.id, link.id, linkCover.id, cited.id] },
   ];
   for (const { door, part, text, attached } of shown) {
     for (const id of attached) assert.ok(text.includes(id), `${door} ${part} lists ${id}`);
-    for (const id of [closed.id, prose.id]) assert.ok(!text.includes(id), `${door} ${part} leaves out ${id}`);
+    for (const id of [prose.id]) assert.ok(!text.includes(id), `${door} ${part} leaves out ${id}`);
   }
 });
 
@@ -485,16 +420,15 @@ test("6.49 · A search hit on a decision superseded in part says so after its ti
   assert.equal(narrowedSaid([]), "");
 });
 
-test("6.50 · library links, library read's \"Linked from:\" and the open tool's \"Linked from:\" list every record linking to a decision, an increment, a question and a record of a kind whose linkedBy field names it beside a note, and not a note citing it only in its text, each line of a kind that declares a state saying it; reading or opening a decision says \"Superseded by ADR-n\" when a later one supersedes it whole and \"Superseded in part by ADR-n (D2, D3)\" when one supersedes those clauses", async (t) => {
+test("6.50 · library links, library read's \"Linked from:\" and the open tool's \"Linked from:\" list every record linking to a decision, a record of a kind whose linkedBy field names it beside a note, and not a note citing it only in its text, each line of a kind that declares a state saying it; reading or opening a decision says \"Superseded by ADR-n\" when a later one supersedes it whole and \"Superseded in part by ADR-n (D2, D3)\" when one supersedes those clauses", async (t) => {
   t.after(useStoryKinds([slip]));
   const { library, verbOf, toolOf, context, tools } = await justifiedWorld(t);
   const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "D1. Queue. D2. Retry. D3. Bounce." });
   const hand = await library.recordDecision({ status: "accepted", title: "Mail by hand", text: "By hand." });
   const topic = await library.recordDecision({ status: "accepted", title: "Mail by topic", text: "Topics replace sending by hand.", supersedes: [hand.id], justifications: { [hand.id]: "It replaces sending by hand." } } as never);
   const retries = await library.recordDecision({ status: "accepted", title: "Retries are twice", text: "Retry twice.", supersedesClauses: [{ decision: queue.id, clauses: ["D2", "D3"] }], justifications: { [queue.id]: "It replaces the queue's retry and bounce rules." } } as never);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [queue.id] });
-  const question = await library.raiseQuestion({ arc: arc.id, title: "Which queue?", stakes: "Mail needs one.", statement: "Which?", context: "Two.", options: "Redis or Postgres.", links: [queue.id] });
+  const note = await library.defineTerm({ term: "Queue", meaning: "Mail waiting to go.", links: [queue.id] });
+  const asked = await library.defineTerm({ term: "Outbox", meaning: "Where queued mail waits.", links: [queue.id] });
   const principle = await library.writeKnowledge("principle", {
     title: "Never send inline", description: "Inline sends block the request.", statement: "Mail leaves through the queue.", why: "Requests stay fast.", howToApply: "Enqueue, never send.", links: [queue.id],
   });
@@ -502,7 +436,7 @@ test("6.50 · library links, library read's \"Linked from:\" and the open tool's
   const citing = await library.writeKnowledge("principle", {
     title: "Mail is cheap", description: "Sending costs little.", statement: `As ${queue.id} says, mail is queued.`, why: "It is.", howToApply: "Send freely.",
   });
-  const linking = [increment, question, principle, settled];
+  const linking = [note, asked, principle, settled];
 
   const listed = (await verbOf("links").act({ artifact: queue.id }, context, WORDS)).text;
   const listedLines = listed.split("\n");
@@ -527,7 +461,7 @@ test("6.50 · library links, library read's \"Linked from:\" and the open tool's
   for (const record of linking) assert.ok(openFrom.some((line) => line.includes(record.id)), `open lists the ${record.type} under Linked from:\n${opened.text}`);
   assert.deepEqual((opened.data as { linkedFrom: { id: string }[] }).linkedFrom.map(({ id }) => id).sort(), linking.map(({ id }) => id).sort());
   assert.ok(openFrom.some((line) => line.includes(`(${settled.id}, done)`)), `open says the state of a record whose kind declares one:\n${opened.text}`);
-  assert.ok(openFrom.some((line) => line.includes(`(${increment.id})`)), `and none of a kind that declares none:\n${opened.text}`);
+  assert.ok(openFrom.some((line) => line.includes(`(${note.id})`)), `and none of a kind that declares none:\n${opened.text}`);
   assert.deepEqual((opened.data as { linkedFrom: { id: string; state?: string }[] }).linkedFrom.map(({ id, state }) => [id, state]).sort(), linking.map(({ id }) => [id, id === settled.id ? "done" : undefined]).sort(), "and its data carries the state");
   assert.ok(!opened.text.includes(citing.id), `not the note citing it in its text:\n${opened.text}`);
   assert.ok(openLines.includes("Superseded in part by ADR-0004 (D2, D3)"), `open names the clause supersession:\n${opened.text}`);

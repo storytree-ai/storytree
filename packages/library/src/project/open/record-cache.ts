@@ -103,6 +103,10 @@ export class CachedTransactions implements Transactions {
     return this.#inside.run(true, () => this.#inner.inOneWrite(work, signal));
   }
 
+  hasRead(id: string): boolean {
+    return this.#inner.hasRead(id);
+  }
+
   close(): void {
     this.#db?.close();
     this.#db = undefined;

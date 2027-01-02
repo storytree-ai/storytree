@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import * as theLibrary from "@storytree/library";
 import { connect, type Storytree } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { openActivityLog } from "@storytree/session-management";
@@ -159,6 +160,9 @@ test("3.6 deleting a project drops its records for every machine once its name i
   const folder = path.join(dir, name);
   assert.equal((await addProject(path.join(dir, shown), shown, { home, library })).status, "set up");
   assert.equal((await addProject(folder, name, { home, library })).status, "set up");
+  const written = await library.openProject(name);
+  await written.defineTerm({ term: "Snapshot", meaning: "Kept by the deletion snapshot." });
+  await written.close();
   const log = await openActivityLog(library);
   t.after(() => log.close());
   const session = `other-${token}`;
@@ -185,8 +189,11 @@ test("3.6 deleting a project drops its records for every machine once its name i
   const backups = path.join(home, "backups", name);
   const [file] = readdirSync(backups);
   assert.equal("snapshot" in deleted ? deleted.snapshot : undefined, path.join(backups, file!));
-  await library.restore(name, JSON.parse(readFileSync(path.join(backups, file!), "utf8")));
+  await library.restore(name, await theLibrary.readBackup(path.join(backups, file!)));
   assert.ok(await still(), "the snapshot brings the project back");
+  const restored = await library.openProject(name);
+  assert.equal((await restored.search("Kept by the deletion snapshot")).length, 1, "with what was written in it");
+  await restored.close();
 
   assert.equal((await deleteProject(name, { home, library, snapshot: false, confirm: name })).status, "deleted");
   assert.deepEqual(readdirSync(backups), [file], "a skipped snapshot writes none");

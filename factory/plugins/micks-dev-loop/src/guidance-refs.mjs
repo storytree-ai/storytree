@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { commandAt, commandWords } from "@storytree/session-management/leading-words";
 
 const PNPM_BUILT_INS = new Set([
   "add", "approve-builds", "audit", "bin", "cache", "config", "create", "dedupe", "deploy", "dlx", "doctor", "env", "exec", "fetch", "help", "i",
@@ -53,8 +54,9 @@ function codeIn(lines) {
 const words = (text) => text.trim().split(/\s+/).filter(Boolean);
 
 function namedIn(segment) {
-  let tokens = words(segment.replace(/^\s*\$\s+/, ""));
-  while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0])) tokens = tokens.slice(1);
+  const text = segment.replace(/^\s*\$\s+/, "");
+  const split = commandWords(text);
+  const tokens = split.slice(commandAt(split).at);
   const refs = [];
   let storytree = -1;
   if (tokens[0] === "pnpm") {
@@ -82,7 +84,7 @@ function namedIn(segment) {
     const flags = rest.filter((token) => /^--[A-Za-z][\w-]*(=.*)?$/.test(token)).map((token) => token.split("=")[0]);
     return [{ kind: "storytree", words: run, flags }];
   }
-  for (const raw of tokens) {
+  for (const raw of words(text)) {
     const token = raw.replace(/^[("'`]+/, "").replace(/(?<![)"'`,.;:])[)"'`,.;:]+$/, "").replace(/:\d+(:\d+)?$/, "").replace(/^\.\//, "");
     if (!token.includes("/") || /[*?[\]{}<>~$=]|:\/\//.test(token) || token.startsWith("/") || token.startsWith("-")) continue;
     refs.push({ kind: "path", token });

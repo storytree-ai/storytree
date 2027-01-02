@@ -10,7 +10,7 @@ test("28.12 every byte a library connection receives, its handshake included, is
   nameReader("arc show");
   await withCountedProject(async (project, received) => {
     await asReader("tool show_plan", () => project.work.addStory({ title: "Read by a tool", description: "Its bytes are the tool's." }));
-    await project.flight.holds();
+    await project.work.projectTree();
 
     const counted = new Map(takeReads().map((total) => [total.reader, total]));
     assert.deepEqual([...counted.keys()].sort(), ["arc show", "tool show_plan"]);

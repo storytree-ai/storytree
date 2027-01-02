@@ -5,11 +5,14 @@ import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { poolConfig } from "micks-agent-runner/pool-config";
+
 import { heavyLockOf } from "./reach.mjs";
 
 const { heavyLockBusy } = await heavyLockOf().module();
-export const BOX = path.join(homedir(), "storytree-lanes", "lag-box");
+export const BOX = path.join(poolConfig().lanesDir, "lag-box");
 const QUIET_EVERY_MS = 60_000;
+const MOST_LEFT_AFTER_MS = 120 * 60_000;
 
 function headlessEngine(args) {
   const [program, ...rest] = /^node(\.exe)?$/.test(path.basename(args[0] ?? "")) ? args.slice(1) : args;
@@ -46,10 +49,24 @@ async function readLoad() {
   return { cores: availableParallelism(), load1: Number(text.split(/\s+/)[0]) };
 }
 
+export async function runningEngines({ processes = listProcesses } = {}) {
+  return (await runningProcesses(processes)).filter(([, ...args]) => headlessEngine(args)).map(([pid]) => pid);
+}
+
+export async function mostStillRunning({ engines }, opened) {
+  const atOpening = await engines();
+  return async (at) => {
+    if (at - opened < MOST_LEFT_AFTER_MS) return undefined;
+    const running = new Set(await engines());
+    const left = atOpening.filter((pid) => running.has(pid)).length;
+    return left * 2 > atOpening.length ? `${left} of the ${atOpening.length} agent engines running when the window opened still run two hours later` : undefined;
+  };
+}
+
 export async function boxBusy({ home, processes = listProcesses, load = readLoad } = {}) {
   const locked = await heavyLockBusy(home);
   if (locked !== undefined) return locked;
-  const engines = (await runningProcesses(processes)).filter(([, ...args]) => headlessEngine(args)).map(([pid]) => pid);
+  const engines = await runningEngines({ processes });
   if (engines.length > 0) return `${engines.length} headless agent ${engines.length === 1 ? "engine" : "engines"} running: ${namedPids(engines)}`;
   const { cores, load1 } = await load();
   if (cores && Number.isFinite(load1) && load1 >= cores / 4) return `the box's 1-minute load ${load1.toFixed(2)} on ${cores} cores is a quarter of them or more`;

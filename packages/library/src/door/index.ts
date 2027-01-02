@@ -1,18 +1,22 @@
-export { connect } from "./api/index.js";
+export { connect, planOf, recordsOf } from "./api/index.js";
 export type { AttachedMedia, Change, Changes, ChangesFilter, FyiNote, Library, MediaEntry, MediaFile, NewMedia, PluginRecords, Storytree } from "./api/index.js";
 export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reached, OwnDatabaseOptions, ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotFunctionDescription, SnapshotHead, SnapshotMedia, SnapshotPage, SnapshotRecord } from "../project/index.js";
 
 export { CONNECT_TIMEOUT_MS, ConnectionError, connectionString, explainConnectTimeout, ProjectGoneError, ProjectNameError, RestoreRefusedError, SEED_CONNECTION } from "../project/index.js";
+export { backUp, BACKUPS_KEPT, newestSnapshot, readBackup, repairBackupPermissions } from "../project/index.js";
+export type { BackUpOptions } from "../project/index.js";
 export { knowledgeGuidance, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "../knowledge/index.js";
 export { DependencyLoopError, MissingReferenceError } from "../records/index.js";
 export { NumberTakenError } from "../records/index.js";
 export type { Counts, KindCount, RecentChange, TitleHit } from "./api/index.js";
-export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, pullSaid } from "../map/index.js";
-export { LifecycleError, RetireRefusedError, WaitLoopError } from "../work/index.js";
+export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, pullSaid, RetireRefusedError } from "../map/index.js";
+export { LifecycleError, WaitLoopError } from "../work/index.js";
 export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parseSchedule, SchemaError, setInstalledAppUpdate, UnknownTypeError } from "../records/index.js";
 export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "../map/index.js";
 export { pluginSchema, useStoryKinds } from "../project/index.js";
 export type { StoryPart } from "../project/index.js";
+export type { StoryStep } from "../records/index.js";
+export type { PlanHoldStep } from "./commands/plan-hold.js";
 export { readOnlyReason } from "../work/in-flight/read-only-work.js";
 export type { ClosedIncrement, ClosingStep } from "../work/in-flight/closing-steps.js";
 export type { KnowledgeKind } from "../knowledge/index.js";
@@ -41,6 +45,7 @@ export type {
   IncrementStatus,
   NewArc,
   ParkedOn,
+  OpenWait,
   NewIncrement,
   Pended,
   PendingChange,
@@ -80,7 +85,6 @@ export type {
   AnnotatedTree,
   CapabilityStatus,
   CapabilityWhy,
-  OpenWait,
   HealthWorkItem,
   ChangedOnMain,
   NamedOnMain,

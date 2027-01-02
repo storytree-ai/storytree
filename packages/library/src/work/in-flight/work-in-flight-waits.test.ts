@@ -7,7 +7,7 @@ import { Knowledge } from "../../knowledge/index.js";
 import { OBSERVED } from "../../map/health/testing/health-record.js";
 import { SchemaError } from "../../records/index.js";
 import { withCountedProject } from "../../testing/pg.js";
-import { WaitLoopError } from "../index.js";
+import { flightOn, WaitLoopError } from "../index.js";
 import { ARC, ASK, BACKENDS, BARE_ARC, BARE_WORK, readAt, WORK } from "./testing/work-in-flight.js";
 import { withLibrary } from "./testing/with-library.js";
 
@@ -264,16 +264,16 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual((await flight.holds()).waitsFor?.[rotate.id], [{ ...stamped, holds: true }]);
 
     for (const old of ["2026-01-01", "2026-01-01T09:30:00.000Z"]) {
-      await records.edit(rotate.id, { waitsFor: [{ ...stamped, reviewed: old }] });
+      await records.edit(rotate.id, { waitsFor: [{ ...stamped, reviewed: old }] }, { read: { waitsFor: await stored() } });
       assert.deepEqual(await flight.waitsFor(rotate.id), [{ ...stamped, reviewed: old, holds: true }], `a stamp of ${old} validates and reads`);
     }
-    await assert.rejects(records.edit(rotate.id, { waitsFor: [{ ...stamped, reviewed: "2026-01-01 at noon" }] }), SchemaError, "a stamp is a day or an instant");
+    await assert.rejects(records.edit(rotate.id, { waitsFor: [{ ...stamped, reviewed: "2026-01-01 at noon" }] }, { read: { waitsFor: await stored() } }), SchemaError, "a stamp is a day or an instant");
 
-    await records.edit(rotate.id, { waitsFor: [{ ...stamped, reviewed: "2026-01-01" }] });
+    await records.edit(rotate.id, { waitsFor: [{ ...stamped, reviewed: "2026-01-01" }] }, { read: { waitsFor: await stored() } });
     const reranking = new Date().toISOString();
     await flight.addWaitFor(rotate.id, { releaser: "owner", rank: 1 });
     assert.deepEqual(await stored(), [{ ...stamped, rank: 1, reviewed: readAt(await stampOf(), reranking) }], "re-ranked: the note and why kept, read again now");
-    await records.edit(rotate.id, { waitsFor: [{ ...stamped, rank: 1, reviewed: "2026-01-01T09:30:00.000Z" }] });
+    await records.edit(rotate.id, { waitsFor: [{ ...stamped, rank: 1, reviewed: "2026-01-01T09:30:00.000Z" }] }, { read: { waitsFor: await stored() } });
     const rereading = new Date().toISOString();
     await flight.addWaitFor(rotate.id, { releaser: "owner" });
     assert.deepEqual(await stored(), [{ ...stamped, rank: 1, reviewed: readAt(await stampOf(), rereading) }], "written again with nothing new, it is only read again");
@@ -525,7 +525,9 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 });
 
 test("10.8 work reads stay small as unrelated closed history grows, preserving blockers and the arc log", async (t) => {
-  await withCountedProject(async ({ work, flight, records, pool }, received) => {
+  await withCountedProject(async (project, received) => {
+    const { work, records, pool } = project;
+    const flight = flightOn(project.records, project.work);
     const arc = await flight.createArc(ARC);
     const history = await flight.createArc({ ...ARC, title: "History" });
     const empty = await flight.createArc({ ...ARC, title: "No increments yet" });

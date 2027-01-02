@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { useStoryKinds } from "@storytree/library";
-import { withLibrary } from "@storytree/library/testing/pg";
+import { connect, useStoryKinds } from "@storytree/library";
+import { testServerUrl, withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
 import { compilePolicy, POLICY_FIELDS, POLICY_KIND, POLICY_MARKER, policyRecord, policyStep, poolPolicyKinds, seedPolicy, setPolicy } from "./policy.mjs";
@@ -173,5 +174,82 @@ test("3.55 · the pool policy's engines hold the engine set (each engine's model
     assert.equal(await policyRecord(library, "other"), undefined);
     const fine = await written(dir, "fine.json", { machine: "other", engines: { codex: { model: "m" }, override: "codex", alwaysOn: { engine: "codex", lanes: 1 }, fallback: ["codex"] } });
     assert.deepEqual((await seedPolicy(library, { machine: "other", file: fine, said: "seeded", ...owner })).fields.engines, { codex: { model: "m" }, override: "codex", alwaysOn: { engine: "codex", lanes: 1 }, fallback: ["codex"] });
+  });
+});
+
+async function seeded(t, library) {
+  const file = await written(await folder(t), "agent-pool.json", SOURCE);
+  return seedPolicy(library, { machine: "mint", file, said: "first record from the box's file", by: "owner:mick", writer: { actor: "owner:mick" } });
+}
+
+const addWebsite = (library) => setPolicy(library, {
+  machine: "mint", values: { projects: '[{"name":"storytree"},{"name":"storytree-website"}]' },
+  said: "the website too", by: "owner:mick", writer: { actor: "owner:mick" },
+});
+
+test("3.52 · a pool-policy set of a list the record already holds saves the new list", async (t) => {
+  t.after(useStoryKinds(poolPolicyKinds));
+  await withLibrary(async (library) => {
+    const { id } = await seeded(t, library);
+
+    await addWebsite(library);
+
+    assert.deepEqual((await policyRecord(library, "mint")).fields.projects, [{ name: "storytree" }, { name: "storytree-website" }]);
+    assert.deepEqual((await library.history({ id })).map(({ action }) => action), ["created", "updated"]);
+  });
+});
+
+test("library 7.102 · a projects list another writer changes between a pool-policy set's read and its write is not lost: the set is refused naming the record and field, or keeps the other writer's entry", async (t) => {
+  t.after(useStoryKinds(poolPolicyKinds));
+  await withLibrary(async (library) => {
+    const { id } = await seeded(t, library);
+    const storytree = await connect({ url: testServerUrl() });
+    try {
+      const other = await storytree.openProject(library.name);
+      const outsideTheSet = AsyncLocalStorage.snapshot();
+      let asked;
+      const asking = new Promise((resolve) => (asked = resolve));
+      let holding = 0;
+      let meanwhile;
+      const addMail = () => {
+        asked();
+        return other.inOneWrite(async () => {
+          const { projects } = (await other.get(id)).fields;
+          await other.editStoryRecord(id, { projects: [...projects, { name: "storytree-mail" }] }, { actor: "session:other", read: { projects } });
+        });
+      };
+      const afterReading = (read) => async (...given) => {
+        const found = await read(...given);
+        if (meanwhile === undefined && [found].flat().some((record) => record?.id === id)) {
+          meanwhile = outsideTheSet(addMail);
+          meanwhile.catch(() => undefined);
+          await (holding > 0 ? Promise.race([asking, meanwhile]) : meanwhile);
+        }
+        return found;
+      };
+      const setting = {
+        ...library,
+        get: afterReading(library.get),
+        list: afterReading(library.list),
+        inOneWrite: (work, options) => library.inOneWrite(async () => {
+          holding += 1;
+          try { return await work(); } finally { holding -= 1; }
+        }, options),
+      };
+
+      const refusal = await addWebsite(setting).then(() => undefined, (error) => error);
+
+      assert.ok(meanwhile, "the other writer wrote once the set had read the record");
+      await meanwhile;
+      const names = (await policyRecord(library, "mint")).fields.projects.map(({ name }) => name);
+      assert.ok(names.includes("storytree-mail"), `the other writer's entry is kept: ${names.join(", ")}; the set ${refusal === undefined ? "was saved" : `was refused: ${refusal.message}`}`);
+      if (refusal === undefined) assert.deepEqual([...names].sort(), ["storytree", "storytree-mail", "storytree-website"]);
+      else {
+        assert.ok(refusal.message.includes(id) && refusal.message.includes("projects"), refusal.message);
+        assert.deepEqual(names, ["storytree", "storytree-mail"], "a refused set wrote nothing");
+      }
+    } finally {
+      await storytree.close();
+    }
   });
 });

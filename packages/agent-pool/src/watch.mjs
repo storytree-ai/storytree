@@ -14,7 +14,7 @@ import { codeVersion, countEngines, holdRunner, isoStamp, readProcesses } from "
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { raisedSince, readWait, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, watchReleases } from "./release-watch.mjs";
 import { HOME, lookOnGitHub, onMain, releasesOnGitHub, run } from "./watch-github.mjs";
-import { adoptRequests, forget, handOver, hand, handThroughLibrary, missingIncrementLine, ownBranch, records, recordVerdict, repoOf, VERDICTS, versionPath, VIEW, wrongRepo } from "./watch-handoffs.mjs";
+import { adoptRequests, forget, handOver, hand, handThroughLibrary, libraryOf, missingIncrementLine, ownBranch, records, recordVerdict, repoOf, VERDICTS, versionPath, VIEW, wrongRepo } from "./watch-handoffs.mjs";
 import { watchOnce } from "./watch-once.mjs";
 import { startedDirectly } from "./started-directly.mjs";
 
@@ -23,7 +23,7 @@ export { ownBranch, wrongRepo, forget, handedOff, hand, handOver, handThroughLib
 export { watchOnce };
 export { FOLLOWERS } from "./release-watch.mjs";
 
-export const WATCH_CODE = ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "release-watch.mjs", "exemptions-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "pool-config.mjs", "started-directly.mjs", "pnpm.mjs", "feed.mjs", "recovery.mjs"]
+export const WATCH_CODE = ["watch.mjs", "watch-github.mjs", "replaced-runs.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "release-watch.mjs", "exemptions-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "pool-config.mjs", "started-directly.mjs", "pnpm.mjs", "feed.mjs", "recovery.mjs"]
   .map((name) => `packages/agent-pool/src/${name}`).concat("packages/claude-code-mod/src/index.mjs");
 
 export const MARKS = [/watch\.mjs run( |$)/];
@@ -147,6 +147,7 @@ function githubDoors({ repo, exec, storytree }) {
       return {
         body: pull.body,
         headRefName: pull.head?.ref,
+        headRefOid: pull.head?.sha,
         isCrossRepository: source?.full_name !== pull.base?.repo?.full_name,
         headRepository: { name: source?.name },
         headRepositoryOwner: { login: source?.owner?.login },
@@ -267,7 +268,7 @@ async function handoverCommand(args, b, box, { out, keepOpen, named }) {
   }
   const { code, lines } = await handOver({ pr: Number(args[1]), increment: args[2], session: b.session, keepOpen, repo: named, onBox: b.onBox,
     local: (hand) => main(hand, box), remote: b.remote,
-    library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), storytree: b.here, now: b.now }) });
+    library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), head: view?.headRefOid, storytree: b.here, now: b.now }) });
   for (const line of lines) out(line);
   const missing = code === 0 && view !== undefined && (on ?? HOME) === HOME
     && missingIncrementLine({ pr: args[1], increment: args[2], branch, body: view.body });
@@ -288,6 +289,10 @@ async function handCommand(args, b, { out, keepOpen, refused, named }) {
     return 1;
   }
   try { branch = ownBranch(args[1], view, project?.repo); } catch (error) { out(error.message); return 1; }
+  if (!keepOpen) {
+    try { await b.storytree(["health", "contracts", args[2], "--commit", view.headRefOid], libraryOf({ project })); }
+    catch (error) { out(`not handed over: ${error.message.trim().split("\n").join("; ")}`); return 1; }
+  }
   const { closed, held, withdrawn } = await hand({ dir: b.dir, pr: Number(args[1]), increment: args[2], session, branch, keepOpen, refused, holder, project, storytree: b.storytree, now: b.now,
     disposition: b.disposition, withhold: b.withhold,
     startWatcher: () => ensureWatcher({ pidFile: b.pidFile, argsOf: b.argsOf, spawn: () => b.startWatcher(b.log) }) });

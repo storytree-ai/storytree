@@ -1,5 +1,5 @@
 /* The frame's palette and control shapes keep help at home beside the project picker. */
-.setup-help button, .setup-help input, .setup-help textarea {
+.setup-help button, .setup-help input {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -10,7 +10,7 @@
 .setup-help button { cursor: pointer; }
 .setup-help button:hover { background: var(--row-hover); }
 .setup-help button:disabled { opacity: .6; cursor: wait; }
-.setup-help button:focus-visible, .setup-help input:focus-visible, .setup-help textarea:focus-visible {
+.setup-help button:focus-visible, .setup-help input:focus-visible {
   outline: 2px solid var(--text); outline-offset: 2px;
 }
 .setup-help-panel {
@@ -39,9 +39,6 @@
 .setup-help-panel summary { cursor: pointer; font-weight: 600; }
 .setup-help-nav, .setup-help-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .85rem 0; }
 .setup-help-nav button[aria-pressed="true"] { font-weight: 600; background: var(--code-bg); border-color: var(--muted); }
-.setup-help-panel label { display: grid; gap: .3rem; margin: .7rem 0; font-weight: 600; }
-.setup-help-panel input, .setup-help-panel textarea { width: 100%; font-weight: 400; }
-.setup-help-panel textarea { min-height: 9rem; resize: vertical; }
 .setup-help-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .setup-help-panel [role="status"] { color: var(--muted); }
 .setup-help-panel [role="alert"] { color: var(--fail-text); }

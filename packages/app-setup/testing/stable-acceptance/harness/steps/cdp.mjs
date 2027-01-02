@@ -40,9 +40,6 @@ for (const step of steps) {
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     await new Promise((ok) => setTimeout(ok, 700));
     console.log("at", x, y);
-  } else if (kind === "typefile") {
-    await send("Input.insertText", { text: readFileSync(arg, "utf8").trim() });
-    console.log("typed file", arg);
   } else if (kind === "buttons") {
     console.log("buttons", JSON.stringify(await evaluate(`[...document.querySelectorAll("button, a, summary")].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim()).filter(Boolean)`)));
   } else if (kind === "text") {

@@ -18,7 +18,9 @@ export async function statusLine(input: string, guardMs = 0): Promise<string> {
     const where = route(folder);
     if (where.status === "not-a-project") return "";
     if (where.status === "not-running") return "storytree isn't running";
-    return printable((await withinTime(lineFor(where.library, where.project, session, folder, where.identity, where.folder, parsed, window), window)) ?? "");
+    let line = "";
+    await withinTime(lineFor(where.library, where.project, session, folder, where.identity, where.folder, parsed, window, (worked) => (line = worked)), window);
+    return printable(line);
   } catch {
     return "";
   }
@@ -32,7 +34,7 @@ function sessionIn(input: unknown): { session?: string; folder?: string } {
   return { ...(typeof session === "string" && session !== "" ? { session } : {}), ...(folder === undefined ? {} : { folder }) };
 }
 
-async function lineFor(where: ConnectOptions, project: string, session: string, folder: string, identity: string | undefined, checkout: string, input: unknown, window: number): Promise<string> {
+async function lineFor(where: ConnectOptions, project: string, session: string, folder: string, identity: string | undefined, checkout: string, input: unknown, window: number, show: (line: string) => void): Promise<void> {
   const [{ openActivityLog }, { connect }, { readClaims }, { readSessionStates }, { planUsageStore, recordClaudeStatusLine }] = await Promise.all([
     import("../activity/index.js"),
     import("@storytree/library"),
@@ -71,7 +73,7 @@ async function lineFor(where: ConnectOptions, project: string, session: string, 
     });
     const shared = sharedFile(edits, session, new Set(others.map((other) => other.session)), now - quietMs);
     if (shared !== undefined) parts.push(`⚠ ${shown(shared.file, folder)} is being edited by ${shared.label} too`);
-    return parts.join(" · ");
+    show(parts.join(" · "));
   } finally {
     await recorded;
     await Promise.allSettled([log.close(), storytree.close()]);

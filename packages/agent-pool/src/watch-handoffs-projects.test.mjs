@@ -131,6 +131,8 @@ test("4.49 · a hand-over of another project's increment records that project's 
   assert.equal(await main(["hand", "7", "increment_web", "--session", SESSION], handBox), 0, lines.join("\n"));
   assert.deepEqual(viewed, ["storytree-ai/storytree-website"], "its head is asked of its own repository");
   assert.deepEqual((await saved(b, 7)).project, web, "the hand-off records its project and repository");
+  assert.deepEqual([b.calls.shift(), where.shift()], [["health", "contracts", "increment_web", "--commit", view(7).headRefOid], web],
+    "its final health preflight uses the website pull request's head and library");
   assert.deepEqual(b.calls.map((args, i) => [args.slice(0, 3), where[i]]), [[["arc", "increment", "wait"], web], [["workspace", "hold", "7"], web]],
     "its wait and held claims are written in its own library");
   assert.equal(await main(["hand", "8", "increment_web", "--session", SESSION], { ...handBox, viewOf: async (pr) => view(pr) }), 1,

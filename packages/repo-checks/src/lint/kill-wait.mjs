@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
+
+import { gitFiles } from "./workflow-env.mjs";
 
 const NAME = /[A-Za-z_$][\w$]*/g;
 const TIMEOUT_SHAPED = /(?:ms|timeout)$|^grace/i;
@@ -34,8 +34,7 @@ export function killWaitProblems(file, text) {
 }
 
 export async function killWaitRepoProblems(root) {
-  const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--", ...WORKSPACE_ROOTS], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const problems = [];
-  for (const file of stdout.split("\0").filter((one) => SOURCE.test(one) && !TEST.test(one))) problems.push(...killWaitProblems(file, await readFile(path.join(root, file), "utf8")));
+  for (const file of (await gitFiles(root, ...WORKSPACE_ROOTS)).filter((one) => SOURCE.test(one) && !TEST.test(one))) problems.push(...killWaitProblems(file, await readFile(path.join(root, file), "utf8")));
   return problems;
 }

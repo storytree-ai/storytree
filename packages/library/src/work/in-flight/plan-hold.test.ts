@@ -597,8 +597,8 @@ test("10.82 · Given another live session holds an increment's claim, when a ses
   await library.advanceIncrement(increment.id, "active");
   const claims: PlanClaim[] = [{ session: "mail-lane", increment: increment.id, since: "2026-12-20T14:00:00.000Z", holder: "live" }];
   const stored = async (): Promise<{ body?: string; capabilities?: string[] }> => (await library.get(increment.id))?.fields as { body?: string; capabilities?: string[] };
-  const edit = (session: string, fields: Record<string, unknown>, list: PlanClaim[] = claims) =>
-    editPlanRecord(library, list, session, { type: "increment", id: increment.id, fields }, { actor: session.startsWith("person:") ? session : `session:${session}` });
+  const edit = async (session: string, fields: Record<string, unknown>, list: PlanClaim[] = claims) =>
+    editPlanRecord(library, list, session, { type: "increment", id: increment.id, fields }, { actor: session.startsWith("person:") ? session : `session:${session}`, ...(fields.capabilities === undefined ? {} : { read: { capabilities: (await stored()).capabilities } }) });
 
   const rewritten = await edit("other-lane", { body: "Something else entirely" });
   assert.ok(rewritten !== null && "refused" in rewritten, `another session's rewrite of the body is refused: ${JSON.stringify(rewritten)}`);

@@ -103,8 +103,8 @@ test("9.6 land names each planned contract of the capability that no numbered te
   });
 });
 
-test("9.24 land on a capability still proposed names mark_built and the capability's id; once it is marked built, land names neither (regression: checkbox run T17, 2026-11-04)", async () => {
-  await withProject(async ({ folder }) => {
+test("9.24 land on a capability whose status is proposed names mark_built and the capability's id; once it is marked built, or its verified contracts have settled its status with the flag still on, land names neither (regression: checkbox run T17, 2026-11-04)", async () => {
+  await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const story = idOf(await agent.call("plan_story", { title: "Shopping cart", ...FOUNDED }));
       const capability = idOf(await agent.call("plan_capability", { story, title: "Adding", ...FOUNDED }));
@@ -120,6 +120,19 @@ test("9.24 land on a capability still proposed names mark_built and the capabili
       assert.equal(built.isError, false, built.text);
       assert.doesNotMatch(built.text, /mark_built/);
       assert.equal(built.data.proposed, undefined);
+
+      for (const [verdict, status] of [["passing", "healthy"], ["failing", "unhealthy"]] as const) {
+        const settled = idOf(await agent.call("plan_capability", { story, title: `Settled ${status}`, ...FOUNDED }));
+        const contract = idOf(await agent.call("plan_contract", { capability: settled, title: `Reads ${status}` }));
+        await library.recordVerified(contract, verdict);
+        const drawn = (await library.projectTree()).stories.flatMap((each) => each.capabilities).find((each) => each.id === settled);
+        assert.deepEqual([drawn?.proposed, drawn?.status], [true, status]);
+        assert.equal((await agent.call("claim", { capability: settled, reason: "building the cart" })).isError, false);
+        const landed = await agent.call("land", { capability: settled });
+        assert.equal(landed.isError, false, landed.text);
+        assert.doesNotMatch(landed.text, /mark_built/, `verified ${verdict}`);
+        assert.equal(landed.data.proposed, undefined, `verified ${verdict}`);
+      }
     });
   });
 });

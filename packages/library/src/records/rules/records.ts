@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { z } from "zod";
 
-import { pickFields, writtenBy, type HistoryEntry, type HistoryFilter, type ListEntries, type ListFilter, type OutsideRead, type RecordEnvelope, type RevertedWrite, type Transactions } from "../store/index.js";
+import { mergedFields, pickFields, writtenBy, type HistoryEntry, type HistoryFilter, type ListEntries, type ListFilter, type ListsRead, type OutsideRead, type RecordEnvelope, type RevertedWrite, type Transactions } from "../store/index.js";
 import { inProject } from "./in-project.js";
 import { MissingUpgradeError, NewerSchemaError, SchemaError, UnknownTypeError, type FieldProblem } from "./errors.js";
 import type { FieldsOf, LibrarySchema, RecordType } from "./schema.js";
@@ -23,6 +23,14 @@ export interface CreateOptions extends WriteOptions {
   readonly sequenceFloor?: number;
   readonly sequenceNeverHeld?: boolean;
   readonly onlyIfNew?: boolean;
+  readonly read?: ListsRead;
+  readonly replaces?: boolean;
+}
+
+export interface ListChanges {
+  readonly add?: ListEntries;
+  readonly remove?: ListEntries;
+  readonly read?: ListsRead;
 }
 
 export interface WriteOptions {
@@ -62,6 +70,9 @@ export class SchemaRecords {
       fields,
       version: this.#version(type),
       validate: this.#check,
+      upgrade: this.current,
+      ...(options.read === undefined ? {} : { read: options.read }),
+      ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
       ...writeOptionsOf(options),
       ...(await outsideReadFor(options, type)),
       ...(options.history === undefined ? {} : { history: options.history }),
@@ -77,7 +88,7 @@ export class SchemaRecords {
     const inputs = [];
     for (const { type, fields, options = {} } of records) {
       if (!this.#isRecordType(type)) throw new UnknownTypeError(type, this.#known());
-      inputs.push({ id: options.id ?? newId(type), type, fields, version: this.#version(type), validate: this.#check, ...writeOptionsOf(options), ...(await outsideReadFor(options, type)), ...(options.history === undefined ? {} : { history: options.history }) });
+      inputs.push({ id: options.id ?? newId(type), type, fields, version: this.#version(type), validate: this.#check, upgrade: this.current, ...(options.read === undefined ? {} : { read: options.read }), ...(options.replaces === undefined ? {} : { replaces: options.replaces }), ...writeOptionsOf(options), ...(await outsideReadFor(options, type)), ...(options.history === undefined ? {} : { history: options.history }) });
     }
     return (await this.#transactions.saveAll(inputs, signal)) as SchemaRecord<T>[];
   }
@@ -85,6 +96,10 @@ export class SchemaRecords {
   async get(id: string): Promise<SchemaRecord | null> {
     const record = await this.#transactions.get(id);
     return record === null ? null : this.current(record);
+  }
+
+  getNote(id: string): Promise<SchemaRecord | null> {
+    return this.get(id);
   }
 
   async list<T extends RecordType>(type: T | readonly T[], filter?: Omit<ListFilter, "projection">): Promise<SchemaRecord<T>[]> {
@@ -106,12 +121,13 @@ export class SchemaRecords {
     });
   }
 
-  async edit(id: string, fields: FieldEdit, options: WriteOptions & { sequence?: string; sequenceNeverHeld?: boolean; reason?: string; add?: ListEntries; remove?: ListEntries; checkCurrent?: (record: SchemaRecord) => void } = {}): Promise<SchemaRecord | null> {
+  async edit(id: string, fields: FieldEdit, options: WriteOptions & ListChanges & { sequence?: string; sequenceNeverHeld?: boolean; reason?: string; checkCurrent?: (record: SchemaRecord) => void } = {}): Promise<SchemaRecord | null> {
     const record = await this.#transactions.edit({
       id,
       fields,
       ...(options.add === undefined ? {} : { add: options.add }),
       ...(options.remove === undefined ? {} : { remove: options.remove }),
+      ...(options.read === undefined ? {} : { read: options.read }),
       upgrade: (stored) => {
         const current = this.current(stored);
         options.checkCurrent?.(current);
@@ -179,6 +195,10 @@ export class SchemaRecords {
     return this.#transactions.inOneWrite(work, signal);
   }
 
+  hasRead(id: string): boolean {
+    return this.#transactions.hasRead(id);
+  }
+
   async history(filter?: HistoryFilter): Promise<HistoryEntry[]> {
     return this.#transactions.history(filter);
   }
@@ -244,6 +264,35 @@ export class SchemaRecords {
   #version(type: RecordType): number {
     return this.#schema.versions[type]!;
   }
+}
+
+export type RecordStore = Pick<SchemaRecords, "create" | "edit" | "get" | "getNote" | "list" | "select" | "history" | "current" | "retire" | "inOneWrite" | "check" | "project" | "hasRead">;
+
+export function declaredEdit<F extends object, O extends ListChanges, R>(
+  records: Pick<RecordStore, "get" | "inOneWrite" | "hasRead">,
+  id: string,
+  fields: F,
+  options: (O & { readonly signal?: AbortSignal }) | undefined,
+  edit: (fields: F, options: O) => Promise<R>,
+  current: () => Promise<object | undefined> = async () => (await records.get(id))?.fields,
+): Promise<R> {
+  const { add, remove, ...rest } = (options ?? {}) as O & { readonly signal?: AbortSignal };
+  if (typeof fields === "function") {
+    if (add !== undefined || remove !== undefined) throw new RangeError("the function form takes no add or remove: make those list changes in the fields your function returns");
+    return edit(fields, rest as unknown as O);
+  }
+  const read = rest.read === undefined && records.hasRead(id) ? undefined : { ...rest.read };
+  const write = (edited: F, said: ListsRead | undefined) => edit(edited, { ...rest, read: said } as unknown as O);
+  if (add === undefined && remove === undefined) return write(fields, read);
+  return records.inOneWrite(async () => {
+    const held = (await current()) as Record<string, unknown> | undefined;
+    if (held === undefined) return write(fields, read);
+    const merged = mergedFields(held, fields as Record<string, unknown>, { ...(add === undefined ? {} : { add }), ...(remove === undefined ? {} : { remove }) });
+    const changed = Object.keys({ ...add, ...remove });
+    const whole = Object.fromEntries(changed.filter((field) => Object.hasOwn(merged, field)).map((field) => [field, merged[field]]));
+    const from = Object.fromEntries(changed.map((field) => [field, held[field]]));
+    return write({ ...fields, ...whole }, read === undefined ? undefined : { ...read, ...from });
+  }, rest.signal);
 }
 
 function newId(type: RecordType): string {

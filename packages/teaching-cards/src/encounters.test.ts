@@ -6,8 +6,10 @@ import { heldReading } from "@storytree/forest/page-reading";
 import { encounters as encountersOf, type MapReading } from "./encounters.js";
 import { journal } from "./journal.js";
 
-const capability = (id: string, proposed: boolean) => ({ id, proposed });
-const tree = (stories: { id: string; capabilities: { id: string; proposed: boolean }[] }[], arcs: { id: string }[] = []) => ({ stories, arcs });
+type Status = "proposed" | "healthy" | "unhealthy" | "untested";
+const capability = (id: string, status: Status) => ({ id, status });
+const flagged = (id: string, status: Status, proposed: boolean) => ({ ...capability(id, status), proposed });
+const tree = (stories: { id: string; capabilities: ReturnType<typeof capability>[] }[], arcs: { id: string }[] = []) => ({ stories, arcs });
 type News = Parameters<typeof heldReading>[0];
 const encounters = (reading: MapReading) => {
   const at = new Date(0).toISOString();
@@ -24,8 +26,8 @@ test("2.1 · the first of each kind on the map is found with what to anchor to, 
   assert.deepEqual(encounters({ tree: tree([]), changes: [], lines: [] }), [{ kind: "empty", target: { kind: "map" } }]);
   const reading: MapReading = {
     tree: tree([
-      { id: "story_a", capabilities: [capability("cap_a1", true)] },
-      { id: "story_b", capabilities: [capability("cap_b1", true), capability("cap_b2", false)] },
+      { id: "story_a", capabilities: [capability("cap_a1", "proposed")] },
+      { id: "story_b", capabilities: [capability("cap_b1", "proposed"), capability("cap_b2", "healthy")] },
     ], [{ id: "arc_1" }]),
     changes: [
       created("decision", "decision_1"), created("question", "question_x", { lifecycle: "settled" }),
@@ -61,12 +63,12 @@ test("2.2 · a card fires once per user, on any project, and the journal keeps e
   first.mark("empty");
   assert.deepEqual(first.unseen(empty), [], "the empty map is taught once");
   now = "2026-10-15T02:00:00.000Z";
-  const grown = encounters({ tree: tree([{ id: "story_a", capabilities: [capability("cap_a1", true)] }]), changes: [], lines: [] });
+  const grown = encounters({ tree: tree([{ id: "story_a", capabilities: [capability("cap_a1", "proposed")] }]), changes: [], lines: [] });
   assert.deepEqual(first.unseen(grown).map(found => found.kind), ["story", "capability"]);
   first.mark("story");
   now = "2026-10-15T03:00:00.000Z";
   const again = journal(store, () => now);
-  const other = encounters({ tree: tree([{ id: "story_z", capabilities: [capability("cap_z1", false)] }]), changes: [], lines: [] });
+  const other = encounters({ tree: tree([{ id: "story_z", capabilities: [capability("cap_z1", "healthy")] }]), changes: [], lines: [] });
   assert.deepEqual(again.unseen(other).map(found => found.kind), ["capability", "health"]);
   again.mark("capability"); again.mark("story");
   assert.deepEqual(again.seen(), [
@@ -128,4 +130,16 @@ test("2.5 · the tour is asked until the user answers it, and the answer is kept
   const broken = storage();
   broken.setItem("storytree.teaching.tour.v1", "maybe");
   assert.equal(journal(broken).tour(), undefined, "an answer it cannot read is asked again");
+});
+
+test("2.6 · the health card is offered on the first capability whose status is not proposed, its proposed flag on or off; while every status is proposed it is not offered", () => {
+  const waiting = flagged("cap_waiting", "proposed", true);
+  const health = (...capabilities: ReturnType<typeof flagged>[]) => encounters({
+    tree: tree([{ id: "story_a", capabilities: [waiting] }, { id: "story_b", capabilities }]), changes: [], lines: [],
+  }).filter(found => found.kind === "health");
+  const onFirst = [{ kind: "health", target: { kind: "capability", story: "story_b", capability: "cap_first" } }];
+  for (const [status, proposed] of [["healthy", true], ["healthy", false], ["unhealthy", true], ["unhealthy", false], ["untested", false]] as const) {
+    assert.deepEqual(health(flagged("cap_first", status, proposed), flagged("cap_later", "healthy", false)), onFirst, `${status}, flag ${proposed ? "on" : "off"}`);
+  }
+  assert.deepEqual(health(flagged("cap_also_waiting", "proposed", true)), [], "every status proposed");
 });

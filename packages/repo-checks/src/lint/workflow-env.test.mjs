@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ import { workflowEnvProblems } from "./workflow-env.mjs";
 
 const ESCAPE = "escape_1b3b0da5720a";
 
-async function problemsOf(t, files) {
+async function problemsOf(t, files, deleted = []) {
   const root = mkdtempSync(path.join(tmpdir(), "workflow-env-"));
   t.after(() => removeTemp(root));
   for (const [file, text] of Object.entries(files)) {
@@ -22,6 +22,7 @@ async function problemsOf(t, files) {
   }
   execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   execFileSync("git", ["add", "-A"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  for (const file of deleted) rmSync(path.join(root, file));
   return workflowEnvProblems(root);
 }
 
@@ -444,4 +445,22 @@ test(`14.8 · workflowEnvProblems lints an entry whose relative imports name a m
     [INSTALL_ENTRY]: entry,
     ".github/workflows/release-package.yml": releasePackageYml(),
   }));
+});
+
+test("14.21 · workflowEnvProblems returns exactly the kept workflow's problem when another tracked offending workflow is deleted from disk and the deletion is not staged", async (t) => {
+  const files = { ...WEBSITE_FILES, ".github/workflows/gone.yml": websiteYml(), ".github/workflows/website.yml": websiteYml() };
+  const problems = await problemsOf(t, files, [".github/workflows/gone.yml"]);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assertNames(problems[0], { workflow: "website.yml", job: "build", at: BUILD_AT, variable: "WEBSITE_SHA" });
+});
+
+test("14.21 · workflowEnvProblems still returns the workflow's problem, and only it, when a tracked package.json is deleted from disk and the deletion is not staged", async (t) => {
+  const files = {
+    ...WEBSITE_FILES,
+    "packages/gone/package.json": JSON.stringify({ name: "@storytree/gone", private: true }, null, 2),
+    ".github/workflows/website.yml": websiteYml(),
+  };
+  const problems = await problemsOf(t, files, ["packages/gone/package.json"]);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assertNames(problems[0], { workflow: "website.yml", job: "build", at: BUILD_AT, variable: "WEBSITE_SHA" });
 });

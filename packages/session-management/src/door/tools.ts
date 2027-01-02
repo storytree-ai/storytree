@@ -21,7 +21,7 @@ import { appDatabaseWork, listRuns, renderInventory } from "../processes/listing
 import { stopOwned } from "../processes/stopping/index.js";
 
 export { claimClearingOwnerWait } from "../claims/claims.js";
-export { closeRefusalText, holderOf, refusalText, titleOf } from "../claims/refusals.js";
+export { closeRefusalText, heldThrough, holderOf, refusalText, titleOf } from "../claims/refusals.js";
 
 export interface ToolCall {
   readonly library: Library;

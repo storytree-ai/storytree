@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -66,5 +66,23 @@ test("14.5 · processMatchProblems reads only tracked .sh files: a tracked scrip
   const problems = await processMatchProblems(root);
   assert.equal(problems.length, 1, problems.join("\n"));
   assert.match(problems[0], /^scripts\/stop\.sh:3 /);
+  assert.match(problems[0], /escape_24ab852d292f/);
+});
+
+test("14.21 · processMatchProblems returns exactly the kept script's problem when another tracked offending script is deleted from disk and the deletion is not staged", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "process-match-deleted-"));
+  t.after(() => removeTemp(root));
+  const offending = `#!/bin/sh\necho start\npgrep -f "$st_exe" >/dev/null || exit 0\n`;
+  for (const file of ["scripts/gone.sh", "scripts/kept.sh"]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), offending);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["add", "-A"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  rmSync(path.join(root, "scripts/gone.sh"));
+
+  const problems = await processMatchProblems(root);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /^scripts\/kept\.sh:3 /);
   assert.match(problems[0], /escape_24ab852d292f/);
 });

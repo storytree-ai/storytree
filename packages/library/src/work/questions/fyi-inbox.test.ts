@@ -7,6 +7,7 @@ import { uniqueProjectName } from "../../testing/pg.js";
 import { LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, SchemaRecords, type SchemaRecord } from "../../records/index.js";
 import { WorkInFlight } from "../index.js";
+import { keepVoiceNotesIn } from "../../testing/voice-notes.js";
 import { checkMessageLinks } from "./message-links.js";
 import { refuseUnlessRuleAnswers } from "./rule-retirements.js";
 
@@ -311,6 +312,7 @@ test("12.30 · Marking an FYI heard marks no FYI about a research record beside 
     const researched = async (title: string) => (await lib.writeKnowledge("research", { ...ENGINES, title })).id;
     const [engines, mailers, hosts] = [await researched("Voice engines compared"), await researched("Mailers compared"), await researched("Hosts compared")];
     const report = await reportOf(lib, engines);
+    await keepVoiceNotesIn(name, { "voice.note_aaaaaaaaaaaa": "question", "voice.note_bbbbbbbbbbbb": "question" });
     const fyi = (about: string, at: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at, ...extra }));
     const before = await fyi(engines, "2000-01-01T08:00:00.000Z");
     const after = await fyi(engines, "2099-01-01T09:00:00.000Z");
@@ -414,6 +416,7 @@ test("12.30 · Marking an FYI heard also marks heard the older unheard FYIs answ
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
     const note = "voice.note_aaaaaaaaaaaa";
+    await keepVoiceNotesIn(name, { [note]: "question", "voice.note_bbbbbbbbbbbb": "question" });
     const fyi = (about: string, at: string, answers?: string) => lib.recordFyi(untyped({ title: `About ${about}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, ...(answers === undefined ? {} : { answers }) }));
     const [oldest, newest, newer, other, plain] = [await fyi("PR #1", "08:00", note), await fyi("PR #2", "09:00", note), await fyi("PR #3", "11:00", note), await fyi("PR #4", "09:30", "voice.note_bbbbbbbbbbbb"), await fyi("PR #5", "10:00")];
     const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
@@ -515,6 +518,7 @@ test("12.30 · Marking an FYI heard marks no FYI that does not reach the owner, 
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
+    await keepVoiceNotesIn(name, { "voice.note_aaaaaaaaaaaa": "question" });
     const fyi = (about: string, at: string, answers?: string) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, ...(answers === undefined ? {} : { answers }) }));
     const heldBelowReply = await fyi("PR #1", "08:00");
     const reply = await fyi("PR #1", "09:00", "voice.note_aaaaaaaaaaaa");
@@ -528,60 +532,13 @@ test("12.30 · Marking an FYI heard marks no FYI that does not reach the owner, 
   });
 });
 
-test("12.43 · offeredFyis gives only the unheard FYIs that reach the owner: one answering one of his notes, one titled \"What your answer found: …\", one about a research record, and one whose writer named stuck, broken, costing or asked; every other stays unheard on its arc", async () => {
-  const name = uniqueProjectName();
-  await withStorytree([name], async (storytree) => {
-    const lib = await storytree.openProject(name);
-    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-    const research = await lib.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
-    const experiment = await lib.writeKnowledge("experiment", {
-      title: "Twin build",
-      description: "Does the Map help agents?",
-      arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
-      hypotheses: ["Lanes with Map reads spend fewer tokens"],
-      measures: ["Tokens per landed increment"],
-      criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
-      budget: "The owner's subscription",
-      stopRules: ["Stop at 14 days"],
-      frozen: "2026-11-05T03:00:00.000Z",
-    });
-    const automatic = async (about: string) => {
-      const [made, ...rest] = (await lib.unheardFyis()).filter(({ fields }) => fields.about === about);
-      assert.ok(made !== undefined && rest.length === 0, `one automatic FYI about ${about}`);
-      return made;
-    };
-    const report = await automatic(research.id);
-    const frozenPlan = await automatic(experiment.id);
-    const fyi = (title: string, about: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
-    const plain = await fyi("A build started", "PR #1", { arc: arc.id });
-    const nearly = await fyi("Noted: What your answer found: nothing", "PR #2", { arc: arc.id });
-    const reply = await fyi("The mailer is set up", "PR #3", { answers: "voice.note_aaaaaaaaaaaa" });
-    const found = await fyi("What your answer found: the mailer works", "PR #4");
-    const offered = async () => (await lib.offeredFyis()).map(({ id }) => id).sort();
-
-    assert.deepEqual(await offered(), [report.id, reply.id, found.id].sort(), "with no reason: the report, the reply and what his answer found");
-
-    const reasoned: string[] = [];
-    for (const [at, reason] of ["stuck", "broken", "costing", "asked"].entries()) reasoned.push((await fyi(`A ${reason} one`, `PR #${at + 5}`, { reason })).id);
-    assert.deepEqual(await offered(), [report.id, reply.id, found.id, ...reasoned].sort(), "each of the four reasons reaches him");
-
-    const unheard = await lib.unheardFyis();
-    const messages = (await lib.arcMessages(arc.id)).map(({ record }) => record.id);
-    for (const held of [plain.id, nearly.id, frozenPlan.id]) {
-      const kept = unheard.find(({ id }) => id === held);
-      assert.ok(kept, `${held} stays unheard`);
-      assert.equal(kept.fields.heardAt, undefined);
-    }
-    for (const held of [plain.id, nearly.id]) assert.ok(messages.includes(held), `${held} is on its arc's messages`);
-  });
-});
-
 test("12.47 · recordFyi refuses an FYI that would not reach the owner and states no reason when its replaces names an unheard one that reaches him, naming that one and writing nothing; given the reason none it is written and the older one leaves offeredFyis", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
     const research = await lib.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
     const fyi = (title: string, about: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+    await keepVoiceNotesIn(name, { "voice.note_aaaaaaaaaaaa": "question", "voice.note_bbbbbbbbbbbb": "question" });
     const reply = await fyi("The mailer is set up", "PR #1", { answers: "voice.note_aaaaaaaaaaaa" });
     const held = await fyi("A build started", "PR #2");
     const offered = async () => (await lib.offeredFyis()).map(({ id }) => id);

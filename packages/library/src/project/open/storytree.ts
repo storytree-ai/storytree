@@ -3,12 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
-import { HealthRecord } from "../../map/index.js";
+import { HealthRecord, type HealthReactionsStep } from "../../map/index.js";
 import { Knowledge, modelsFolder, PgVectors, vectorServerIdentity, type EmbedderSource, type VectorDomain } from "../../knowledge/index.js";
-import { PgTransactions, type PluginRecordKind, SchemaRecords, type Transactions } from "../../records/index.js";
+import { PgTransactions, type PluginRecordKind, SchemaRecords, stepsNamed, type Transactions } from "../../records/index.js";
 import { pluginSchema, storySchema } from "./record-schemas.js";
 import { WorkModel } from "../../map/index.js";
-import { WorkInFlight } from "../../work/index.js";
 import { addressServer, type ConnectOptions } from "../shared/address.js";
 import { CachedTransactions } from "./record-cache.js";
 import { ConnectionError, sqlState } from "../shared/connection-error.js";
@@ -49,7 +48,6 @@ export interface Project {
   readonly transactions: Transactions;
   readonly records: SchemaRecords;
   readonly work: WorkModel;
-  readonly flight: WorkInFlight;
   readonly knowledge: Knowledge;
   readonly health: HealthRecord;
   readonly lineage: ProjectLineage;
@@ -269,7 +267,6 @@ class ProjectLibrary implements Project {
   readonly transactions: Transactions;
   readonly records: SchemaRecords;
   readonly work: WorkModel;
-  readonly flight: WorkInFlight;
   readonly knowledge: Knowledge;
   readonly health: HealthRecord;
   readonly lineage: ProjectLineage;
@@ -292,9 +289,8 @@ class ProjectLibrary implements Project {
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);
     this.factory = factory;
     this.work = new WorkModel(this.records);
-    this.flight = new WorkInFlight(this.records, this.work, name);
     this.knowledge = new Knowledge(this.records, name, { vectors: new PgVectors(pool, vectorCache, domain), ...(embedder === undefined ? {} : { embedder }) });
-    this.health = new HealthRecord(this.records, this.work, this.flight);
+    this.health = new HealthRecord(this.records, this.work, stepsNamed<HealthReactionsStep>("health reactions")[0]?.on(this.records, this.work));
     this.lineage = new ProjectLineage(pool, name);
     this.#circle = others === undefined ? undefined : new FactoryCircle<Project>(this, others.open, others.list);
     this.#forget = forget;

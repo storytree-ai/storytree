@@ -1,4 +1,4 @@
-import type { AnnotatedContract, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, Change, EarlierVerdict, HealthColumn, HealthSource, HealthState, OpenWait } from "@storytree/library";
+import type { AnnotatedCapability, AnnotatedContract, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, Change, EarlierVerdict, HealthColumn, HealthSource, HealthState } from "@storytree/library";
 
 
 import { grove, type PartStates } from "../capability-tree/capability-tree.js";
@@ -49,7 +49,7 @@ export interface CapabilityLine {
   why?: WhyLine;
   reportOnly?: true;
   parkedOn?: { arc: string; title: string }[];
-  openWork?: { increment: string; title: string; active?: true; waits?: OpenWait[] }[];
+  openWork?: NonNullable<AnnotatedCapability["openWork"]>;
 }
 
 export interface EdgeLine {

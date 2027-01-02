@@ -413,7 +413,7 @@ test("2.11 · a change under docs/ runs the packages whose code reads that path 
   assert.match(scopeLine(none), /^scope: graph — nothing — /);
 });
 
-const GUIDANCE_UNREAD = ["CLAUDE.md", "AGENTS.md", ".codex/agents/x.toml", ".agents/skills/s/SKILL.md"];
+const GUIDANCE_UNREAD = ["CLAUDE.md", "AGENTS.md", ".codex/agents/x.toml", ".agents/skills/s/SKILL.md", ".claude/skills/unread/SKILL.md"];
 
 function guidanceWorkspace(t) {
   const root = workspace(t, {
@@ -422,6 +422,7 @@ function guidanceWorkspace(t) {
         name: "@x/reader",
         files: {
           "src/agents.test.ts": `const agent = new URL("${UP}.claude/agents/x.md", import.meta.url);\n`,
+          "src/skills.test.ts": `const skill = new URL("${UP}.claude/skills/read/SKILL.md", import.meta.url);\n`,
           "src/plain.test.ts": "",
         },
       },
@@ -429,6 +430,7 @@ function guidanceWorkspace(t) {
     },
   });
   write(root, ".claude/agents/x.md", "# x\n");
+  write(root, ".claude/skills/read/SKILL.md", "# read\n");
   return root;
 }
 
@@ -442,7 +444,7 @@ test("2.17 · import-graph scope: a change to only a .claude/agents file selects
   });
 });
 
-test("2.17 · import-graph scope: a change to only CLAUDE.md, AGENTS.md, a .codex/agents file or an .agents/skills file selects nothing, is not full, and the scope line says no test reads them", (t) => {
+test("2.17 · import-graph scope: a change to only CLAUDE.md, AGENTS.md, a .codex/agents file, an .agents/skills file or a .claude/skills file selects nothing, is not full, and the scope line says no test reads them", (t) => {
   const decide = decider(guidanceWorkspace(t));
   for (const file of GUIDANCE_UNREAD) {
     const decision = decide(file);
@@ -467,6 +469,23 @@ test("2.17 · package scope: a guidance-only change selects the package whose co
   assert.equal(none.mode, "affected", none.reason);
   assert.deepEqual(none.dirs, []);
   assert.match(scopeLine(none), /^scope: affected — nothing — .*no test reads/);
+});
+
+test("2.17 · a change to only a .claude/skills file a test reads selects that test file with import-graph scope and its package with package scope, not everything, and each scope line says that package reads it", (t) => {
+  const root = guidanceWorkspace(t);
+  const skill = ".claude/skills/read/SKILL.md";
+  const graph = decider(root)(skill);
+  assert.equal(graph.mode, "graph", graph.reason);
+  assert.deepEqual(shape(graph), {
+    mode: "graph",
+    dirs: ["packages/reader"],
+    select: { "packages/reader": ["packages/reader/src/skills.test.ts"] },
+  });
+  assert.match(scopeLine(graph), /^scope: graph — .*1 generated guidance files, read by packages\/reader/);
+  const affected = api("classify")([skill], readWorkspace(root));
+  assert.equal(affected.mode, "affected", affected.reason);
+  assert.deepEqual(affected.dirs, ["packages/reader"]);
+  assert.match(scopeLine(affected), /^scope: affected — .*1 generated guidance files, read by packages\/reader/);
 });
 
 test("2.17 · the real workspace: guidance changes select only the one test file that reads .claude/agents/librarian-curator.md, and CLAUDE.md alone selects nothing and is not full", () => {

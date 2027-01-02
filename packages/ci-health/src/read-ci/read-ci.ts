@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { contractHealth } from "@storytree/contract-health";
 import type { Library } from "@storytree/library";
-import { parseTestLog, scopeOfLog } from "../run-results/run-results.js";
+import { parseTestLog, scopeOfLog, type TestResult } from "../run-results/run-results.js";
 import { recordHealth, recordUnclaimed } from "./record.js";
 import { judgeRun, proofsAt, unclaimedVerdicts, type PlanTree, type Uncredited, type Verdict } from "../verdicts/verdicts.js";
 
@@ -74,6 +74,34 @@ async function filesOf(git: Git, commit: string, mapped: readonly string[]): Pro
     await git(["fetch", "--quiet", "origin", "--", commit]).catch(() => "");
     return filesAt(git, commit, mapped).catch(() => undefined);
   }
+}
+
+export async function uncreditedContractsAt({ library, git, increment, commit }: { library: Library; git: Git; increment: string; commit: string }): Promise<string[]> {
+  const stored = await library.get(increment);
+  const linked = new Set((stored?.fields as { readonly links?: readonly string[] } | undefined)?.links ?? []);
+  if (linked.size === 0) return [];
+  const tree = await contractHealth(library).projectTree({ pendingOf: increment });
+  const required = tree.stories.flatMap((story) => [...story.capabilities, ...(story.edges ?? [])].flatMap((part) => part.contracts))
+    .filter((contract) => linked.has(contract.id) && (contract.proof === undefined || contract.proof.by === "test-criterion"));
+  if (required.length === 0) return [];
+  const files = await filesOf(git, commit, mappedFolders(tree));
+  if (files === undefined) throw new Error(`Commit ${commit} could not be read or fetched from origin.`);
+  const proofs = proofsAt(tree, files);
+  const verdicts = new Map(proofs.flatMap((story) => {
+    const results: TestResult[] = [
+      ...[...story.titles.keys()].map((name) => ({ name, suites: [], status: "passed" as const })),
+      ...story.helped.map(({ number, title }) => ({ name: `${number} ${title}`, suites: [], status: "passed" as const })),
+      ...[...story.pytest].flatMap(([file, tests]) => tests.map(({ name }) => ({ file, name, suites: [], status: "passed" as const }))),
+      ...story.proved.map(({ test }) => {
+        const [file, ...node] = test.split("::");
+        return node.length === 0
+          ? { name: test, suites: [], status: "passed" as const }
+          : { file: file!, name: node.at(-1)!, suites: node.slice(0, -1), status: "passed" as const };
+      }),
+    ];
+    return [...judgeRun([story], results).verdicts];
+  }));
+  return required.filter(({ id }) => verdicts.get(id)?.state !== "passing").map(({ title }) => title);
 }
 
 async function jobResults(github: GitHub, repository: string, run: number): Promise<{ conclusion: string | undefined; platform: string | undefined; results: ReturnType<typeof parseTestLog>; scope?: ReturnType<typeof scopeOfLog> }[]> {

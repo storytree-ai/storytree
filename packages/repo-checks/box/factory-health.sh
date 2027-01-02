@@ -25,7 +25,8 @@ if command -v pnpm >/dev/null; then PNPM=(pnpm); else PNPM=("$(dirname "$(comman
 
 RUNNER=$(cd "$(dirname "$0")/../../.." && pwd)
 FACTORY=${STORYTREE_FACTORY:-$HOME/.storytree/your-factory}
-LAST=${STORYTREE_FACTORY_HEALTH_LAST:-$HOME/storytree-lanes/factory-health/factory-health.last}
+lanes() { node "$RUNNER/factory/plugins/micks-agent-runner/src/lanes-folder.mjs"; }
+LAST=${STORYTREE_FACTORY_HEALTH_LAST:-$(lanes)/factory-health/factory-health.last}
 LIMIT=${STORYTREE_FACTORY_HEALTH_LIMIT:-60m}
 
 cd "$RUNNER"
@@ -37,8 +38,8 @@ if [ -d "$TELL_FROM" ]; then
   (cd "$TELL_FROM" && "${PNPM[@]}" -s storytree health tell) || echo "factory-health: telling the verdict turns CI could not failed; the next tick tries again"
   (cd "$TELL_FROM" && "${PNPM[@]}" -s storytree session prune-transcripts) || echo "factory-health: the transcript retention pass (storytree session prune-transcripts) failed; the next tick tries again"
   BACKUPS=${STORYTREE_LIBRARY_BACKUPS:-$HOME/storytree-lanes/library-backups}
-  PRUNE_LAST=${STORYTREE_ACTIVITY_PRUNE_LAST:-$HOME/storytree-lanes/factory-health/activity-prune.last}
-  PRUNE_LOG=${STORYTREE_ACTIVITY_PRUNE_LOG:-$HOME/storytree-lanes/factory-health/activity-prune.log}
+  PRUNE_LAST=${STORYTREE_ACTIVITY_PRUNE_LAST:-$(lanes)/factory-health/activity-prune.last}
+  PRUNE_LOG=${STORYTREE_ACTIVITY_PRUNE_LOG:-$(lanes)/factory-health/activity-prune.log}
   backup=$(node -e '
     const fs = require("fs"), path = require("path");
     const dir = process.argv[1];

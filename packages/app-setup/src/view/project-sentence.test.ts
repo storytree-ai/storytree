@@ -29,7 +29,7 @@ test("3.9 Settings → Projects reads the selected project's sentence (what it i
   await (await library.openProject(shop)).close();
   const actions = setupHelpActions({
     licenseFile: "", storytreeHome: home, chooseFolder: async () => undefined,
-    openExternal: async () => {}, copyText: async () => {}, library: () => library,
+    copyText: async () => {}, library: () => library,
   });
 
   assert.deepEqual(await actions.projectSentence(shop), {}, "nothing said yet");
@@ -60,7 +60,7 @@ async function saveInTheForm(role: string, project: string, shown: ProjectSenten
   try {
     const actions = setupHelpActions({
       licenseFile: "", storytreeHome: home, chooseFolder: async () => undefined,
-      openExternal: async () => {}, copyText: async () => {}, library: () => inCloud,
+      copyText: async () => {}, library: () => inCloud,
     });
     let reading: Promise<ProjectSentence> | undefined;
     const host = document.createElement("div");

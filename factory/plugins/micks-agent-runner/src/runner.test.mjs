@@ -20,11 +20,12 @@ import { workRecords } from "@storytree/work-records";
 
 import { bothAnswer, checkoutProject, CLAIM_REFUSED, endLane, installWorktree, laneScope, main, openLane, OUT_OF_MEMORY, refusals, runLane, sessionEnvironment, sessionName, SIGNALED, storytreeCommand } from "./runner.mjs";
 import { force } from "./fixtures/force-engine.mjs";
+import { command, lane, receipt, start, startingLibrary } from "./fixtures/lane.mjs";
 import { APP, KEYS } from "./fixtures/github-app.mjs";
-import { leaseOpener, newKey, queuedRuns, storytreeHomeOnTestLibrary, ticketsOf, unreachableLeases } from "./fixtures/leases.mjs";
-import { NO_ROOM, NO_ROOM_TEXT, readingWith, ROOMY, ROOMY_TEXT, TWO_ROOM } from "./fixtures/readings.mjs";
+import { newKey, queuedRuns, storytreeHomeOnTestLibrary, ticketsOf, unreachableLeases } from "./fixtures/leases.mjs";
+import { NO_ROOM, NO_ROOM_TEXT, readingWith, ROOMY_TEXT, TWO_ROOM } from "./fixtures/readings.mjs";
 import { GH_WRAPPER } from "./github-app.mjs";
-import { openedBrief } from "./lane-session.mjs";
+import { openedBrief, textsBrief } from "./lane-session.mjs";
 import { reserveCap } from "./command.mjs";
 import { FACTORY } from "./pool-config.mjs";
 import * as poolConfig from "./pool-config.mjs";
@@ -32,35 +33,7 @@ import { poolRules, runningLanes } from "./queue.mjs";
 import { readTestLine } from "./test-line.mjs";
 
 const exec = promisify(execFile);
-const start = Date.parse("2026-10-06T00:00:00Z");
-const command = (script) => [process.execPath, "-e", script, "--"];
 const capOwnSwap = () => "{ const fs = require('node:fs'); fs.writeFileSync('/sys/fs/cgroup' + /^0::(.*)$/m.exec(fs.readFileSync('/proc/self/cgroup', 'utf8'))[1] + '/memory.swap.max', '256M'); }";
-const receipt = `console.log(JSON.stringify({args:process.argv.slice(1),cwd:process.cwd(),token:process.env.CLAUDE_CODE_OAUTH_TOKEN,keys:['OPENAI_API_KEY','CODEX_API_KEY','CODEX_ACCESS_TOKEN','ANTHROPIC_API_KEY'].filter(k=>process.env[k]),stdin:require('node:fs').readFileSync(0,'utf8')})); console.error('engine stderr');`;
-
-async function lane(t) {
-  const home = await mkdtemp(join(tmpdir(), "lane-runner-"));
-  t.after(() => removeTemp(home));
-  const lanesDir = join(home, "lanes"), cwd = join(home, "worktree");
-  await mkdir(lanesDir); await mkdir(cwd); await mkdir(join(home, ".storytree"));
-  await writeFile(join(home, ".storytree", "secrets.json"), JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: "test-login" }));
-  await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ engines: { codex: { model: "codex-model" }, claude: { model: "claude-model" }, kimi: { active: true } },
-    identity: { name: "Lane Owner", email: "owner@example.com" }, machineOnly: true }));
-  const brief = join(home, "brief.md"), log = join(lanesDir, "lane.log"), err = join(lanesDir, "lane.err");
-  await writeFile(brief, "Build this increment. Preserve `literal` $text and \"quotes\".\n");
-  const lines = [];
-  const { CLAUDE_CODE_ENABLE_FUNCTION_HOOKS: _hooks, STORYTREE_SESSION_FILE: _file, INVOCATION_ID: _unit, STORYTREE_GITHUB_AS: _as, AGENT_POOL_CONFIG: _pool, KIMI_API_KEY: _kimi, ...shell } = process.env;
-  const inherited = Object.fromEntries(Object.entries(shell)
-    .filter(([name]) => !/^(GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)|GIT_AUTHOR_\w+|GIT_COMMITTER_\w+)$/.test(name))
-    .map(([name, value]) => name.toUpperCase() === "PATH"
-      ? [name, value.split(delimiter).filter((entry) => !/[\\/]micks-agent-runner[\\/]box[\\/]gh[\\/]?$/.test(entry)).join(delimiter)]
-      : [name, value]));
-  return { home, lanesDir, cwd, brief, log, err, addDirs: [join(home, "directory with spaces"), "another"],
-    env: { ...inherited, LANES_DIR: lanesDir, CODEX_STOP_AT: "95", FAST_FAIL_S: "120", CLAUDE_CODE_OAUTH_TOKEN: "", OPENAI_API_KEY: "test-api", CODEX_API_KEY: "test-api", CODEX_ACCESS_TOKEN: "test-api", ANTHROPIC_API_KEY: "test-api" },
-    commands: { codex: command(receipt), claude: command(receipt) }, now: () => start, say: (line) => lines.push(line), lines, failed: async () => [], exited: async () => {},
-    fetch: async () => new Response("model list unavailable in test", { status: 503 }),
-    count: async () => 0, reading: async () => ROOMY, leases: leaseOpener(t), slotKey: newKey(),
-    pulls: async () => [], git: async () => "", handover: async () => {} };
-}
 
 test("1.6 · foreground engines receive the exact brief, model, directories and login environment in the current folder", async (t) => {
   const options = await lane(t);
@@ -69,7 +42,7 @@ test("1.6 · foreground engines receive the exact brief, model, directories and 
     assert.equal(await runLane(options), 0);
     const result = JSON.parse(await readFile(options.log, "utf8"));
     const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
-    const brief = await readFile(options.brief, "utf8");
+    const brief = textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8");
     assert.deepEqual(result.args, engine === "codex"
       ? ["exec", brief, "--model", "codex-model", "--sandbox", "danger-full-access", "--dangerously-bypass-hook-trust", ...adds, "--json"]
       : ["-p", brief, "--model", "claude-model", "--permission-mode", "bypassPermissions", ...adds, "--plugin-dir", PLUGIN_FOLDER, "--output-format", "stream-json", "--verbose"]);
@@ -463,7 +436,7 @@ test("1.11 · a lane that exits 0 having left no report or push is resumed once,
 
   assert.equal(await runLane(options), 1, "a lane that left nothing twice is not counted done");
   const [first, second] = await calls();
-  assert.equal(first[1], await readFile(options.brief, "utf8"));
+  assert.equal(first[1], textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8"));
   assert.equal(second[0], "-p"); assert.match(second[1], /ended your turn while your work was unfinished: continue/);
   assert.deepEqual(second.slice(2, 4), ["--resume", session]);
   assert.deepEqual(told.find((args) => args[1] === "release"), ["workspace", "release", "increment_abc", "--holder", session, "--reason", told.find((args) => args[1] === "release")[6]]);
@@ -945,7 +918,7 @@ test("1.20 · A lane cut off by a lost connection is held until the library and 
   assert.equal(again[3], session);
   assert.ok(!fresh.includes("--resume"), "a resume that left nothing hands the lane to a fresh one");
   assert.match(fresh[1], /lost its connection/); assert.match(fresh[1], /git worktree list/); assert.match(fresh[1], /idle.*claiming it again/);
-  assert.ok(fresh[1].endsWith(first[1]), "carrying the original brief");
+  assert.ok(fresh[1].includes(join(options.lanesDir, "lane.texts")), `the fresh session's brief names the run's texts folder:\n${fresh[1]}`); assert.ok(fresh[1].endsWith(first[1]), "carrying the original brief");
   const residue = told.find((args) => args[0] === "arc");
   assert.match(residue[5], /^The breakdown\.\n\nResidue \(lane runner, \d{4}-\d\d-\d\d\): .*lost its connection.*resumed.*fresh lane/s);
   assert.ok(!told.some((args) => args[1] === "release"), "the fresh lane takes over the idle claim, so none is released");
@@ -1379,26 +1352,6 @@ test("1.31 · a lane killed out of memory leaves residue naming its scope's larg
   assert.ok(Number(named[2]) + Number(named[3] ?? 0) >= 90, `its memory is what it held, resident or swapped out near the limit: ${named[0]}`);
 });
 
-function startingLibrary({ refuse } = {}) {
-  const calls = [];
-  let holder;
-  const storytree = async (args, as) => {
-    calls.push({ args, as: as?.as, harness: as?.harness, cwd: as?.cwd });
-    if (args[0] === "workspace" && args[1] === "increment_abc") {
-      if (refuse) throw Object.assign(new Error("Command failed"), { stderr: `${refuse}\n` });
-      holder = as?.as;
-      return "Made workspace /checkout/.claude/worktrees/abc\nBranch: claude/increment-abc-1, from freshly fetched origin/main.\n";
-    }
-    if (args[0] === "workspace" && args[1] === "claim" && args[2] === "increment_abc") holder = as?.as;
-    if (args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc" && holder === as?.as) holder = undefined;
-    if (args[0] === "noticeboard") {
-      if (!holder) return "0 claims now.\n";
-      return `2 claims now:\n  - increment increment_abc  storytree ${holder} (live), since then: Build the thing\n  - capability capability_1  storytree ${holder} (live), since then: Build the thing\n`;
-    }
-    return "";
-  };
-  return { calls, storytree };
-}
 const told = `const fs=require('node:fs');console.log(JSON.stringify({type:'thread.started',thread_id:'thread-codex'}));fs.appendFileSync(process.env.LANE_ARGS,JSON.stringify({args:process.argv.slice(1),cwd:process.cwd()})+'\\n');setTimeout(()=>{},300);`;
 
 test("14.1 · a pool lane's engine starts as the session that holds its increment and listed capabilities, with its worktree made: Claude as the id claimed for it, Codex once its first event names its own", async (t) => {
@@ -1419,7 +1372,7 @@ test("14.1 · a pool lane's engine starts as the session that holds its incremen
   assert.equal(made.cwd, options.cwd, "the workspace is made from the main checkout");
   assert.deepEqual(ran.args.slice(2, 4), ["--session-id", made.as], "the engine runs as the session that claimed");
   assert.equal(await realpath(ran.cwd), await realpath(options.cwd), "and starts in the main checkout (ADR-1229)");
-  assert.match(ran.args[1], /^## Started for you by the lane runner\n\n.*holds increment_abc and every capability in its queue-time prediction \(a Codex session from its first event\)\. The taking session still claims what it actually needs, including capabilities discovered mid-work\. .*\/checkout\/\.claude\/worktrees\/abc, on branch claude\/increment-abc-1/);
+  assert.ok(ran.args[1].startsWith(`${textsBrief(join(options.lanesDir, "lane.texts"))}## Started for you by the lane runner\n\n`), ran.args[1]); assert.match(ran.args[1], /## Started for you by the lane runner\n\n.*holds increment_abc and every capability in its queue-time prediction \(a Codex session from its first event\)\. The taking session still claims what it actually needs, including capabilities discovered mid-work\. .*\/checkout\/\.claude\/worktrees\/abc, on branch claude\/increment-abc-1/);
   assert.ok(!ran.args[1].includes("every capability on its list"), ran.args[1]);
   assert.ok(ran.args[1].endsWith(await readFile(options.brief, "utf8")), "followed by the brief it was given");
   assert.ok(!options.lines.some((line) => /not recorded|claims moved/.test(line)), "a Claude engine's id is never heard for: it was chosen");
@@ -1652,7 +1605,7 @@ test("14.5 · a read-only or blind pool lane's engine starts as the session hold
     { args: "session name Look at the thing", as: ran.args[3], harness: "claude-code", cwd: options.cwd },
   ], "claimed where it starts, never a worktree, and named as the engine's session");
   assert.equal(ran.args[2], "--session-id");
-  assert.match(ran.args[1], /^## Started for you by the lane runner\n\n.*"Look at the thing" and holds increment_abc \(.*No worktree was made: this lane writes no code/);
+  assert.ok(ran.args[1].startsWith(`${textsBrief(join(options.lanesDir, "lane.texts"))}## Started for you by the lane runner\n\n`), ran.args[1]); assert.match(ran.args[1], /## Started for you by the lane runner\n\n.*"Look at the thing" and holds increment_abc \(.*No worktree was made: this lane writes no code/);
 
   await rm(options.env.LANE_ARGS);
   await force(options, "codex");
@@ -2181,7 +2134,7 @@ test("22.2 · a kimi lane validates the advertised model before commands.kimi ru
   options.commands.kimi = command(envReceipt([...KIMI_VARIABLES, "KIMI_API_KEY"], receipt));
   const exits = [];
   options.exited = async (line) => { exits.push(line); };
-  const brief = await readFile(options.brief, "utf8");
+  const brief = textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8");
   const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
   const expected = (baseUrl, model, window) => ({
     ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "kimi-test-key", ANTHROPIC_AUTH_TOKEN: null, CLAUDE_CODE_OAUTH_TOKEN: null, KIMI_API_KEY: null,
@@ -2603,7 +2556,7 @@ test("22.7 · under kimi-first a lane whose Kimi model validation rejects the mo
     assert.equal(spawns, 1);
     await assert.rejects(readFile(kimiRan), { code: "ENOENT" }, "no kimi engine started");
     const result = JSON.parse(await readFile(options.log, "utf8"));
-    const brief = await readFile(options.brief, "utf8");
+    const brief = textsBrief(join(options.lanesDir, "lane.texts")) + await readFile(options.brief, "utf8");
     const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
     assert.deepEqual(result.args, ["-p", brief, "--model", "claude-model", "--permission-mode", "bypassPermissions", ...adds, "--plugin-dir", PLUGIN_FOLDER, "--output-format", "stream-json", "--verbose"]);
     assert.deepEqual(result.env, { ...Object.fromEntries(names.map((name) => [name, null])), CLAUDE_CODE_OAUTH_TOKEN: "test-login" });

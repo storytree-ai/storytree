@@ -24,7 +24,7 @@ const { dropTestDatabases } = await reach(checkout, "@storytree/local-postgres/t
 const { leasesPool, queueOf } = await reach(checkout, "@storytree/leases", ["@storytree/session-management"]);
 
 const leaseKey = (home) => `heavy-runs:${hostname()}:${home}`;
-const runTick = (args, options) => lagBox.tick(args, { benchmark: async () => undefined, ...options });
+const runTick = (args, options) => lagBox.tick(args, { benchmark: async () => undefined, engines: async () => [], ...options });
 
 function configureLeaseHome(home) {
   assert.ok(process.env.STORYTREE_TEST_PG_URL, "run through `pnpm test`, which provides the test Postgres");
@@ -453,13 +453,13 @@ const dueWindow = async (t, { commits }) => {
   await measured(history, commits[1], commits[0]);
   return { history, opening: Date.parse((await history.read())[0].ended) + 3_600_000 };
 };
-async function waitFrom({ box, pauses, history, opening }, { args = [], quietAt = Infinity, clearedAt, onMinute = async () => {} } = {}) {
+async function waitFrom({ box, pauses, history, opening }, { args = [], quietAt = Infinity, clearedAt, running, onMinute = async () => {} } = {}) {
   let clock = opening;
   const started = [];
   const askedAt = new Set();
   const elapsed = () => (clock - opening) / 60_000;
   const askedBefore = async (at) => (askedAt.add(at.getTime()), elapsed() < clearedAt);
-  await runTick(args, { box, home: box, open: (use) => use(history, noLibrary()), log: () => {}, now: () => new Date(clock), owners: {}, quiet: async () => (elapsed() >= quietAt ? undefined : HELD), sleep: async (ms) => { clock += ms; await onMinute(elapsed()); }, pauses, run: async () => (started.push(elapsed()), { state: "not-run", reason: "a test's run" }), ...(clearedAt === undefined ? {} : { askedBefore }) });
+  await runTick(args, { box, home: box, open: (use) => use(history, noLibrary()), log: () => {}, now: () => new Date(clock), owners: {}, quiet: async () => (elapsed() >= quietAt ? undefined : HELD), sleep: async (ms) => { clock += ms; await onMinute(elapsed()); }, pauses, run: async () => (started.push(elapsed()), { state: "not-run", reason: "a test's run" }), ...(clearedAt === undefined ? {} : { askedBefore }), ...(running === undefined ? {} : { engines: async () => running(elapsed()) }) });
   return { waited: elapsed(), started, askedAt: [...askedAt] };
 }
 
@@ -523,6 +523,59 @@ test("8.50 replaying the logged windows of 16, 22 and 23 December, whose earlier
   assert.deepEqual(started, [[208], [196], [230]]);
 });
 
+const lanesEnding = (...ends) => (minute) => ends.flatMap((end, n) => (minute <= end ? [String(5000 + n)] : []));
+const joinedBy = (running, later) => (minute) => [...running(minute), ...(minute === 0 ? [] : later)];
+const LATER = ["6001", "6002", "6003", "6004", "6005", "6006"];
+async function windowOf(t, made, options) {
+  const due = { ...made, ...await dueWindow(t, made) };
+  const { waited, started } = await waitFrom(due, { clearedAt: 0, ...options });
+  const { purpose, state, reason } = (await due.history.read()).at(-1);
+  return { waited, started, purpose, state, reason, paused: made.pauses.filter((file) => existsSync(file)) };
+}
+
+test("8.63 · a lag window still waiting for its first quiet box two hours after it opened, with more than half of the engines that ran at its opening still running, records NOT RUN saying how many and releases its pauses then; at half or fewer, with none at the opening, or after its first comparison, it waits on; engines started since count for neither side", async (t) => {
+  const made = windowBox(t, 2);
+  const byEightFifty = { waited: 180, started: [], purpose: "tick", state: "not-run", reason: `no quiet box: ${HELD}`, paused: [] };
+
+  const { reason, ...most } = await windowOf(t, made, { clearedAt: 100, running: joinedBy(lanesEnding(40, 110, Infinity, Infinity, Infinity), LATER) });
+  assert.deepEqual(most, { waited: 120, started: [], purpose: "tick", state: "not-run", paused: [] }, "3 of 5 left at two hours, though heavy runs asked for before the opening would have held the window to minute 279");
+  assert.match(reason, /^no quiet box: /);
+  assert.match(reason, /\b3 of the 5\b.*\bstill run/, "how many of the opening engines still run, those started since in neither number");
+  assert.ok(reason.includes(HELD), `what kept the box busy is kept: ${reason}`);
+
+  assert.deepEqual(await windowOf(t, made, { running: lanesEnding(119, 119, 119, 119, Infinity, Infinity, Infinity, Infinity) }), byEightFifty, "exactly half left at two hours, all 8 still running a minute before");
+  assert.deepEqual(await windowOf(t, made, { running: joinedBy(lanesEnding(100, 100, 100, Infinity, Infinity), LATER) }), byEightFifty, "2 of 5 left, beside six engines started since");
+  assert.deepEqual(await windowOf(t, made, { running: joinedBy(lanesEnding(), LATER) }), byEightFifty, "none ran at the opening");
+
+  const due = { ...made, ...await dueWindow(t, made) };
+  let clock = due.opening;
+  let quiet = true;
+  const asked = [];
+  await runTick([], { box: made.box, home: made.box, open: (use) => use(due.history, noLibrary()), log: () => {}, now: () => new Date(clock), owners: {}, quiet: async () => (quiet ? undefined : HELD), engines: async () => ["5000", "5001"], askedBefore: async () => false, sleep: async (ms) => { clock += ms; }, pauses: made.pauses, run: async (comparison) => {
+    asked.push(comparison.purpose);
+    quiet = false;
+    return { state: "done", rows: catalogueRows(NAMES) };
+  } });
+  assert.deepEqual([asked, (clock - due.opening) / 60_000], [["measure"], 360], "after its first comparison the opening engines, all still running, do not end the wait");
+  assert.equal((await due.history.read()).at(-1).reason, `no quiet box: ${HELD}`);
+});
+
+test("8.63 · replaying the opening lanes' end minutes of 29, 16, 22, 23, 17 and 24 December, only 29 December's window, 5 of its 8 left, ends at two hours; on each of the others a comparison starts as the box goes quiet", async (t) => {
+  const made = windowBox(t, 2);
+  const logged = [
+    { ends: [30, 36, 113, 138, 250, 414, 600, 935], clearedAt: 56, quietAt: 936 },
+    { ends: [58, 92, 95, 110, 119, 131, 168, 185, 207], clearedAt: 56, quietAt: 208 },
+    { ends: [8, 21, 31, 50, 55, 66, 70, 73, 94, 119, 129, 140, 152, 190, 194], clearedAt: 107, quietAt: 196 },
+    { ends: [3, 15, 45, 50, 67, 73, 100, 108, 169, 216], clearedAt: 73, quietAt: 230 },
+    { ends: [0, 44, 61, 80, 178], clearedAt: 35, quietAt: 179 },
+    { ends: [28, 75, 190], clearedAt: 24, quietAt: 191 },
+  ];
+  const windows = [];
+  for (const { ends, clearedAt, quietAt } of logged) windows.push(await windowOf(t, made, { clearedAt, quietAt, running: lanesEnding(...ends) }));
+  assert.deepEqual(windows.map(({ waited, started }) => [waited, started]), [[120, []], [208, [208]], [196, [196]], [230, [230]], [179, [179]], [191, [191]]]);
+  assert.match(windows[0].reason, /^no quiet box: .*\b5 of the 8\b.*\bstill run/);
+});
+
 const VENV = "/home/u/storytree-experiments/slopcodebench/full-run/adapter/slop-code-bench/.venv/bin";
 const BENCHMARK = `1287686 ${VENV}/python .venv/bin/slop-code run --agent ../harness/agent.yaml --environment configs/environments/docker.yaml`;
 const LANES = [
@@ -532,6 +585,34 @@ const LANES = [
   "    207 claude -p uv run slop-code run",
 ];
 const listing = (rows) => async () => `${rows.join("\n")}\n`;
+
+test("8.63 · the engines a lag window counts are the ones the box is busy with: the pids of the headless agent engines, as strings, and none where only interactive engines and programs naming one run", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "lag-box-home-"));
+  t.after(() => removeTemp(home));
+  const others = ["      1 /sbin/init splash", "    101 /usr/bin/claude", "    103 claude --resume 5f3a", "    107 codex resume", "    109 grep -p claude", "    115 /usr/bin/node /home/u/code/storytree03/packages/agent-pool/src/launch.mjs"];
+  const processes = listing([...others, "   4141 /home/u/.local/bin/claude -p drive the lane", "   4545 /usr/bin/codex exec --json", "   4949 /usr/bin/node /home/u/.npm-global/bin/claude --print go"]);
+  assert.deepEqual(await lagBox.runningEngines?.({ processes }), ["4141", "4545", "4949"]);
+  assert.deepEqual(await lagBox.runningEngines?.({ processes: listing(others) }), []);
+  assert.equal(await lagBox.boxBusy({ home, processes, load: async () => ({ cores: 12, load1: 0 }) }), "3 headless agent engines running: pids 4141, 4545, 4949");
+});
+
+test("8.63 · a lag window given no engines of its own reads them from the box's processes, as ps lists them, and gives up at two hours beside two that run on", { skip: process.platform === "win32" ? "platform:posix: the fake ps is a shell script, and only the Mint box lists processes" : false }, async (t) => {
+  const made = windowBox(t, 2);
+  const due = { ...made, ...await dueWindow(t, made) };
+  const bin = mkdtempSync(path.join(tmpdir(), "lag-box-bin-"));
+  writeFileSync(path.join(bin, "ps"), `#!/bin/sh\ncat <<'ROWS'\n    201 /home/u/.local/bin/claude -p a lane\n    205 /usr/bin/codex exec a lane\nROWS\n`);
+  chmodSync(path.join(bin, "ps"), 0o755);
+  const previous = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${previous}`;
+  t.after(async () => {
+    process.env.PATH = previous;
+    await removeTemp(bin);
+  });
+  let clock = due.opening;
+  await lagBox.tick([], { box: made.box, home: made.box, open: (use) => use(due.history, noLibrary()), log: () => {}, now: () => new Date(clock), owners: {}, benchmark: async () => undefined, askedBefore: async () => false, quiet: async () => HELD, sleep: async (ms) => { clock += ms; }, pauses: made.pauses, run: async () => ({ state: "not-run", reason: "a test's run" }) });
+  assert.equal((clock - due.opening) / 60_000, 120);
+  assert.match((await due.history.read()).at(-1).reason, /^no quiet box: .*\b2 of the 2\b.*\bstill run/);
+});
 
 test("8.59 a benchmark is SlopCodeBench's slop-code run, run directly, by its Python or through uv, and is named with its processes' pids, alone or among lanes", async () => {
   const forms = [

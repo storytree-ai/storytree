@@ -11,7 +11,7 @@ import { FUNCTION_HOOKS, PLUGIN_FOLDER, SESSION_FILE } from "@storytree/claude-c
 
 import { recordLaneFailure, withLibrary } from "./feed.mjs";
 import { appEnv, servicePath } from "./github-app.mjs";
-import { claimsOf, CLAIM_REFUSED, endLane, handOverPull, installWorktree, moveClaims, openedBrief, openLane, pullsOn, refusalOf, sessionEnvironment, sessionName } from "./lane-session.mjs";
+import { claimsOf, CLAIM_REFUSED, endLane, handOverPull, installWorktree, moveClaims, openedBrief, openLane, pullsOn, refusalOf, sessionEnvironment, sessionName, makeTexts } from "./lane-session.mjs";
 import { bothAnswer, checkoutProject, reserveCap, showStatus, storytreeCommand } from "./command.mjs";
 import { appendResidue, askForToken, laneFailed, leaveResidue, recoveryRoots, releaseClaims } from "./recovery.mjs";
 import { detectLimitHit, laneSettings, pickFixed, pickFresh, readLatestAllowance, readOptional } from "./engine.mjs";
@@ -297,6 +297,19 @@ async function endedLane({ code, from, result, ending, storytree, dated }) {
 export const storytreeIn = ({ project = "storytree", cwd, env = process.env, installed }) => async (args, as) =>
   (await run(...storytreeCommand(args, process.platform, project, installed), { cwd: as?.cwd ?? cwd, env: as ? sessionEnvironment(env, as.as, as.harness) : env, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
+async function noteRateLimit(log, record, dated) {
+  try {
+    const event = await newestSevenDayEvent(log);
+    if (event) await record(event, { machine: hostname() });
+  } catch (error) { dated(`rate limit not recorded: ${String(error.message).split("\n")[0]}`); }
+}
+
+async function noteExit({ log, engine, exited, dated }) {
+  const session = await sessionOf(log);
+  try { if (session) await exited({ session, harness: HARNESSES[engine], source: "tool", kind: "turn-ended", background: 0, exits: true }); }
+  catch (error) { dated(`session ${session}'s exit not recorded: ${String(error.message).split("\n")[0]}`); }
+}
+
 export async function runLane(options) {
   const ending = {};
   const code = await driveLane(options, ending).catch((error) => {
@@ -358,19 +371,12 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
     await taking.before?.();
     if (taking.session) args = [...args.slice(0, 2), "--session-id", taking.session, ...args.slice(2)];
     const result = await runEngineOnce(commands[engine], args, { ...options, dated, reap, holdersEveryMs, onSpawn, track, leaving, memoryMax, cpu, weight, ...(taking.onSession ? { onSession: taking.onSession } : {}) });
-    if (engine !== "codex") {
-      try {
-        const event = await newestSevenDayEvent(options.log);
-        if (event) await recordRateLimit(event, { machine: hostname() });
-      } catch (error) { dated(`rate limit not recorded: ${String(error.message).split("\n")[0]}`); }
-    }
+    if (engine !== "codex") await noteRateLimit(options.log, recordRateLimit, dated);
     if (owner) owner.ran = true;
     if (owner?.claimed && !owner.harness) {
       for (const { id } of await claimsOf({ as: owner.session, storytree })) await storytree(["workspace", "release", id], { as: owner.session, cwd: opened?.folder ?? cwd }).catch(() => {});
     }
-    const session = await sessionOf(options.log);
-    try { if (session) await exited({ session, harness: HARNESSES[engine], source: "tool", kind: "turn-ended", background: 0, exits: true }); }
-    catch (error) { dated(`session ${session}'s exit not recorded: ${String(error.message).split("\n")[0]}`); }
+    await noteExit({ log: options.log, engine, exited, dated });
     return result;
   };
   const acting = await appEnv(env, { home }).catch((error) => {
@@ -416,6 +422,7 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
     if (lane.increment && lane.worktree !== false) ending.end = () => (closing ??= owner.ran && owner.harness ? endLane({ increment: lane.increment, session: owner.session, harness: owner.harness,
       branch: opened.branch, folder: opened.folder, cwd, storytree, pulls, git, handover, dated }) : Promise.resolve());
   }
+  original = `${await makeTexts(log)}${original}`;
   const began = new Date(now()).toISOString();
   const day = began.slice(0, 10);
   const before = increment ? await traces({ increment, lanesDir: settings.lanesDir, heads }) : null;

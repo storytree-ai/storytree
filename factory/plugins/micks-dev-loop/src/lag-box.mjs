@@ -8,12 +8,12 @@ import { fileURLToPath } from "node:url";
 import { comparedRows, judgedThis, notReadyReasons } from "./desktop-lag.mjs";
 import { LAG_DATABASE, lastWindow, openHistory, PROJECT } from "./lag-history.mjs";
 import { appOpenOf, lagReadings, longestFramesOf, STUTTER_MS, stutterOf } from "./lag-readings.mjs";
-import { afterEarlierRuns, benchmarkRunning, BOX, boxBusy, boxPauses, holdBox, quietBy, releaseBox } from "./lag-quiet.mjs";
+import { afterEarlierRuns, benchmarkRunning, BOX, boxBusy, boxPauses, holdBox, mostStillRunning, quietBy, releaseBox, runningEngines } from "./lag-quiet.mjs";
 import { SERVICE, startWindow, units } from "./lag-service.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
 import { workRecords } from "@storytree/work-records";
 
-export { benchmarkRunning, boxBusy, boxPauses, holdBox, releaseBox };
+export { benchmarkRunning, boxBusy, boxPauses, holdBox, releaseBox, runningEngines };
 export { LAG_DATABASE, lastWindow, openHistory };
 export { startWindow, units };
 
@@ -418,7 +418,7 @@ const WINDOW_MINUTES = 360;
 const sameComparison = (one, other) => one.purpose === other.purpose && one.head === other.head && one.against === other.against && JSON.stringify(one.actions) === JSON.stringify(other.actions);
 const readSlower = (comparison, result) => (result.rows ?? []).some((row) => row.verdict === "slower" && asks(comparison, row.name));
 
-export async function tick(args, { box = BOX, home = storytreeHome(), open = withHistory, log: say = log, now = () => new Date(), project = PROJECT, owners = OWNERS, run = measure, quiet = () => boxBusy({ home }), benchmark = () => benchmarkRunning(), askedBefore = (at) => heavyRunAskedBy(at, home), sleep = (ms) => wait(ms), pauses = boxPauses(box) } = {}) {
+export async function tick(args, { box = BOX, home = storytreeHome(), open = withHistory, log: say = log, now = () => new Date(), project = PROJECT, owners = OWNERS, run = measure, quiet = () => boxBusy({ home }), benchmark = () => benchmarkRunning(), engines = () => runningEngines(), askedBefore = (at) => heavyRunAskedBy(at, home), sleep = (ms) => wait(ms), pauses = boxPauses(box) } = {}) {
   const release = takeRunLock(home);
   if (release === undefined) return say("lag:box: another tick is running");
   try {
@@ -426,7 +426,7 @@ export async function tick(args, { box = BOX, home = storytreeHome(), open = wit
     const bounds = { limitMs: runLimitMs(args), quietMs: Number(option(args, "quiet-minutes", QUIET_MINUTES)) * 60_000, windowMs: Number(option(args, "window-minutes", WINDOW_MINUTES)) * 60_000 };
     await open(async (history, storytree) => {
       await history.abandon();
-      const at = { history, storytree, say, now, project, owners, checkout, run, quiet, benchmark, askedBefore, sleep, pauses, ...bounds };
+      const at = { history, storytree, say, now, project, owners, checkout, run, quiet, benchmark, engines, askedBefore, sleep, pauses, ...bounds };
       try {
         if (!existsSync(checkout)) throw new Error(`no measuring checkout at ${checkout}: run pnpm lag:box install`);
         Object.assign(at, readMain(checkout));
@@ -503,14 +503,20 @@ async function runWindow(at, comparison) {
   }
   try {
     await holdBox(pauses, { now });
+    const mostLeft = await mostStillRunning(at, start);
+    let lingering;
+    const beforeFirst = async (instant) => {
+      lingering = await mostLeft(instant);
+      return lingering === undefined ? firstWait(instant) : instant;
+    };
     while (comparison !== undefined) {
       if (now().getTime() - start >= windowMs) {
         say(`lag:box: the window's ${minutes(windowMs)} have passed; what is left is due at the next window`);
         break;
       }
-      const busy = await quietBy(at, ran.length === 0 ? firstWait : () => start + windowMs);
+      const busy = await quietBy(at, ran.length === 0 ? beforeFirst : () => start + windowMs);
       if (busy !== undefined) {
-        await windowNotRun(at, `no quiet box: ${busy}`, { stale: ran.length === 0 });
+        await windowNotRun(at, `no quiet box: ${lingering === undefined ? "" : `${lingering}; `}${busy}`, { stale: ran.length === 0 });
         break;
       }
       const { seq, result } = await runOne(at, comparison);

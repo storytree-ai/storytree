@@ -30,14 +30,15 @@ What is his, on top of the copy:
   for running sessions, and its service may run for 3 h.
   `PLANNED_RESTART_USER`, `PLANNED_RESTART_HOME`, `POLL_SEC` and `WAIT_MIN` override `mickh`, `/home/<user>`, 60 s and
   150 min. The user timers it stops start sessions or heavy runs, and come back at boot because they are enabled. It
-  counts as running what the pool counts as an engine (`isEngine` in `src/queue.mjs`) and runner stages that have not
-  started theirs. Once the dispatcher has ended it stops the service host, since the watcher ignores `pool-stop`; running
-  sessions go on, and one may start the watcher again (a hand-over does), so at every later look the drain sends a live
-  watcher's process group TERM. It writes the resume marker straight after its own `pool-stop`, so any later boot, after
-  a crash mid-drain too, lets the pool go. It removes `pool-stop` only while the file says it is the restart's, so an
-  owner's pause stays; one made while the restart's file was there wrote nothing new and cannot be told apart. A lag
-  window's `pool-stop` (it starts `lag:box window`) is the exception: the drain replaces it with its own, and if it then
-  skips or is interrupted while that window's `lag-box.mjs tick` still runs, it writes the window's line back.
+  counts as running what the pool counts as an engine (`isEngine` in `src/queue.mjs`), runner stages that have not
+  started theirs and a lag window's `lag-box.mjs tick`. Once the dispatcher has ended it stops the service host, since
+  the watcher ignores `pool-stop`; running sessions go on, and one may start the watcher again (a hand-over does), so at
+  every later look the drain sends a live watcher's process group TERM. It writes the resume marker straight after its
+  own `pool-stop`, so any later boot, after a crash mid-drain too, lets the pool go. It removes `pool-stop` only while
+  the file says it is the restart's, so an owner's pause stays; one made while the restart's file was there wrote
+  nothing new and cannot be told apart. A lag window's `pool-stop` (it starts `lag:box window`) is the exception: the
+  drain replaces it with its own, and if it then skips or is interrupted while that window's `lag-box.mjs tick` still
+  runs, it writes the window's line back.
 - **The laptop's hand-over over ssh to the box**: `node src/watch.mjs handover <pr> <increment>` from the laptop runs
   this plugin's `watch.mjs hand` on the box (`factory/plugins/micks-agent-runner/src` of the box's
   checkout), in that checkout.

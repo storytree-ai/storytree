@@ -25,7 +25,7 @@ busy() {
     if (tolower(n) ~ /^node[0-9]*$/) { i = 3; n = $i; sub(/.*\//, "", n); sub(/\.(exe|cmd|js)$/, "", n) }
     v = $(i + 1)
     if ((n == "claude" && (v == "-p" || v == "--print")) || (n == "codex" && (v == "exec" || v == "e"))) { print $1; next }
-    if ($0 ~ /runner\.mjs run /) print $1
+    if ($0 ~ /runner\.mjs run |lag-box\.mjs tick( |$)/) print $1
   }' | tr '\n' ' '
 }
 

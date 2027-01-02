@@ -138,18 +138,18 @@ function pinnedWithFeeds(version: string, commit: string, includedIncrements: st
     files: installers(version).map(({ url, sha512, size }) => ({ url, sha512, size })),
     releaseNotes: `# storytree ${version}`,
     feeds: { mac: { version, files: [file("mac-arm64.zip")] }, linux: { version, files: [file("linux-x86_64.AppImage")] } },
-    pin: { commit, at: "2026-09-21T12:00:00.000Z", swept: "question_old: passed", covers: ["windows", "mac", "linux"], increments: [], includedIncrements },
+    pin: { commit, at: "2026-09-21T12:00:00.000Z", swept: "question_old: passed", covers: ["windows", "mac", "linux"], macos: "macOS nightly run 5 tested main at a later commit", increments: [], includedIncrements },
   })) as StableManifest;
 }
 
-test("4.16 a published pin that carries Mac and Linux feeds and covers is still read, without them", () => {
+test("4.16 a published pin that carries Mac and Linux feeds, covers and a macOS run is still read, without them", () => {
   const published = pinnedWithFeeds("0.3.1", "1".repeat(40), ["zero"]);
   const { feeds: _feeds, pin, ...manifest } = published as StableManifest & { feeds?: unknown };
-  const { covers: _covers, ...kept } = pin as StableManifest["pin"] & { covers?: unknown };
+  const { covers: _covers, macos: _macos, ...kept } = pin as StableManifest["pin"] & { covers?: unknown; macos?: unknown };
   assert.deepEqual(readStableManifest(published), { ...manifest, pin: kept });
 });
 
-test("4.16 the next pin written over a published pin that carries feeds and covers writes neither, waiting on no macOS run", async () => {
+test("4.16 the next pin written over a published pin that carries feeds, covers and a macOS run writes none of them, waiting on no macOS run", async () => {
   const { state, ports } = fixture();
   ports.previous = async () => ({ ref: "base", manifest: pinnedWithFeeds("0.3.1", "1".repeat(40), ["zero"]) });
   const written: StableManifest[] = [];
@@ -166,7 +166,7 @@ test("4.16 the next pin written over a published pin that carries feeds and cove
   assert.deepEqual((await branchTree(next)).map(f => f.path).sort(), ["README.md", "install-storytree.ps1", "latest.yml"]);
 });
 
-test("4.16 moving back to a pin that carries feeds and covers writes neither", async () => {
+test("4.16 moving back to a pin that carries feeds, covers and a macOS run writes none of them", async () => {
   const { state, ports } = fixture();
   ports.previous = async () => ({ ref: "base", manifest: pinnedWithFeeds("0.3.3", "3".repeat(40), ["zero", "one"]) });
   ports.formerPin = async () => pinnedWithFeeds("0.3.2", "a".repeat(40), ["zero"]);
@@ -174,6 +174,7 @@ test("4.16 moving back to a pin that carries feeds and covers writes neither", a
   const back = await moveStableBack("0.3.2", ports);
   assert.equal("feeds" in back, false);
   assert.equal("covers" in back.pin, false);
+  assert.equal("macos" in back.pin, false);
   assert.deepEqual(back.files, state.candidate.installers.map(({ url, sha512, size }) => ({ url, sha512, size })));
   assert.deepEqual(back.pin.includedIncrements, ["zero"]);
   assert.deepEqual((await branchTree(back)).map(f => f.path).sort(), ["README.md", "install-storytree.ps1", "latest.yml"]);

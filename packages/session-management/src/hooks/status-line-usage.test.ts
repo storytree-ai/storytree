@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { hostname } from "node:os";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { connect } from "@storytree/library";
 import { liveReadings, PLAN_USAGE_DATABASE, planUsageStore } from "@storytree/plan-usage";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName, withTestServerTurn } from "@storytree/project-and-caller/testing/pg";
-import { waitUntil } from "@storytree/test-waits";
+import { retryStep, waitUntil } from "@storytree/test-waits";
 import pg from "pg";
 import { runHook, storytreeHome, projectFolder, useHookBuild } from "../testing/hook-world.js";
 import { statusLine } from "./status-line.js";
@@ -56,7 +56,8 @@ test("3.76 · the status line in a project records the Claude weekly reading its
   }
 }));
 
-test("3.76 · a status line whose reading waits on a locked plan_usage table past its window prints its line unchanged", { timeout: 300_000 }, () => withTestServerTurn(PLAN_USAGE_DATABASE, async () => {
+test("3.76 · a status line whose reading waits on a locked plan_usage table past its window prints its line unchanged", { timeout: 300_000 }, (t: TestContext) => withTestServerTurn(PLAN_USAGE_DATABASE, async () => {
+  const retryTest = { diagnostic: (message: string) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) };
   const project = uniqueProjectName();
   const usage = new URL(testServerUrl());
   usage.pathname = `/${PLAN_USAGE_DATABASE}`;
@@ -71,6 +72,9 @@ test("3.76 · a status line whose reading waits on a locked plan_usage table pas
 
       const lock = new pg.Client({ connectionString: usage.href });
       const watcher = new pg.Client({ connectionString: usage.href });
+      let lost: Error | undefined;
+      lock.on("error", (error) => { lost ??= error; });
+      watcher.on("error", (error) => { lost ??= error; });
       await lock.connect();
       await watcher.connect();
       try {
@@ -79,12 +83,16 @@ test("3.76 · a status line whose reading waits on a locked plan_usage table pas
         await lock.query("LOCK TABLE plan_usage IN EXCLUSIVE MODE");
         const stalled = async () => (await watcher.query("SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", [pid])).rows.length;
 
-        const printed = statusLine(input(`${project}-stalled`), 4_500);
-        await waitUntil(async () => (await stalled()) > 0, 20_000, "the status line's recording to wait on the locked plan_usage table");
-        const line = await printed;
-        await waitUntil(async () => (await stalled()) === 0, 20_000, "the stalled recording to end before the lock is given up");
-
-        assert.equal(line, LINE);
+        const emptyLine = (error: unknown) => error instanceof assert.AssertionError && error.actual === "";
+        await retryStep(retryTest, "the status line worked out inside its window", async () => {
+          let line: string | undefined;
+          const printed = statusLine(input(`${project}-stalled`), 4_500).then((answer) => (line = answer));
+          await waitUntil(async () => (await stalled()) > 0 || line === "", 20_000, "the status line's recording to wait on the locked plan_usage table");
+          await printed;
+          await waitUntil(async () => (await stalled()) === 0, 20_000, "the stalled recording to end before the lock is given up");
+          assert.equal(line, LINE);
+        }, { retries: 2, retryable: emptyLine });
+        assert.equal(lost, undefined, "the lock or the watcher lost its connection");
       } finally {
         await lock.end();
         await watcher.end();

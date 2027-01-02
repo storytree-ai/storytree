@@ -405,7 +405,7 @@ test("1.17 only a git worktree its trunk's repository registered inherits the tr
   });
 });
 
-test("1.27 processes that first ask for this computer's id at the same moment, in a home that holds none, all get one id, the one machine.json keeps", { timeout: 60_000 }, async () => {
+test("1.27 processes that first ask for this computer's id at the same moment, in a home that holds none, all get one id, the one machine.json keeps, with no other file left", { timeout: 60_000 }, async () => {
   await withTempDir(async (dir) => {
     const askers = Array.from({ length: ASKERS }, () =>
       spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "--eval", ASKER], { stdio: ["ignore", "inherit", "inherit", "ipc"] }));
@@ -423,6 +423,7 @@ test("1.27 processes that first ask for this computer's id at the same moment, i
         const ids = await Promise.all(answers);
         const kept = (JSON.parse(readFileSync(path.join(home, "machine.json"), "utf8")) as { id: string }).id;
         assert.deepEqual(ids, askers.map(() => kept), `round ${round}: every process is given the id machine.json keeps`);
+        assert.deepEqual(readdirSync(home), ["machine.json"], `round ${round}: files left in the home`);
       }
     } finally {
       for (const asker of askers) asker.kill();

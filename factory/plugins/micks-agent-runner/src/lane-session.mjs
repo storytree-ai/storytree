@@ -107,6 +107,8 @@ export function openedBrief({ opened, name, increment, look }) {
     `Your session is named "${name}" and holds ${increment}${look ? "" : " and every capability in its queue-time prediction"} (a Codex session from its first event).${look ? "" : " The taking session still claims what it actually needs, including capabilities discovered mid-work."} ${where}`, "", ""].join("\n");
 }
 
+export const textsBrief = (folder) => `This run has a folder of its own, ${folder}: write any text you will publish (a pull request's body, library text) there, never in the shared /tmp.\n\n`;
+
 export async function pullsOn(branch, cwd) {
   const { stdout } = await run("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,isDraft,labels,isCrossRepository"], { cwd, maxBuffer: 16 * 1024 * 1024 });
   return JSON.parse(stdout);

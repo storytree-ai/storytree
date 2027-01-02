@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants, homedir, hostname } from "node:os";
-import { appendFile, open, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -11,7 +11,7 @@ import { FUNCTION_HOOKS, PLUGIN_FOLDER, SESSION_FILE } from "@storytree/claude-c
 
 import { recordLaneFailure, withLibrary } from "./feed.mjs";
 import { appEnv, servicePath } from "./github-app.mjs";
-import { claimsOf, CLAIM_REFUSED, endLane, handOverPull, installWorktree, moveClaims, openedBrief, openLane, pullsOn, refusalOf, sessionEnvironment, sessionName } from "./lane-session.mjs";
+import { claimsOf, CLAIM_REFUSED, endLane, handOverPull, installWorktree, moveClaims, openedBrief, openLane, pullsOn, refusalOf, sessionEnvironment, sessionName, textsBrief } from "./lane-session.mjs";
 import { bothAnswer, checkoutProject, reserveCap, showStatus, storytreeCommand } from "./command.mjs";
 import { appendResidue, askForToken, laneFailed, leaveResidue, recoveryRoots, releaseClaims } from "./recovery.mjs";
 import { detectLimitHit, laneSettings, pickFixed, pickFresh, readLatestAllowance, readOptional } from "./engine.mjs";
@@ -416,6 +416,9 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
     if (lane.increment && lane.worktree !== false) ending.end = () => (closing ??= owner.ran && owner.harness ? endLane({ increment: lane.increment, session: owner.session, harness: owner.harness,
       branch: opened.branch, folder: opened.folder, cwd, storytree, pulls, git, handover, dated }) : Promise.resolve());
   }
+  const texts = resolve(`${log.replace(/\.log$/, "")}.texts`);
+  await mkdir(texts, { recursive: true });
+  original = `${textsBrief(texts)}${original}`;
   const began = new Date(now()).toISOString();
   const day = began.slice(0, 10);
   const before = increment ? await traces({ increment, lanesDir: settings.lanesDir, heads }) : null;

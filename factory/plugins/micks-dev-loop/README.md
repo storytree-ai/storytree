@@ -137,6 +137,8 @@ Lag instruments
 - Lag windows run on Sunday and Wednesday at 04:00 box time, from the timer `lag:box install` writes.
   `pnpm lag:box start` starts one now through the installed service, so it fetches, installs and releases its pauses as
   on the timer.
+- A window still waiting for its first quiet box two hours after it opened, with more than half of the agent engines
+  that ran at its opening still running, records NOT RUN and hands the pool back then (8.63).
 - A window with work due that opens beside a running benchmark records NOT RUN and ends without holding the box. A
   benchmark is recognised by the program a process runs, straight, through a Python interpreter or through `uv run`:
   today SlopCodeBench's `slop-code run`. An agent engine whose prompt names it is not one. Add a new benchmark to the

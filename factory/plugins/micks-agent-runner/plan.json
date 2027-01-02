@@ -378,8 +378,8 @@
           }
         },
         {
-          "title": "14.25 · A lane the runner opens has a folder of its own, made before its engine starts and named in its brief as the place for text it will publish",
-          "description": "src/runner.mjs (driveLane), src/lane-session.mjs. In: a lane started with its name, as every pool lane and every watcher's fix or review session is. Out: a folder beside the lane's log, the log's path with `.log` replaced by `.texts`, so no two lanes or starts share one; it exists when the engine starts, and the brief the engine gets, a handed-over or fresh one included, names it and says to write a pull request's body or library text there, never in the shared /tmp. A lane whose claim is refused makes none. (increment_ef3ffb9d8646)",
+          "title": "14.25 · Every run the lane runner starts has a folder of its own, made before its engine starts and named in its brief as the place for text it will publish",
+          "description": "src/runner.mjs (driveLane), src/lane-session.mjs. In: any run of the lane runner, named or not: a pool lane, a watcher's fix, review or release-fix session, a session manager's run, a lane started by hand. Out: a folder beside the run's log, the log's path with `.log` replaced by `.texts`, so runs with logs of their own never share one; it exists when the engine starts, and the brief the engine gets, a handed-over or fresh one included, names it and says to write a pull request's body or library text there, never in the shared /tmp. A lane whose claim is refused makes none. (increment_ef3ffb9d8646)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run the runner with a stand-in engine and check the folder exists when the engine starts and its brief names it."

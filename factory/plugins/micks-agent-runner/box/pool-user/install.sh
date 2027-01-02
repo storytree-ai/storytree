@@ -147,6 +147,26 @@ run_as() {
   run runuser -u "$pool_user" -- sh -c "$script" sh "$@"
 }
 
+if [ -z "$undo" ]; then
+  if command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1 && ! command -v docker >/dev/null 2>&1; then
+    refuse "docker is required when dockerd-rootless-setuptool.sh is installed"
+  fi
+  postgres_probe="SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user), EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storytree_library');"
+  if [ -n "$apply" ]; then
+    if ! postgres_prerequisites="$(runuser -u "$owner" -- psql -q -A -t -v ON_ERROR_STOP=1 -c "$postgres_probe")"; then
+      refuse "cannot inspect PostgreSQL prerequisites"
+    fi
+    case "$postgres_prerequisites" in
+      "t|t") ;;
+      "f|t"|"f|f") refuse "the selected owner is not a PostgreSQL superuser" ;;
+      "t|f") refuse "storytree_library is absent" ;;
+      *) refuse "the PostgreSQL prerequisite result is not recognized" ;;
+    esac
+  else
+    run runuser -u "$owner" -- psql -q -A -t -v ON_ERROR_STOP=1 -c "$postgres_probe"
+  fi
+fi
+
 install_runtime() {
   run install -d -o root -g root -m 0755 "$runtime"
   run cp -a "$node_dir/." "$runtime/bin"

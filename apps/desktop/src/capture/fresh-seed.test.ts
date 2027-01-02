@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,6 +61,49 @@ test("14.15 · a capture naming islands the shared code-rows seed lacks builds a
 
   await assert.rejects(seedHolding(["Nowhere"], { committed: () => committed, fresh }), /no story titled or named Nowhere.*Code map/,
     "an island the library lacks too fails, naming the stories it has");
+});
+
+test("14.15 · a fresh seed's survey reads the checkout it is built from, its branch's own files and uncommitted changes included, never origin/main", async t => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined || url === "") throw new Error("STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`, which starts a local Postgres.");
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const storytree = await connect({ url });
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-fresh-seed-branch-"));
+  const made: string[] = [];
+  t.after(async () => {
+    await storytree.close();
+    await dropTestDatabases([`storytree_${project}`]);
+    for (const one of [folder, ...made]) await removeTemp(one);
+  });
+  const checkout = path.join(folder, "checkout");
+  const origin = path.join(folder, "origin.git");
+  const source = path.join(checkout, "packages/code-map/src");
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe", windowsHide: true });
+  const commit = () => {
+    git(checkout, "add", ".");
+    git(checkout, "-c", "user.name=Capture test", "-c", "user.email=capture@example.test", "-c", "commit.gpgsign=false", "commit", "-m", "fixture");
+  };
+  mkdirSync(source, { recursive: true });
+  writeFileSync(path.join(source, "rows.ts"), "export const rows = 1;\n");
+  git(checkout, "init", "-b", "main");
+  commit();
+  git(folder, "init", "--bare", origin);
+  git(checkout, "remote", "add", "origin", origin);
+  git(checkout, "push", "origin", "main");
+  git(checkout, "checkout", "-b", "branch");
+  writeFileSync(path.join(source, "added.ts"), "export const added = 1;\n");
+  commit();
+  writeFileSync(path.join(source, "rows.ts"), "export const rows = 1;\nexport const edited = 2;\n");
+  writeFileSync(path.join(source, "untracked.ts"), "export const untracked = 1;\n");
+  const library = await storytree.openProject(project);
+  const codeMap = await library.addStory({ title: "Code map" });
+
+  const pair = await freshSeed({ storytree, project, checkout });
+  made.push(pair.folder);
+
+  assert.deepEqual(pair.survey?.[codeMap.id]?.files.map(file => [file.path, file.lines]),
+    [["src/added.ts", 1], ["src/rows.ts", 2], ["src/untracked.ts", 1]]);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(pair.folder, "survey.json"), "utf8")), pair.survey);
 });
 
 test("14.30 · a fresh seed built with a scrub holds no text the scrub changes, in what it returns or in the seed.json.gz it writes, and still holds the stories", async t => {

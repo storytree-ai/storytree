@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
-import { readCodeSurvey } from "@storytree/forest/code-survey";
 import { sanitiseSeed } from "@storytree/evidence-seed";
 import { connect, type Change, type Storytree } from "@storytree/library";
+import { codeSurveyReader, type CodeSurveyReader } from "@storytree/map/code-survey";
 import { openNamedProject, requireApproval, route } from "@storytree/project-and-caller";
 
 import type { CaptureSeed, SeededCaptureOptions } from "./runner.js";
@@ -44,7 +44,7 @@ export async function freshSeed({ storytree, project, checkout, folder = mkdtemp
   const sanitised = sanitiseSeed({ projects: [project], tree, changes, lines: { lines: [], cursor: 0 }, covers,
     stats: { stories: tree.stories.length, taken: new Date().toISOString(), changesFolded: "each record: its created change and its last later change; cursor kept" } }) as unknown as CaptureSeed;
   const seed = (scrub === undefined ? sanitised : scrubbed(sanitised, scrub)) as CaptureSeed;
-  const survey = await readCodeSurvey(checkout, seed.tree as Parameters<typeof readCodeSurvey>[1]);
+  const survey = await codeSurveyReader({ checkout: "current" }).read(checkout, seed.tree as Parameters<CodeSurveyReader["read"]>[1]);
   writeFileSync(path.join(folder, "seed.json.gz"), gzipSync(JSON.stringify(seed) + "\n", { level: 9 }));
   writeFileSync(path.join(folder, "survey.json"), JSON.stringify(survey, null, 1) + "\n");
   return { folder, seed, survey: survey as SeedPair["survey"] };

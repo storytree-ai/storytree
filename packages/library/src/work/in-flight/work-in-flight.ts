@@ -224,9 +224,7 @@ export class WorkInFlight implements VerdictReactions {
   }
 
   editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"increment"> | null> {
-    return this.#serially(() => typeof change === "function"
-      ? this.#editIncrement(id, change, options)
-      : declaredEdit(this.#records, id, change, options, (change, options) => this.#editIncrement(id, change, options)));
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => this.#editIncrement(id, change, options)));
   }
 
   #editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
@@ -336,9 +334,7 @@ export class WorkInFlight implements VerdictReactions {
   }
 
   editQuestion(id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"question"> | null> {
-    return this.#serially(() => typeof change === "function"
-      ? questions.editQuestion(this.#records, id, change, options)
-      : declaredEdit(this.#records, id, change, options, (change, options) => questions.editQuestion(this.#records, id, change, options)));
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => questions.editQuestion(this.#records, id, change, options)));
   }
 
   linkNamedEvidence(id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
@@ -449,9 +445,7 @@ export class WorkInFlight implements VerdictReactions {
   }
 
   editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"arc"> | null> {
-    return this.#serially(() => typeof change === "function"
-      ? this.#editArc(id, change, options)
-      : declaredEdit(this.#records, id, change, options, (change, options) => this.#editArc(id, change, options)));
+    return this.#serially(() => declaredEdit(this.#records, id, change, options, (change, options) => this.#editArc(id, change, options)));
   }
 
   #editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {

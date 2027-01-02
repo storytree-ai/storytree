@@ -277,6 +277,10 @@ export function declaredEdit<F extends object, O extends ListChanges, R>(
   current: () => Promise<object | undefined> = async () => (await records.get(id))?.fields,
 ): Promise<R> {
   const { add, remove, ...rest } = (options ?? {}) as O & { readonly signal?: AbortSignal };
+  if (typeof fields === "function") {
+    if (add !== undefined || remove !== undefined) throw new RangeError("the function form takes no add or remove: make those list changes in the fields your function returns");
+    return edit(fields, rest as unknown as O);
+  }
   const read = rest.read === undefined && records.hasRead(id) ? undefined : { ...rest.read };
   const write = (edited: F, said: ListsRead | undefined) => edit(edited, { ...rest, read: said } as unknown as O);
   if (add === undefined && remove === undefined) return write(fields, read);

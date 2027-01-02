@@ -250,6 +250,8 @@ export class SchemaRecords {
   }
 }
 
+export type RecordStore = Pick<SchemaRecords, "create" | "edit" | "get" | "getNote" | "list" | "select" | "history" | "current" | "retire" | "inOneWrite" | "check" | "project">;
+
 function newId(type: RecordType): string {
   return `${type}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 }

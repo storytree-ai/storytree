@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { byCreation, checkReference, checkReferences, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type RecordStore, type WriteOptions } from "../../records/index.js";
 import { contractNumber, isNew, landedLinks, linksOf, numberedAs, setsList, WorkModel, type CapabilityNode, type CapabilityWriteOptions, type ContractNode, type ContractWriteOptions, type EdgeNode, type ProjectTree, type StoryNode } from "../../map/index.js";
 import { readsOfOneWrite } from "./one-write-reads.js";
 
@@ -43,19 +43,19 @@ const PLAN_RECORD = { name: "story, capability, contract or edge", types: ["stor
 
 export type Retire = (id: string, reason: string, options?: WriteOptions) => Promise<void>;
 
-export async function pendChange(records: SchemaRecords, id: string, change: PlanChange, options?: PendOptions): Promise<Pended | null> {
+export async function pendChange(records: RecordStore, id: string, change: PlanChange, options?: PendOptions): Promise<Pended | null> {
   return (await pendChanges(records, id, [change], options))?.[0] ?? null;
 }
 
-export function pendChanges(records: SchemaRecords, id: string, changes: readonly PlanChange[], options?: PendOptions): Promise<Pended[] | null> {
+export function pendChanges(records: RecordStore, id: string, changes: readonly PlanChange[], options?: PendOptions): Promise<Pended[] | null> {
   return records.inOneWrite(() => pendOnList(records, id, changes, options), options?.signal);
 }
 
-export function pendNew(records: SchemaRecords, id: string, change: NewRecord, options?: PendOptions): Promise<Pended | null> {
+export function pendNew(records: RecordStore, id: string, change: NewRecord, options?: PendOptions): Promise<Pended | null> {
   return records.inOneWrite(() => addToList(records, id, change, options), options?.signal);
 }
 
-async function activeIncrement(records: SchemaRecords, id: string): Promise<SchemaRecord<"increment"> | null> {
+async function activeIncrement(records: RecordStore, id: string): Promise<SchemaRecord<"increment"> | null> {
   const increment = await liveRecord(records, id, ["increment"]);
   if (increment !== null && increment.fields.status !== "active") {
     throw new RangeError(`increment ${JSON.stringify(id)} is ${increment.fields.status}: only an active increment, one a session holds, takes pending changes`);
@@ -68,7 +68,7 @@ function plannedOn(history: readonly HistoryEntry[], increment: string, record: 
   return started !== undefined && history.find((entry) => entry.recordId === record)!.seq > started.seq;
 }
 
-async function addToList(records: SchemaRecords, id: string, change: NewRecord, options?: PendOptions): Promise<Pended | null> {
+async function addToList(records: RecordStore, id: string, change: NewRecord, options?: PendOptions): Promise<Pended | null> {
   const { testedNumbers = [], levels: _levels, refusePlannedHere: _refuse, ...write } = options ?? {};
   const increment = await activeIncrement(records, id);
   if (increment === null) return null;
@@ -103,7 +103,7 @@ function relisted(entry: PendingChange, capability: string, relist: (list: reado
   return { ...entry, after: { ...entry.after, dependsOn: relist((entry.after["dependsOn"] as string[] | null) ?? []) } };
 }
 
-async function pendOnList(records: SchemaRecords, id: string, changes: readonly PlanChange[], options?: PendOptions): Promise<Pended[] | null> {
+async function pendOnList(records: RecordStore, id: string, changes: readonly PlanChange[], options?: PendOptions): Promise<Pended[] | null> {
   const { testedNumbers: tested = [], ...write } = options ?? {};
   const increment = await activeIncrement(records, id);
   if (increment === null) return null;
@@ -209,12 +209,12 @@ async function pendedTitle(work: WorkModel, live: SchemaRecord<"contract">, earl
   return (await work.contractTitle(words === undefined ? live.fields : { ...live.fields, title: words }, fields, tested, live.id)) ?? words;
 }
 
-export async function withPending(records: SchemaRecords, id: string, tree: ProjectTree): Promise<ProjectTree | null> {
+export async function withPending(records: RecordStore, id: string, tree: ProjectTree): Promise<ProjectTree | null> {
   const increment = await liveRecord(records, id, ["increment"]);
   return increment === null ? null : overlay(tree, increment.fields.pending ?? []);
 }
 
-export async function stalePending(records: SchemaRecords, id: string): Promise<StalePending[] | null> {
+export async function stalePending(records: RecordStore, id: string): Promise<StalePending[] | null> {
   const increment = await liveRecord(records, id, ["increment"]);
   if (increment === null) return null;
   const stale: StalePending[] = [];
@@ -228,7 +228,7 @@ export async function stalePending(records: SchemaRecords, id: string): Promise<
   return stale;
 }
 
-export async function applyPending(records: SchemaRecords, work: WorkModel, retire: Retire, increment: SchemaRecord<"increment">, pr: string | undefined, options?: WriteOptions): Promise<AppliedPending> {
+export async function applyPending(records: RecordStore, work: WorkModel, retire: Retire, increment: SchemaRecord<"increment">, pr: string | undefined, options?: WriteOptions): Promise<AppliedPending> {
   const pending = increment.fields.pending ?? [];
   if (pending.length === 0) return { applied: [] };
   const number = pr?.replace(/^#/, "");
@@ -318,7 +318,7 @@ async function applyOne(work: WorkModel, retire: Retire, change: PendingChange, 
   }
 }
 
-async function closeList(records: SchemaRecords, increment: SchemaRecord<"increment">, mark: string, run: { readonly applied: string[]; readonly unapplied: readonly UnappliedPending[]; readonly done: readonly PendingChange[] }, options?: WriteOptions): Promise<AppliedPending> {
+async function closeList(records: RecordStore, increment: SchemaRecord<"increment">, mark: string, run: { readonly applied: string[]; readonly unapplied: readonly UnappliedPending[]; readonly done: readonly PendingChange[] }, options?: WriteOptions): Promise<AppliedPending> {
   const { applied, unapplied, done } = run;
   const pending = increment.fields.pending!;
   const list = await listWithout(records, increment.id, done);
@@ -343,7 +343,7 @@ async function closeList(records: SchemaRecords, increment: SchemaRecord<"increm
   return { applied, ...(residue === undefined ? {} : { residue }) };
 }
 
-async function listWithout(records: SchemaRecords, id: string, done: readonly PendingChange[]): Promise<PendingChange[]> {
+async function listWithout(records: RecordStore, id: string, done: readonly PendingChange[]): Promise<PendingChange[]> {
   const list: PendingChange[] = [];
   for (const entry of (await liveRecord(records, id, ["increment"]))?.fields.pending ?? []) {
     const handled = done.find((change) => change.record === entry.record);
@@ -382,11 +382,11 @@ function judgedFrom(entry: PendingChange, applied: PendingChange): PendingChange
   return { ...entry, before: { ...entry.before, linked: landedLinks(applied, (entry.before["linked"] as string[] | undefined) ?? []) } };
 }
 
-export function dropPending(records: SchemaRecords, id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+export function dropPending(records: RecordStore, id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
   return records.inOneWrite(() => dropFromList(records, id, record, reason, options), options?.signal);
 }
 
-async function dropFromList(records: SchemaRecords, id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+async function dropFromList(records: RecordStore, id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
   const increment = await liveRecord(records, id, ["increment"]);
   if (increment === null) return null;
   if (increment.fields.status === "closed") throw new RangeError(`increment ${JSON.stringify(id)} is closed: its pending changes were applied or dropped when it closed`);
@@ -404,11 +404,11 @@ async function dropFromList(records: SchemaRecords, id: string, record: string, 
   return (await records.edit(id, { pending: rest.length === 0 ? undefined : rest }, { ...options, reason: why })) as SchemaRecord<"increment"> | null;
 }
 
-export function trimPending(records: SchemaRecords, id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+export function trimPending(records: RecordStore, id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
   return records.inOneWrite(() => trimOnList(records, id, record, fields, options), options?.signal);
 }
 
-async function trimOnList(records: SchemaRecords, id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+async function trimOnList(records: RecordStore, id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
   const increment = await liveRecord(records, id, ["increment"]);
   if (increment === null || increment.fields.status === "closed") return null;
   const pending = increment.fields.pending ?? [];
@@ -440,7 +440,7 @@ async function trimOnList(records: SchemaRecords, id: string, record: string, fi
   return (await records.edit(id, { pending: rest.length === 0 ? undefined : rest as PendingChange[] }, { ...options, reason: why })) as SchemaRecord<"increment"> | null;
 }
 
-export async function settleClosedPending(records: SchemaRecords, work: WorkModel, retire: Retire, options?: WriteOptions): Promise<SettledPending[]> {
+export async function settleClosedPending(records: RecordStore, work: WorkModel, retire: Retire, options?: WriteOptions): Promise<SettledPending[]> {
   const closed = (await records.select("increment", ["pending", "outcome"], { where: { status: "closed" } }))
     .filter((increment) => (increment.fields.pending ?? []).length > 0)
     .sort(byCreation);

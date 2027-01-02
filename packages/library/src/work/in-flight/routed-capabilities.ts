@@ -1,17 +1,17 @@
-import { byCreation, type SchemaRecords } from "../../records/index.js";
+import { byCreation, type RecordStore } from "../../records/index.js";
 import { heldOnOpen } from "../questions/owner-questions.js";
 import { noteWaits } from "./waits.js";
 import type { ParkedOn } from "./work-in-flight-types.js";
 import { arcState } from "./work-snapshot.js";
 
-export async function routedCapabilities(records: SchemaRecords): Promise<Set<string>> {
+export async function routedCapabilities(records: RecordStore): Promise<Set<string>> {
   return new Set([
     ...(await records.list("increment")).filter(({ fields }) => fields.status !== "closed").flatMap(({ fields }) => fields.capabilities ?? []),
     ...(await records.list("question")).filter(({ fields }) => fields.lifecycle === "settled").flatMap(({ fields }) => fields.unbuilt ?? []),
   ]);
 }
 
-export async function parkedCapabilities(records: SchemaRecords, at: Date): Promise<Map<string, ParkedOn[]>> {
+export async function parkedCapabilities(records: RecordStore, at: Date): Promise<Map<string, ParkedOn[]>> {
   const [arcs, increments, questions] = await Promise.all([
     records.select("arc", ["title", "waits", "parked", "parkedUntil"]),
     records.select("increment", ["arc", "status", "waits", "waitsFor", "heldOn", "outcome", "capabilities"]),

@@ -8,6 +8,7 @@ import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS } from "../../knowl
 import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS, DECISION_UPGRADES } from "../../knowledge/decisions/schema.js";
 import { WORK_KINDS } from "../../work/kinds.js";
 import { WORK_STEPS } from "../../work/steps.js";
+import { HEALTH_STEPS } from "../../map/health/health-line.js";
 
 export const RECORD_SCHEMAS = {
   ...DECISION_RECORD_SCHEMAS,
@@ -36,7 +37,7 @@ declare module "../../records/rules/schema.js" {
 export const LIBRARY_SCHEMA: LibrarySchema = { versions: SCHEMA_VERSIONS, schemas: RECORD_SCHEMAS, upgrades: UPGRADES };
 
 declareOwnKinds(WORK_KINDS);
-declareOwnSteps(WORK_STEPS);
+declareOwnSteps([...WORK_STEPS, ...HEALTH_STEPS]);
 
 export function pluginSchema(kinds: readonly PluginRecordKind[], base: LibrarySchema = LIBRARY_SCHEMA): LibrarySchema {
   return withPluginKinds(base, kinds);

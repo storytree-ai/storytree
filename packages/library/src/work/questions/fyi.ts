@@ -1,9 +1,22 @@
-import { inProject, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { inProject, type FieldsOf, type RecordStore, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import type { KnowledgeWriteOptions } from "../../knowledge/index.js";
 import { foldFyis, type FyiNote } from "./fyi-inbox.js";
 import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 import { idList } from "../../knowledge/decisions/adr.js";
 import { librariesNamed, PROJECTS_INPUT, unopenedSaid, type Reach } from "../../knowledge/notes/elsewhere.js";
+
+export async function offerRecordedNote(records: RecordStore, note: SchemaRecord<"research" | "experiment">, given?: KnowledgeWriteOptions): Promise<void> {
+  const { arc, ...options } = given ?? {};
+  const by = options.actor ?? "storytree";
+  if (note.type === "research") {
+    const { title, description } = note.fields as FieldsOf<"research">;
+    await records.create("fyi", { title: `Research report: ${title}`, what: description, about: note.id, by, at: new Date().toISOString(), ...(arc === undefined ? {} : { arc }) }, options);
+  } else {
+    const { title, description } = note.fields as FieldsOf<"experiment">;
+    await records.create("fyi", { title: `Plan frozen: ${title} (no results yet)`, what: description, about: note.id, by, at: new Date().toISOString() }, options);
+  }
+}
 
 interface FyiLibrary {
   readonly name: string;

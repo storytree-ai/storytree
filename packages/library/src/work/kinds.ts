@@ -1,4 +1,5 @@
 import type { ReadingKind, WriteOptions } from "../records/index.js";
+import { overtakenSaid, type OvertakingMethods } from "./in-flight/overtaking.js";
 import type { VerbInputs } from "../verbs/verb.js";
 import type { WorkInFlight } from "./in-flight/work-in-flight.js";
 import { openQuestion } from "./questions/open-question.js";
@@ -51,6 +52,8 @@ export const WORK_KINDS: readonly ReadingKind[] = [
       place: { noun: "increment" },
       open: { refused: (id, projectFlag) => `${id} is an increment: read it with \`storytree library read ${id}${projectFlag}\`.` },
       naming: "capabilities",
+      holding: async (library: WorkInFlight) => (await library.holds()).heldOn,
+      readWith: async (library: OvertakingMethods, ids: readonly string[]) => new Map([...(await library.overtakenBy(ids))].map(([id, overtakings]) => [id, overtakings.map(overtakenSaid)])),
     },
   },
   {

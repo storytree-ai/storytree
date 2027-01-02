@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { checkReference, SchemaError, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
+import { checkReference, SchemaError, type SchemaRecord, type RecordStore } from "../../records/index.js";
 import type { Overtake } from "./work-in-flight-types.js";
 
 export interface Overtaking {
@@ -20,7 +20,7 @@ export function mergedOvertakes(stored: readonly Overtake[] | undefined, given: 
   return [...(stored ?? []).filter(({ increment }) => !replaced.has(increment)), ...given];
 }
 
-export async function checkOvertakes(records: SchemaRecords, overtakes: readonly Overtake[] | undefined, self?: string): Promise<void> {
+export async function checkOvertakes(records: RecordStore, overtakes: readonly Overtake[] | undefined, self?: string): Promise<void> {
   for (const { increment } of overtakes ?? []) {
     if (increment === self) {
       throw new SchemaError("increment", [{ field: "overtakes", problem: `field "overtakes" names ${increment}, this increment itself: an increment overtakes only earlier ones` }]);
@@ -29,7 +29,7 @@ export async function checkOvertakes(records: SchemaRecords, overtakes: readonly
   }
 }
 
-export async function overtakingAtClose(records: SchemaRecords, { id, fields }: SchemaRecord<"increment">, given: readonly Overtake[] | undefined): Promise<{ overtakes?: Overtake[] }> {
+export async function overtakingAtClose(records: RecordStore, { id, fields }: SchemaRecord<"increment">, given: readonly Overtake[] | undefined): Promise<{ overtakes?: Overtake[] }> {
   if (given === undefined) return {};
   await checkOvertakes(records, given, id);
   const overtakes = mergedOvertakes(fields.overtakes, given);

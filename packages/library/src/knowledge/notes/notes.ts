@@ -1,4 +1,4 @@
-import { closedIds, declaredKind, handedNoteKind, inProject, isPluginKind, judgedBy, readingKinds, type PhraseRecordKinds, type RecordType, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { closedIds, declaredKind, handedNoteKind, inProject, isPluginKind, judgedBy, readingKinds, stepsNamed, type StoryStep, type PhraseRecordKinds, type RecordType, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "../kinds.js";
 import { KNOWLEDGE_KINDS, noteTypes, type Findable, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
@@ -44,7 +44,7 @@ interface CapabilityNode extends ContractNode {
   readonly contracts: readonly ContractNode[];
 }
 
-interface EdgeContractNode extends ContractNode {
+export interface EdgeContractNode extends ContractNode {
   readonly health: { readonly verified: { readonly state: string }; readonly reported: { readonly state: string } };
 }
 
@@ -53,6 +53,11 @@ interface EdgeNode {
   readonly from: string;
   readonly to: string;
   readonly contracts: readonly EdgeContractNode[];
+}
+
+export interface ContractHealthLineStep extends StoryStep {
+  readonly step: "contract health line";
+  said(contract: EdgeContractNode): { readonly line: string; readonly data: Record<string, unknown> };
 }
 
 export interface NotesTree {
@@ -65,7 +70,6 @@ export interface NotesLibrary
     Pick<SchemaRecords, "history">,
     EveryReachable<NotesLibrary> {
   naming(id: string): Promise<SchemaRecord[]>;
-  holds(): Promise<{ readonly heldOn: Readonly<Record<string, readonly string[]>> }>;
   projectTree(): Promise<NotesTree>;
 }
 
@@ -286,10 +290,11 @@ function openEdgeContract(contract: EdgeContractNode, edge: EdgeNode, capabiliti
   const out = [`Contract ${quoted(contract.title)} (${contract.id}):`];
   if (contract.description !== undefined) out.push(contract.description);
   out.push(`It sits on the edge ${edge.id}: Capability ${quoted(from!.title)} (${from!.id}) depends on Capability ${quoted(to!.title)} (${to!.id}).`);
-  out.push(`Health: verified ${contract.health.verified.state}, reported ${contract.health.reported.state}.`);
+  const health = stepsNamed<ContractHealthLineStep>("contract health line")[0]?.said(contract);
+  if (health !== undefined) out.push(health.line);
   return {
     text: out.join("\n"),
-    data: { contract: { id: contract.id, title: contract.title, ...(contract.description === undefined ? {} : { description: contract.description }), edge: { id: edge.id, from, to }, health: contract.health } },
+    data: { contract: { id: contract.id, title: contract.title, ...(contract.description === undefined ? {} : { description: contract.description }), edge: { id: edge.id, from, to }, ...health?.data } },
   };
 }
 
@@ -308,15 +313,15 @@ export async function attachedTo(library: NotesLibrary, id: string, story: boole
   const parts = story ? naming.filter((record) => record.type === "capability" && (record.fields as { story?: unknown }).story === id) : [];
   const capabilities = await Promise.all(parts.map(async (part) => ({ id: part.id, title: String((part.fields as { title?: unknown }).title), shelf: (await library.frontCovers(part.id)).map(spineData) })));
   const named = new Set([id, ...parts.map((part) => part.id)]);
-  const { heldOn } = await library.holds();
-  const namers = readingKinds().flatMap(({ kind, reading }) => (reading?.naming === undefined ? [] : [{ kind, field: reading.naming }]));
+  const namers = readingKinds().flatMap(({ kind, reading }) => (reading?.naming === undefined ? [] : [{ kind, field: reading.naming, reading }]));
+  const held = await Promise.all(namers.map(({ reading }) => reading.holding?.(library)));
   const read = (await Promise.all(judgedBy(namers.map(({ kind }) => kind)).map((kind) => library.list(kind as RecordType)))).flat();
   const closed = closedIds(read);
-  const open = namers.map(({ kind, field }) => ({
+  const open = namers.map(({ kind, field }, index) => ({
     kind,
     records: read
       .filter((record) => record.type === kind && !closed.has(record.id) && [(record.fields as Readonly<Record<string, unknown>>)[field]].flat().some((part) => named.has(part as string)))
-      .map((record) => ({ id: record.id, title: String((record.fields as { title?: unknown }).title), heldOn: heldOn[record.id] ?? [] })),
+      .map((record) => ({ id: record.id, title: String((record.fields as { title?: unknown }).title), heldOn: held[index]?.[record.id] ?? [] })),
   }));
   const increments = open.flatMap(({ records }) => records);
   const listed = new Set([...covers, ...parts, ...increments].map((record) => record.id));

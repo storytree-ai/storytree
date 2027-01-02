@@ -1,5 +1,5 @@
 import { inProject } from "./in-project.js";
-import { unstorable, type SchemaRecord, type SchemaRecords } from "./records.js";
+import { unstorable, type RecordStore, type SchemaRecord } from "./records.js";
 import type { RecordType } from "./schema.js";
 
 export class MissingReferenceError extends Error {
@@ -59,7 +59,7 @@ export type Expected =
   | { readonly name: string; readonly types: readonly RecordType[]; readonly why?: string };
 
 export async function checkReference(
-  records: SchemaRecords,
+  records: RecordStore,
   field: string,
   value: unknown,
   expected: Expected,
@@ -80,7 +80,7 @@ export async function checkReference(
 }
 
 export async function checkReferences(
-  records: SchemaRecords,
+  records: RecordStore,
   field: string,
   values: unknown,
   expected: Expected,
@@ -90,7 +90,7 @@ export async function checkReferences(
 }
 
 export async function liveRecord<T extends RecordType>(
-  records: SchemaRecords,
+  records: RecordStore,
   id: unknown,
   types: readonly T[],
 ): Promise<SchemaRecord<T> | null> {
@@ -98,7 +98,7 @@ export async function liveRecord<T extends RecordType>(
   return record !== null && (types as readonly RecordType[]).includes(record.type) ? (record as SchemaRecord<T>) : null;
 }
 
-export async function recordNamed(records: SchemaRecords, id: unknown): Promise<SchemaRecord | null> {
+export async function recordNamed(records: RecordStore, id: unknown): Promise<SchemaRecord | null> {
   return couldBeId(id) ? records.get(id) : null;
 }
 

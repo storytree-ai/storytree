@@ -15,7 +15,7 @@ import { ServerDatabases } from "./server-databases.js";
 
 const signedInAs = (role: string) => new ServerDatabases(localServer(new URL(testRoleUrl(role))), undefined);
 
-test("3.3 · opening a new project as a server user that may not create databases, with no role to borrow, is refused with the two lines that let it", async () => {
+test("3.3 · creating a database as a server user that may not create them, with no role to borrow, is refused with the two lines that grant one and makes no database; a CREATE DATABASE refused for another reason is said in the server's own words", async () => {
   const run = uniqueProjectName();
   const role = `${run}-user`;
   const creator = `${run}-creator`;
@@ -59,7 +59,7 @@ test("3.3 · opening a new project as a server user that may not create database
   }
 });
 
-test("3.4 · a user that may not create databases opens a new project by borrowing a role that may, and hands the role back", async () => {
+test("3.4 · a user that may not create databases makes one by borrowing a role that may, and hands the role back", async () => {
   const run = uniqueProjectName();
   const user = `${run}@storytree.test`;
   const creator = `${run}-creator`;

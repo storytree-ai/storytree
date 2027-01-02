@@ -16,7 +16,7 @@ import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
 import { noticeboard } from "./noticeboard.mjs";
 import { ownerVerdictEnds } from "./owner-verdict.mjs";
-import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap } from "./pool-config.mjs";
+import { FACTORY, LOCAL_RUNNER, poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { boxRoom, readBoxReading } from "./pace.mjs";
 import { codeVersion, countEngines, holdRunner, localBrief, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
@@ -27,9 +27,9 @@ import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 import { excusedBySuperseding, runOf, unreplaced } from "./replaced-runs.mjs";
 import { WATCH_CODE } from "./watch-code.mjs";
-import { adoptRequests, forget, handCommand, handoverCommand, HELD_DAYS, HELD_MS, HOME, libraryOf, recordPath, records, recordVerdict, repoOf, save, VERDICTS, versionPath, VIEW } from "./watch-handoffs.mjs";
+import { adoptRequests, forget, handCommand, handoverCommand, HELD_DAYS, HELD_MS, HOME, libraryOf, recordPath, records, recordVerdict, remoteCommand, repoOf, save, VERDICTS, versionPath, VIEW } from "./watch-handoffs.mjs";
 
-export { adoptRequests, forget, hand, handedOff, handOver, handThroughLibrary, HOME, libraryOf, ownBranch, recordVerdict, repoOf, VERDICTS, wrongRepo } from "./watch-handoffs.mjs";
+export { adoptRequests, forget, hand, handedOff, handOver, handThroughLibrary, HOME, libraryOf, ownBranch, recordVerdict, remoteCommand, repoOf, VERDICTS, wrongRepo } from "./watch-handoffs.mjs";
 
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager, WATCH_CODE };
@@ -640,12 +640,6 @@ export async function ensureWatcher({ pidFile, argsOf, spawn }) {
 
 async function argsOf(pid) {
   return (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0").join(" ").trim();
-}
-
-export function remoteCommand(config, args) {
-  const host = config.machineUser ? `${config.machineUser}@${config.machine}` : config.machine;
-  return ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host,
-    `cd ${config.remoteCheckout} && node ${BOX_RUNNER}/watch.mjs ${args.join(" ")}`]];
 }
 
 async function markerAt(folder) {

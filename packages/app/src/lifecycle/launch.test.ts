@@ -11,7 +11,7 @@ import { buildLabel, checkoutSha, launchToRecord } from "./launch.js";
 
 const devApp = path.resolve("code", "storytree03-wt", "forest", "apps", "desktop");
 
-test("1.6 a development copy records how to open it only where no installed app is, and a packaged portable build records its portable file", () => {
+test("1.6 a development copy records how to open it only where no installed app is, a packaged portable build records its portable file and any other packaged build its own program", () => {
   assert.equal(
     launchToRecord({ appPath: devApp, execPath: "dev/electron.exe", installedHere: true }),
     undefined,
@@ -26,6 +26,11 @@ test("1.6 a development copy records how to open it only where no installed app 
     launchToRecord({ appPath: "ignored", execPath: "temp/app.exe", packaged: { portableFile: "Downloads/storytree.exe" }, installedHere: true }),
     { command: "Downloads/storytree.exe", args: [] },
     "a packaged portable build records the portable file itself",
+  );
+  assert.deepEqual(
+    launchToRecord({ appPath: "ignored", execPath: "Programs/storytree-0.3/storytree-0.3.exe", packaged: {}, installedHere: true }),
+    { command: "Programs/storytree-0.3/storytree-0.3.exe", args: [] },
+    "an installed app records its own program, with no arguments",
   );
 });
 

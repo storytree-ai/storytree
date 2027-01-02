@@ -33,6 +33,13 @@ dispatcher_alive() {
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'launch\.mjs pool'
 }
 
+watcher_pid() {
+  local pid
+  pid=$(cat "$L/watch/watch.pid" 2>/dev/null) || return 1
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -Eq 'watch\.mjs run( |$)' && echo "$pid"
+}
+
 undo() {
   if ours_stop; then rm -f "$STOP"; log "undo: removed our pool-stop; the pool takes work again"; fi
   rm -f "$MARK"
@@ -53,14 +60,19 @@ drain() {
   user_ctl stop $TIMERS
   log "drain: stopped user timers ($TIMERS)"
 
-  local deadline=$(( $(date +%s) + WAIT_MIN * 60 )) running host_stopped=0 empty=0
+  local deadline=$(( $(date +%s) + WAIT_MIN * 60 )) running watcher host_stopped=0 empty=0
   while :; do
     running=$(busy)
     if ! dispatcher_alive && [ "$host_stopped" = 0 ]; then
       user_ctl stop "$HOST"; host_stopped=1
       log "drain: dispatcher ended; stopped $HOST (watcher too) until the boot"
     fi
-    if [ -z "$running" ] && [ "$host_stopped" = 1 ] && ! pgrep -u "$U" -f 'watch\.mjs (run|watch)( |$)' >/dev/null; then empty=$((empty + 1)); else empty=0; fi
+    watcher=''
+    if [ "$host_stopped" = 1 ] && watcher=$(watcher_pid); then
+      as_user kill -TERM -- "-$watcher"
+      log "drain: a watcher (pid $watcher) was running after $HOST stopped; sent its process group TERM"
+    fi
+    if [ -z "$running" ] && [ "$host_stopped" = 1 ] && [ -z "$watcher" ]; then empty=$((empty + 1)); else empty=0; fi
     [ "$empty" -ge 2 ] && break
     if [ "$(date +%s)" -ge "$deadline" ]; then
       log "drain: not drained after $WAIT_MIN min (busy: ${running:-none}; dispatcher alive: $(dispatcher_alive && echo yes || echo no)); restart skipped"

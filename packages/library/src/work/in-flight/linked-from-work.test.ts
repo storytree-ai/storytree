@@ -59,6 +59,30 @@ test("6.50 · library links, library read's \"Linked from:\" and the open tool's
   assert.deepEqual((opened.data as { linkedFrom: { id: string; state?: string }[] }).linkedFrom.map(({ id, state }) => [id, state]).sort(), linking.map(({ id }) => [id, undefined]).sort(), "and its data carries no state");
 });
 
+test("27.7 · naming(id) returns an increment that lists a capability, beside its contract, cover and edge, whole and in id order, and for a contract the increment linking it, leaving its health record out", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const story = await lib.addStory({ title: "Visitor can sign up" });
+    const form = await lib.addCapability({ title: "Email form", story: story.id });
+    const link = await lib.addCapability({ title: "Confirmation link", story: story.id, dependsOn: [form.id] });
+    const contract = await lib.addContract({ title: "Rejects a bad email", capability: form.id });
+    const cover = await lib.recordDecision({ status: "accepted", title: "Ask for the address once", text: "One field.", frontCoverOf: form.id });
+    await lib.recordDecision({ status: "accepted", title: "Mentions the form", text: `The form ${form.id} is mentioned here, in prose.` });
+    const gone = await lib.recordDecision({ status: "accepted", title: "Once on the shelf", text: "Overtaken.", frontCoverOf: form.id });
+    await lib.retire(gone.id, "overtaken");
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await lib.addIncrement({ arc: arc.id, title: "Address form", objective: "Build it", body: "Red then green", capabilities: [form.id], links: [contract.id] });
+    await lib.reportHealth(contract.id, "passing");
+
+    const edge = (await lib.list("edge")).find(({ fields }) => fields.from === link.id && fields.to === form.id)!;
+    const expected = await Promise.all([contract.id, cover.id, increment.id, edge.id].sort().map((id) => lib.get(id)));
+    assert.deepEqual(await lib.naming(form.id), expected, "its contract, its cover, the increment listing it and the edge on which another capability depends on it, whole, in id order");
+    assert.deepEqual(await lib.naming(contract.id), [await lib.get(increment.id)], "the health record naming the contract is left out");
+    assert.deepEqual(await lib.naming("capability_000000000000"), []);
+  });
+});
+
 test("27.8 · linkingIn(id) returns the increment and the question whose stored links hold the id, whole and in id order", async (t) => {
   const { library: lib } = await world(t);
   const queue = await lib.recordDecision({ status: "accepted", title: "Mail by queue", text: "Send mail from a queue." });

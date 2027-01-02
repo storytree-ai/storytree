@@ -1647,13 +1647,13 @@
       ]
     },
     {
-      "title": "40 · The Mint box's planned restart drains the pool, then reboots",
+      "title": "41 · The Mint box's planned restart drains the pool, then reboots",
       "description": "Once a week the Mint box pauses the pool, waits for running sessions to end, then reboots; at boot it lets the pool take work again.\n\nbox/planned-restart: the root script storytree-planned-restart (drain, resume) and its systemd units, installed by Mick in /usr/local/sbin and /etc/systemd/system. A change reaches the box only when he installs it again. (increment_10f6ec103c4a)",
       "proposed": false,
       "dependsOn": [],
       "contracts": [
         {
-          "title": "40.1 · A watcher started again during the drain is ended, and the box still reboots",
+          "title": "41.1 · A watcher started again during the drain is ended, and the box still reboots",
           "description": "storytree-planned-restart drain, once the dispatcher has gone and it has stopped the service host, ends a watcher it finds running at any later look (a session's hand-over starts one) and says so in planned-restart.log; with no session running it then reboots the box, instead of waiting out its limit and skipping the restart.",
           "proof": {
             "by": "test-criterion",
@@ -1661,7 +1661,7 @@
           }
         },
         {
-          "title": "40.2 · The drain never ends a running session, and does not reboot while one runs",
+          "title": "41.2 · The drain never ends a running session, and does not reboot while one runs",
           "description": "While a session runs, a fix session the watcher started included, storytree-planned-restart drain leaves it running and does not reboot, even as it ends that watcher; past its limit (150 minutes) it skips the restart, says so in planned-restart.log and starts the service host and timers again.",
           "proof": {
             "by": "test-criterion",

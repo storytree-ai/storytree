@@ -18,7 +18,7 @@ import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
 import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs.mjs";
-import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, statedLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
+import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, statedLimit, unitLimit, unitReason, unitTestLimit, withinDeadline } from "./unit-run.mjs";
 
 let root;
 let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
@@ -285,8 +285,7 @@ async function runTests(env, units) {
     keepRunning();
     phase = `running ${[...running.keys()].join(", ")}`;
     console.log(jobs > 1 ? `started ${unit}` : `\n=== ${unit} ===`);
-    const attempt = unit === BROWSER_UNIT && browser !== undefined ? browserAttempt(env) : nodeAttempt(env, unit);
-    const run = await withMacRetry(attempt, { timeLeft: () => !interrupted && (deadline === undefined || Date.now() < deadline) });
+    const run = await (unit === BROWSER_UNIT && browser !== undefined ? runBrowserFiles(env) : runNodeUnit(env, unit));
     running.delete(unit);
     keepRunning();
     if (jobs > 1) process.stdout.write(`\n=== ${unit} ===\n${run.output}`);
@@ -330,18 +329,18 @@ function keepReds(runs) {
   }
 }
 
-function nodeAttempt(env, unit) {
+function runNodeUnit(env, unit) {
   const files = unitGlobs(unit, { root, alone, select: selection, browser });
   const limit = unitLimit(unit, { jobs });
   const testLimit = unitTestLimit(unit, { moves });
-  return () => runFiles(env, { unit, files, limit, testLimit });
+  return runFiles(env, { unit, files, limit, testLimit });
 }
 
-function browserAttempt(env) {
+function runBrowserFiles(env) {
   sayNotForBrowserTests({ junit: false });
   const limit = unitLimit(BROWSER_UNIT, { jobs, browserFiles: browserFiles.length });
   const testLimit = namedFilesLimit(browserFiles, { jobs, moves }).test;
-  return () => runFiles(env, { unit: BROWSER_UNIT, files: browserFiles, limit, testLimit, runner: browser });
+  return runFiles(env, { unit: BROWSER_UNIT, files: browserFiles, limit, testLimit, runner: browser });
 }
 
 async function runNamed(env) {

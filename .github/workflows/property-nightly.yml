@@ -9,7 +9,7 @@ name: Property checks nightly
 
 on:
   schedule:
-    # 03:47 UTC, half an hour after the macOS nightly and off the hour GitHub's scheduled runs crowd.
+    # 03:47 UTC, off the hour GitHub's scheduled runs crowd.
     - cron: "47 3 * * *"
   workflow_dispatch:
 

@@ -37,7 +37,6 @@ export async function main({ factory, loadedFrom } = {}) {
   const { commit } = target.writer;
   const evidence = [
     readCiEvidence(process.env.STORYTREE_WINDOWS_EVIDENCE, { commit, run: process.env.STORYTREE_WINDOWS_RUN, platform: "win32" }),
-    readCiEvidence(process.env.STORYTREE_MACOS_EVIDENCE, { commit, run: process.env.STORYTREE_MACOS_RUN, platform: "darwin" }),
   ];
   const jobProofs = jobProofsFrom(process.env.STORYTREE_JOB_PROOFS);
   for (const { package: name, contract, state } of jobProofs) console.log(`workflow job proof: ${name} ${contract} ${state}`);

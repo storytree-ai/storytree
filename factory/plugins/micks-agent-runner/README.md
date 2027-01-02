@@ -32,6 +32,8 @@ What is his, on top of the copy:
   `~/.storytree/lane-reports/reader.json`, and records each report once, quoted as data, on its increment and on its
   lane's row in `pool-cloud.json`. It deletes nothing (the bucket's lifecycle rule does), and `src/health.mjs` says how
   collecting stands.
+- **A run's own folder**, its log's path with `.log` replaced by `.texts`: named at the head of its brief, for the text it
+  will publish, and kept when the lane ends.
 - **The lanes folder's sweep**, `src/sweep.mjs`: deletes a lane's logs and sessions (`pool-`, `night-`, `mintlib-`, `gate-`) unchanged
   for 30 days, gzips a lane `.log` unchanged for a day, caps `factory-health/timer.log` at 10 MiB and keeps everything else;
   `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps the configured lanes folder, or `<dir>` (a dry run prints and changes nothing);

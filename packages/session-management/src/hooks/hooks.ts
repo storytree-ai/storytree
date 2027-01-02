@@ -141,7 +141,7 @@ async function answerHook({ argv, input: given, handOff: handing, merges, locate
     const asked = promptIn(harness, parsed);
     if (asked !== undefined) {
       const said = isHarnessNotice(asked.prompt) ? undefined : yesSaid(harness, asked, locate, homeOf(locate), failed, guardMs);
-      const [looked, yes] = await Promise.all([givenWithinTime(asked.session, contextForPrompt(asked), guardMs, failed), said, made === undefined ? undefined : writeLines(harness, input, flags, made, delivered, handOff, merges, locate, failed, declaredCapabilities !== undefined, clock, git)]);
+      const [looked, yes] = await Promise.all([givenWithinTime(asked.session, contextForPrompt(asked, guardMs), guardMs, failed), said, made === undefined ? undefined : writeLines(harness, input, flags, made, delivered, handOff, merges, locate, failed, declaredCapabilities !== undefined, clock, git)]);
       const context = looked?.context;
       if (looked?.report !== undefined) {
         const handed = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: asked.session, cwd: asked.folder, report: looked.report });
@@ -531,12 +531,12 @@ function promptIn(harness: string, input: unknown): Prompted | undefined {
   return { harness, session, folder, prompt };
 }
 
-async function contextForPrompt({ harness, session, folder, prompt }: Prompted): Promise<{ context?: string[]; report?: InjectionReport; given: Given[] } | undefined> {
+async function contextForPrompt({ harness, session, folder, prompt }: Prompted, guardMs?: number): Promise<{ context?: string[]; report?: InjectionReport; given: Given[] } | undefined> {
   if (isHarnessNotice(prompt)) return undefined;
   const where = route(folder);
   if (where.status !== "routed") return undefined;
   const { connect } = await import("@storytree/library");
-  const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
+  const storytree = await connect(withDeadline(where.library, guardMs ?? CONNECT_TIMEOUT_MS));
   try {
     if (!(await approved(storytree, where.project, where.folder, storytreeHome()))) return undefined;
     const library = await openNamedProject(storytree, where.project, where.identity);

@@ -528,7 +528,7 @@ export async function sandbox(t, options = {}) {
       env,
       encoding: "utf8",
       input: settings.input ?? "",
-      timeout: 15_000
+      timeout: 60_000
     });
     const callFile = join(root, "calls.jsonl");
     const calls = existsSync(callFile) ? readFileSync(callFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];

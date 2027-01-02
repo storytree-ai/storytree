@@ -25,9 +25,8 @@ const board = verb({
         const { claimRefusal } = await import("./claims.js");
         const refusal = await claimRefusal(context, id, undefined, undefined, claims);
         if (refusal?.refused === "held") {
-          const { holderOf: holderWithBinding } = await import("./refusals.js");
-          const list = refusal.listedOn === undefined ? "" : ` on the list of ${refusal.listedOn}`;
-          return { text: `${id}: held by ${holderWithBinding(refusal.holder, refusal.heldFor)}, through capability ${refusal.through}${list}.` };
+          const { heldThrough } = await import("./refusals.js");
+          return { text: `${id}: ${heldThrough(refusal)}.` };
         }
       }
       return { text: held === undefined ? `${id}: nobody holds it.` : `${id}: held by ${holderOf(held)}: ${held.reason}` };

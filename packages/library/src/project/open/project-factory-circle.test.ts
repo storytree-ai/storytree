@@ -633,3 +633,36 @@ test("1.66 · a product project already open whose factory is then deleted reads
     assert.deepEqual(await built.records.history({ id: theirs[0].id }), []);
   });
 });
+
+test("2.37 · in a product that has a factory, one write that read nothing is refused setting whole a list on the product's own record or on one it inherits, naming the record and field and writing nothing; after a get of the record in that write, the list is set", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const role = (title: string) => ({ title, description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: ["principle_000000000001"], tools: "All", workflow: "Build it." });
+    const inherited = await made.records.create("agent", role("builder"));
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    await before.close();
+    const built = await storytree.openProject(product);
+    const own = await built.records.create("agent", role("reviewer"));
+    const set = { context: ["principle_000000000002"] };
+
+    for (const [whose, record, stored] of [["the product's own", own, ["created"]], ["inherited from the factory", inherited, []]] as const) {
+      await assert.rejects(
+        built.records.inOneWrite(() => built.records.edit(record.id, set)),
+        (error: unknown) => error instanceof Error && error.message.includes(record.id) && error.message.includes("context"),
+        `a record ${whose}, read by no one in the write`,
+      );
+      assert.deepEqual((await built.records.get(record.id))?.fields, record.fields, `a record ${whose} is as it was`);
+      assert.deepEqual((await built.records.history({ id: record.id })).map((entry) => entry.action), stored, "nothing was written");
+
+      await built.records.inOneWrite(async () => {
+        await built.records.get(record.id);
+        await built.records.edit(record.id, set);
+      });
+      assert.deepEqual((await built.records.get(record.id))?.fields, { ...record.fields, ...set }, `a record ${whose}, read in the write`);
+    }
+    assert.deepEqual(await made.records.get(inherited.id), inherited, "the factory's record is as it was");
+  });
+});

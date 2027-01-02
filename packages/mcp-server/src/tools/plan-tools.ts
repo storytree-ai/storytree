@@ -476,7 +476,9 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const move = kind === "contract" && changes.capability !== undefined && changes.title === undefined ? await movedNumber(target, changes.capability, call, waiting?.change.after) : undefined;
   const nested = kind !== "capability" || parent === "none" ? undefined : parent;
   const levels = nested === undefined ? {} : { levels: await levelsBehind(call, nested, live ? undefined : heldIncrement(await claimsOf(call), call.caller.session)) };
-  const options = move === undefined ? { ...writer, ...levels } : { ...writer, testedNumbers: move.tested };
+  const stored = await library.get(target);
+  const read = stored === null ? {} : { read: kind === "capability" ? { ...stored.fields, dependsOn: await library.dependsOn(target) } : stored.fields };
+  const options = { ...writer, ...read, ...(move === undefined ? levels : { testedNumbers: move.tested }) };
   const leaves = kind === "contract" && changes.edge !== undefined ? ((await library.get(target))?.fields as { capability?: string } | undefined)?.capability : undefined;
   const cited = changes.links === undefined ? [] : ((await library.get(target))?.fields as { links?: string[] } | undefined)?.links ?? [];
   const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: kind, id: target, fields, live }, options);

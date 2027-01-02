@@ -1,6 +1,6 @@
 export { MissingUpgradeError, NewerSchemaError, SchemaError, setInstalledAppUpdate, UnknownTypeError } from "./errors.js";
 export type { FieldProblem } from "./errors.js";
-export { SchemaRecords, unstorable } from "./records.js";
+export { declaredEdit, SchemaRecords, unstorable } from "./records.js";
 export type { RecordStore } from "./records.js";
 export { isPluginKind, withPluginKinds } from "./plugin-kinds.js";
 export type { PluginRecordKind, PluginUpgradeStep } from "./plugin-kinds.js";
@@ -9,7 +9,7 @@ export type { HandedNoteKind, PhraseRecordKinds, RankedRecordKinds, ReadingKind,
 export { declareOwnSteps, handedStorySteps, handStorySteps, stepsNamed } from "./story-steps.js";
 export type { StoryStep } from "./story-steps.js";
 export { closedIds, judgedBy } from "./closing.js";
-export type { CreateOptions, FieldEdit, SchemaRecord, WriteOptions } from "./records.js";
+export type { CreateOptions, FieldEdit, ListChanges, SchemaRecord, WriteOptions } from "./records.js";
 export type { FieldsOf, LibrarySchema, RecordSchemas, RecordType, UpgradeStep } from "./schema.js";
 export { isTimeZone, OWNER_TIME_ZONE, parseSchedule, PRECHECKS } from "./schedule.js";
 export type { Precheck, ScheduleRule } from "./schedule.js";

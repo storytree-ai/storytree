@@ -156,7 +156,7 @@ test("17.87 · library read of an increment whose landing was cut off after crea
   try {
     const { records } = await lower.openProject(project);
     await records.create("edge", { from: link.id, to: form.id }, { id: edge.id });
-    await records.edit(increment.id, { pending: (await pending()).filter(({ record }) => record !== edge.id) as never });
+    await records.edit(increment.id, { pending: (await pending()).filter(({ record }) => record !== edge.id) as never }, { read: { pending: await pending() } });
   } finally {
     await lower.close();
   }

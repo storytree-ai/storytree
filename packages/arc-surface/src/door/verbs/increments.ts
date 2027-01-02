@@ -139,7 +139,8 @@ export const incrementEdit = verb({
       ...(remedies.length === 0 ? {} : { remedies: [...new Set([...(stored.remedies ?? []), ...remedies])] }),
       ...(overtakes.length === 0 ? {} : { overtakes: mergedOvertakes(stored.overtakes, overtakes) }),
     });
-    const edited = await workRecords(library).editIncrement(id, change as never, context.writer).catch(refusing);
+    const read = typeof change === "function" ? undefined : (await library.get(id))?.fields;
+    const edited = await workRecords(library).editIncrement(id, change as never, { ...context.writer, ...(read === undefined ? {} : { read }) }).catch(refusing);
     if (edited === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const listing = await workRecords(library).openListing(added, id);
     const dropped = cited.filter((link) => !(edited.fields as { links?: string[] }).links?.includes(link));

@@ -310,7 +310,7 @@ async function applyOne(work: WorkModel, retire: Retire, change: PendingChange, 
     else await work.addContract(change.after as FieldsOf<"contract">, write);
   } else {
     const fields = Object.fromEntries(Object.entries(change.after).map(([field, value]) => [field, value ?? undefined]));
-    const write = { ...options, reason: mark };
+    const write = { ...options, reason: mark, read: change.before };
     if (type === "story") await work.editStory(record, fields, write);
     else if (type === "capability") await work.editCapability(record, fields, { ...write, levelsChecked: true, ...(setsList(change) ? { relist: (live) => landedLinks(change, live) } : {}) });
     else if (type === "edge") await work.editEdge(record, fields, write);
@@ -451,7 +451,7 @@ export async function settleClosedPending(records: RecordStore, work: WorkModel,
       settled.push({ increment: id, ...(await applyPending(records, work, retire, increment, fields.outcome.pr, options)), dropped: 0 });
     } else {
       const dropped = fields.pending!.length;
-      await records.edit(id, { pending: undefined }, { ...options, reason: droppedReason(dropped, fields.outcome?.disposition ?? "withdrawn") });
+      await records.edit(id, { pending: undefined }, { ...options, reason: droppedReason(dropped, fields.outcome?.disposition ?? "withdrawn"), read: increment.fields });
       settled.push({ increment: id, applied: [], dropped });
     }
   }

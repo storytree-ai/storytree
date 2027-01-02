@@ -31,7 +31,7 @@ export async function saveCreatesAndReplaces(store: Transactions): Promise<void>
   }
   assert.deepEqual(await store.get("note-1"), asSaved, "the stored record is untouched");
 
-  const replaced = await store.save({ id: "note-1", type: "note", fields: { title: "Second light" }, version: 2 });
+  const replaced = await store.save({ id: "note-1", type: "note", fields: { title: "Second light" }, version: 2, read: { tags: ["draft"] } });
   assertTimestamp(replaced.updatedAt, "updatedAt");
   assert.deepEqual(
     replaced,

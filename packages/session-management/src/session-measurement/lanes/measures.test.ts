@@ -743,11 +743,11 @@ test("20.12 · a lane row names its predicted set as it stood before the first a
     const stamp = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
     const claimed = await park("Claimed", { capabilities: [emailForm] });
-    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender] }, { actor: "owner" });
+    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender] }, { actor: "owner", read: { capabilities: [emailForm] } });
     const holdAt = await after(claimed);
     await log.append(project, { ...watcher, session: "pull-request-31", kind: "claimed", increment: claimed, reason: "held for PR #31" }, { at: holdAt });
-    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender, queue] }, { actor: "owner" });
-    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender, queue, audit] }, { actor: "session:S" });
+    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender, queue] }, { actor: "owner", read: { capabilities: [emailForm, sender] } });
+    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender, queue, audit] }, { actor: "session:S", read: { capabilities: [emailForm, sender, queue] } });
     const claimAt = await after(claimed);
     await log.append(project, { ...hook, session: "S", kind: "claimed", increment: claimed, reason: "build it" }, { at: claimAt });
     await log.append(project, { ...hook, session: "S", kind: "claimed", capability: emailForm, under: claimed, reason: "write it" }, { at: stamp(claimAt, 1) });
@@ -757,7 +757,7 @@ test("20.12 · a lane row names its predicted set as it stood before the first a
     await closeOn(library, claimed, 31);
 
     const unclaimed = await park("Unclaimed", { capabilities: [emailForm] });
-    await workRecords(library).editIncrement(unclaimed, { capabilities: [emailForm, sender] }, { actor: "session:Z" });
+    await workRecords(library).editIncrement(unclaimed, { capabilities: [emailForm, sender] }, { actor: "session:Z", read: { capabilities: [emailForm] } });
     await closeOn(library, unclaimed, 32);
 
     const unchecked = await park("Unchecked", {});

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import type { EditInput, HistoryEntry, HistoryFilter, ListFilter, OutsideRead, RecordEnvelope, RevertedWrite, RevertInput, RevertWritesInput, SaveInput, Upgrade, Validate } from "./types.js";
+import type { EditInput, HistoryEntry, HistoryFilter, ListFilter, ListsRead, OutsideRead, RecordEnvelope, RevertedWrite, RevertInput, RevertWritesInput, SaveInput, Upgrade, Validate } from "./types.js";
 
 export function now(): string {
   return new Date().toISOString();
@@ -96,7 +96,28 @@ export function saveAllInputs(inputs: readonly SaveInput[]): readonly SaveInput[
   return inputs;
 }
 
-export function savedRecord(input: SaveInput, current: RecordEnvelope | undefined, at: string): RecordEnvelope {
+export function refuseUnread(id: string, stored: Record<string, unknown>, written: Iterable<string>, read: ListsRead | undefined, seen: boolean): void {
+  for (const field of written) {
+    const held = Object.hasOwn(stored, field) ? stored[field] : undefined;
+    const named = read !== undefined && Object.hasOwn(read, field);
+    const said = named ? (read[field] ?? []) : undefined;
+    if (!Array.isArray(held) && !(held === undefined && Array.isArray(said))) continue;
+    const list = (held ?? []) as unknown[];
+    if (named) {
+      if (!isDeepStrictEqual(jsonCopy(said), list)) {
+        throw new Error(`${id} was not written: its field ${JSON.stringify(field)} has changed since it was read. Read ${id} again, then write from what it holds now`);
+      }
+    } else if (list.length > 0 && !(read === undefined && seen)) {
+      throw new Error(`${id} was not written: its field ${JSON.stringify(field)} holds a list, and this write would replace it without saying what was read. Read ${id} again, then name that list as read, or add to it and remove from it`);
+    }
+  }
+}
+
+export function savedRecord(input: SaveInput, current: RecordEnvelope | undefined, at: string, seen: boolean): RecordEnvelope {
+  if (current !== undefined && input.replaces !== true) {
+    const stored = input.upgrade === undefined ? current : input.upgrade(jsonCopy(current));
+    refuseUnread(input.id, stored.fields, new Set([...Object.keys(stored.fields), ...Object.keys(input.read ?? {})]), input.read, seen);
+  }
   return {
     id: input.id,
     type: input.type,
@@ -107,12 +128,18 @@ export function savedRecord(input: SaveInput, current: RecordEnvelope | undefine
   };
 }
 
-export function editedRecord(stored: RecordEnvelope, input: EditInput, at: string): RecordEnvelope {
+export function editedRecord(stored: RecordEnvelope, input: EditInput, at: string, seen: boolean): RecordEnvelope {
   const current = input.upgrade === undefined ? stored : input.upgrade(jsonCopy(stored));
-  return { ...current, fields: jsonCopy(mergedFields(current.fields, input.fields, input)), updatedAt: at };
+  return { ...current, fields: jsonCopy(mergedFields(current.fields, input.fields, input, { id: input.id, read: input.read, seen })), updatedAt: at };
 }
 
-export function mergedFields(stored: Record<string, unknown>, fields: Record<string, unknown>, lists: Pick<EditInput, "add" | "remove">): Record<string, unknown> {
+export function mergedFields(
+  stored: Record<string, unknown>,
+  fields: Record<string, unknown>,
+  lists: Pick<EditInput, "add" | "remove">,
+  declared?: { readonly id: string; readonly read: ListsRead | undefined; readonly seen: boolean },
+): Record<string, unknown> {
+  if (declared !== undefined) refuseUnread(declared.id, stored, Object.keys(fields), declared.read, declared.seen);
   const merged = new Map(Object.entries(stored));
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) merged.delete(key);

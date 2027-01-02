@@ -63,10 +63,10 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(saved.fields.allowedTools, tools, "saved as given");
     assert.deepEqual((await transactions.get(saved.id))?.fields.allowedTools, tools, "reads back as given");
 
-    const edited = await knowledge.editNote(saved.id, { allowedTools: ["Glob", "Bash"] } as never);
+    const edited = await knowledge.editNote(saved.id, { allowedTools: ["Glob", "Bash"] } as never, { read: { allowedTools: tools } });
     assert.deepEqual((edited?.fields as Record<string, unknown> | undefined)?.allowedTools, ["Glob", "Bash"], "edited as given");
 
-    const removed = await knowledge.editNote(saved.id, { allowedTools: undefined } as never);
+    const removed = await knowledge.editNote(saved.id, { allowedTools: undefined } as never, { read: { allowedTools: ["Glob", "Bash"] } });
     assert.equal("allowedTools" in (removed?.fields ?? {}), false, "removed when unset");
     assert.equal("allowedTools" in ((await transactions.get(saved.id))?.fields ?? {}), false, "stays removed on reading back");
 
@@ -103,11 +103,11 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(read?.skills, skills, "skills read back as given");
     assert.equal(read?.omitClaudeMd, true, "the flag reads back as given");
 
-    const edited = (await knowledge.editNote(saved.id, { skills: ["escalate"], omitClaudeMd: false } as never))?.fields as Record<string, unknown> | undefined;
+    const edited = (await knowledge.editNote(saved.id, { skills: ["escalate"], omitClaudeMd: false } as never, { read: { skills } }))?.fields as Record<string, unknown> | undefined;
     assert.deepEqual(edited?.skills, ["escalate"], "skills edited as given");
     assert.equal(edited?.omitClaudeMd, false, "a flag edited to false stays false");
 
-    const removed = await knowledge.editNote(saved.id, { skills: undefined, omitClaudeMd: undefined } as never);
+    const removed = await knowledge.editNote(saved.id, { skills: undefined, omitClaudeMd: undefined } as never, { read: { skills: ["escalate"] } });
     const stored = (await transactions.get(saved.id))?.fields ?? {};
     assert.equal("skills" in (removed?.fields ?? {}), false, "skills removed when unset");
     assert.equal("omitClaudeMd" in (removed?.fields ?? {}), false, "the flag removed when unset");
@@ -229,7 +229,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
     const before = await transactions.history();
     await assert.rejects(
-      knowledge.refile(term.id, "research", { ...research, researched: "someday" }),
+      knowledge.refile(term.id, "research", { ...research, researched: "someday" }, { read: { links: [cited.id] } }),
       (error: unknown) => error instanceof SchemaError && error.fields.includes("researched"),
       "fields that do not fit the new kind are refused",
     );
@@ -243,7 +243,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.equal(await knowledge.refile("definition_000000000000", "research", research), null, "an id that is no live artifact refiles nothing");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
 
-    const refiled = await knowledge.refile(term.id, "research", research);
+    const refiled = await knowledge.refile(term.id, "research", research, { read: { links: [cited.id] } });
     assert.equal(refiled?.id, term.id);
     assert.equal(refiled?.type, "research");
     assert.equal(refiled?.createdAt, term.createdAt, "it keeps its creation date");

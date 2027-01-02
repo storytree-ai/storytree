@@ -1,7 +1,7 @@
 import type { Library, PendingChange, PlanChange, RecordType, SchemaRecord, WriteOptions } from "../../index.js";
 import type { HeldClaim } from "../../knowledge/index.js";
 import { PLAN_TYPES, type ContractWriteOptions } from "../../map/index.js";
-import { stepsNamed } from "../../records/index.js";
+import { type ListChanges, stepsNamed } from "../../records/index.js";
 
 export type PlanEdit = { readonly held: string; readonly title?: string } | { readonly refused: string } | { readonly edited: SchemaRecord };
 
@@ -21,7 +21,7 @@ export interface PlanHoldStep {
   hold(library: Library, claims: Claims, session: string, change: PlanChange, writer: WriteOptions): Promise<string | undefined>;
   holdNew(library: Library, claims: Claims, session: string, change: NewRecord, writer: WriteOptions): Promise<{ readonly held: string; readonly pending: Waiting } | undefined>;
   move(library: Library, claims: Claims, session: string, contracts: readonly string[], to: { readonly capability: string } | { readonly edge: string }, writer: ContractWriteOptions): Promise<{ readonly held: string; readonly results: readonly { readonly pending: PendingChange }[] } | { readonly refused: string } | undefined>;
-  edit(library: Library, claims: Claims, session: string, target: { readonly type: RecordType; readonly id: string; readonly fields: Record<string, unknown>; readonly live?: boolean; readonly increment?: string | undefined }, writer: ContractWriteOptions): Promise<PlanEdit | null>;
+  edit(library: Library, claims: Claims, session: string, target: { readonly type: RecordType; readonly id: string; readonly fields: Record<string, unknown>; readonly live?: boolean; readonly increment?: string | undefined }, writer: ContractWriteOptions & Pick<ListChanges, "read">): Promise<PlanEdit | null>;
 }
 
 const UNHELD: PlanHoldStep = {

@@ -69,7 +69,7 @@ test("4.9 · retiring a capability refuses live dependents without writing, then
     assert.deepEqual(await lib.projectTree(), tree);
     assert.deepEqual(await lib.get(target.id), target);
 
-    await lib.editCapability(first.id, { dependsOn: [unrelated.id] });
+    await lib.editCapability(first.id, { dependsOn: [unrelated.id] }, { read: { dependsOn: await lib.dependsOn(first.id) } });
     await lib.retire(second.id, "No longer needed");
     await lib.retire(target.id, "Replaced", { actor: "session:retirer" });
     assert.equal(await lib.get(target.id), null);
@@ -134,8 +134,8 @@ test("4.61 · retiring a capability live decisions name as frontCoverOf is refus
     assert.deepEqual(await lib.changesSince(before.cursor), { changes: [], cursor: before.cursor });
     assert.deepEqual(await lib.get(target.id), target);
 
-    await lib.editNote(first.id, { frontCoverOf: elsewhere.id });
-    await lib.editNote(second.id, { frontCoverOf: story.id });
+    await lib.editNote(first.id, { frontCoverOf: elsewhere.id }, { read: { frontCoverOf: [target.id] } });
+    await lib.editNote(second.id, { frontCoverOf: story.id }, { read: { frontCoverOf: [target.id] } });
     await lib.retire(target.id, "Replaced by the phone form");
     assert.equal(await lib.get(target.id), null);
     assert.deepEqual((await lib.frontCovers(elsewhere.id)).map(({ id }) => id).sort(), [first.id, phone.id].sort());

@@ -39,7 +39,12 @@ export interface SaveInput {
   readonly sequenceFloor?: number;
   readonly onlyIfNew?: boolean;
   readonly sequenceNeverHeld?: boolean;
+  readonly read?: ListsRead;
+  readonly replaces?: boolean;
+  readonly upgrade?: Upgrade;
 }
+
+export type ListsRead = Readonly<Record<string, unknown>>;
 
 export type ListEntries = Readonly<Record<string, readonly unknown[]>>;
 
@@ -51,6 +56,7 @@ export interface EditInput {
   readonly fields: Record<string, unknown>;
   readonly add?: ListEntries;
   readonly remove?: ListEntries;
+  readonly read?: ListsRead;
   readonly actor?: string;
   readonly outsideRead?: OutsideRead;
   readonly reason?: string;
@@ -137,4 +143,5 @@ export interface Transactions {
   revertWrites(input: RevertWritesInput): Promise<RevertedWrite[]>;
   history(filter?: HistoryFilter): Promise<HistoryEntry[]>;
   inOneWrite<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+  hasRead(id: string): boolean;
 }

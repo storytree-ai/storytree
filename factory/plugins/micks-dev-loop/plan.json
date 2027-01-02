@@ -2562,6 +2562,14 @@
             "by": "test-criterion",
             "reason": "A test can settle two leaks of one part and read one open triage holding both places, then settle one of another part, and one after the triage closes, and read a new triage for each."
           }
+        },
+        {
+          "title": "18.17 · Graduating a part of a check, or striking one, keeps a part another library instance graduates or strikes on the same check at the same moment",
+          "description": "Planned by storytree increment_a13473fb5791 (arc_b83fe9d0afbe), from voice.note_b07088a9cb7d: the library's write path keeps every entry added to a record's list.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can graduate and strike parts of one check from two library instances at once and read every part."
+          }
         }
       ]
     },

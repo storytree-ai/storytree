@@ -154,7 +154,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     assert.deepEqual(await transactions.history(), history, "nothing was written");
     assert.notEqual(await records.get(question.id), null);
 
-    await flight.editIncrement(held.id, { heldOn: undefined });
+    await flight.editIncrement(held.id, { heldOn: undefined }, { read: { heldOn: [question.id] } });
     await flight.retire(question.id, "no longer asked");
     assert.equal(await records.get(question.id), null, "with nothing held on it, it retires");
   }));

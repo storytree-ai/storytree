@@ -58,6 +58,34 @@ test("2.33 [postgres] additions to one list made at once from separate library i
   }
 });
 
+test("2.36 [postgres] of edits that set one list whole from one reading, made at once from separate library instances, one lands and the rest are refused as stale, writing nothing", async () => {
+  const name = uniqueProjectName();
+  const connections: Awaited<ReturnType<typeof connect>>[] = [];
+  try {
+    const stores: PgTransactions[] = [];
+    while (stores.length < 4) {
+      const storytree = await connect({ url: testServerUrl() });
+      connections.push(storytree);
+      stores.push(new PgTransactions((await storytree.openProject(name)).pool));
+    }
+    await stores[0]!.save({ id: "raced", type: "note", fields: { tags: ["first"] } });
+    const edits = await Promise.allSettled(
+      stores.map((store, n) => store.edit({ id: "raced", fields: { tags: ["first", `from${n}`] }, read: { tags: ["first"] } })),
+    );
+    const won = edits.flatMap((edit) => (edit.status === "fulfilled" ? [edit.value!.fields.tags] : []));
+    assert.equal(won.length, 1, "one edit lands");
+    for (const edit of edits) if (edit.status === "rejected") assert.match((edit.reason as Error).message, /raced.*tags|tags.*raced/);
+    assert.deepEqual((await stores[0]!.get("raced"))?.fields.tags, won[0]);
+    assert.equal((await stores[0]!.history({ id: "raced" })).length, 2, "the refused edits wrote no history");
+  } finally {
+    try {
+      await Promise.all(connections.map((storytree) => storytree.close()));
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+});
+
 test("2.21 [postgres] a library whose history has no place for the outside-text mark yet writes and reads its history as before, leaving the mark off", async () => {
   const name = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });

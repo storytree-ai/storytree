@@ -25,9 +25,9 @@ for (const backend of BACKENDS) {
       const stored = async (): Promise<Record<string, string> | undefined> => ((await knowledge.decision(editing.id))?.record.fields as { justifications?: Record<string, string> }).justifications;
       await knowledge.editNote(editing.id, { links: [target.id], justifications: { [target.id]: "Follow it for where retries queue." } } as never);
       assert.deepEqual(await stored(), { [target.id]: "Follow it for where retries queue." });
-      await knowledge.editNote(editing.id, { links: [target.id, second.id], justifications: { [second.id]: "Follow it for what a retry logs." } } as never);
+      await knowledge.editNote(editing.id, { links: [target.id, second.id], justifications: { [second.id]: "Follow it for what a retry logs." } } as never, { read: { links: [target.id] } });
       assert.deepEqual(await stored(), { [target.id]: "Follow it for where retries queue.", [second.id]: "Follow it for what a retry logs." }, "the edit's justification joins the stored one");
-      await knowledge.editNote(editing.id, { links: [second.id] });
+      await knowledge.editNote(editing.id, { links: [second.id] }, { read: { links: [target.id, second.id] } });
       assert.deepEqual(await stored(), { [second.id]: "Follow it for what a retry logs." }, "the unlinked target's justification is dropped");
       await assert.rejects(knowledge.editNote(editing.id, { links: [second.id, target.id] }), naming(target.id), "a target linked again needs its justification again");
     } finally {
@@ -46,7 +46,7 @@ for (const backend of BACKENDS) {
 
       await knowledge.editNote(old.id, { text: "Retry twice." });
       await knowledge.editNote(old.id, { title: "Retries are twice" });
-      await knowledge.editNote(old.id, { links: [target.id, added.id], justifications: { [added.id]: "Follow it for what a retry logs." } } as never);
+      await knowledge.editNote(old.id, { links: [target.id, added.id], justifications: { [added.id]: "Follow it for what a retry logs." } } as never, { read: { links: [target.id] } });
       const fields = (await knowledge.decision(old.id))?.record.fields as Record<string, unknown> | undefined;
       assert.deepEqual(
         [fields?.title, fields?.text, fields?.links, fields?.supersedes, fields?.justifications],

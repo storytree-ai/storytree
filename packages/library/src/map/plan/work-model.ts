@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, type RecordStore, SchemaError, type SchemaRecord, stepsNamed, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, declaredEdit, DependencyLoopError, type FieldsOf, type ListChanges, inProject, inTurn, liveRecord, refuseUnread, loopThrough, type RecordStore, SchemaError, type SchemaRecord, stepsNamed, type WriteOptions } from "../../records/index.js";
 
 import { frontCovers } from "../../knowledge/notes/front-covers.js";
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, linksNow, type PendingPlanChange, relink, relisted, split, withFace } from "./plan-links.js";
@@ -137,15 +137,30 @@ export class WorkModel {
     });
   }
 
-  editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability"> | null> {
+  editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions & ListChanges): Promise<SchemaRecord<"capability"> | null> {
+    const withFaceNow = async (): Promise<object | undefined> => {
+      const stored = await liveRecord(this.#records, id, ["capability"]);
+      return stored === null ? undefined : { ...stored.fields, dependsOn: await faceOf(this.#records, id) };
+    };
     return this.#serially(() => {
       const relist = options?.relist;
-      if (relist === undefined) return this.#editCapability(id, fields, options);
-      return this.#records.inOneWrite(async () => this.#editCapability(id, { ...fields, dependsOn: [...relist(await faceOf(this.#records, id))] }, options), options?.signal);
+      if (relist === undefined) return declaredEdit(this.#records, id, fields, options, (edit, declared) => this.#editCapability(id, edit, declared), withFaceNow);
+      return this.#records.inOneWrite(async () => {
+        const live = await faceOf(this.#records, id);
+        return this.#editCapability(id, { ...fields, dependsOn: [...relist(live)] }, { ...options, read: { ...options?.read, dependsOn: live } });
+      }, options?.signal);
     });
   }
 
-  async #editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability"> | null> {
+  async #editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions & ListChanges): Promise<SchemaRecord<"capability"> | null> {
+    if (!("dependsOn" in fields)) return this.#writeCapability(id, fields, options);
+    return this.#records.inOneWrite(async () => {
+      refuseUnread(id, { dependsOn: await faceOf(this.#records, id) }, ["dependsOn"], options?.read, this.#records.hasRead(id));
+      return this.#writeCapability(id, fields, options);
+    }, options?.signal);
+  }
+
+  async #writeCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions & ListChanges): Promise<SchemaRecord<"capability"> | null> {
     const stored = (await liveRecord(this.#records, id, ["capability"])) as SchemaRecord<"capability"> | null;
     if (stored === null) return null;
     await this.refusePluginEdit(stored, fields);
@@ -171,7 +186,8 @@ export class WorkModel {
     const { dependsOn: _given, ...rest } = edit;
     const lists = relisted(plans[0]!.listed, plans[0]!.cross);
     const written = Object.keys(rest).length === 0 && lists === undefined ? stored : ((await this.#records.edit(id, rest, { ...options, ...lists })) as SchemaRecord<"capability"> | null);
-    for (const plan of plans) await applyRelink(this.#records, plan, options);
+    const { read: _read, ...elsewhere } = options ?? {};
+    for (const plan of plans) await applyRelink(this.#records, plan, elsewhere);
     return written === null ? null : withFace(written, await faceOf(this.#records, id));
   }
 
@@ -210,14 +226,14 @@ export class WorkModel {
     });
   }
 
-  editEdge(id: string, fields: EdgeEdit, options?: WriteOptions): Promise<SchemaRecord<"edge"> | null> {
-    return this.#serially(async () => {
+  editEdge(id: string, fields: EdgeEdit, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"edge"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, fields, options, async (fields, options) => {
       const stored = (await liveRecord(this.#records, id, ["edge"])) as SchemaRecord<"edge"> | null;
       if (stored === null) return null;
       this.refuseEdgeEnds(fields);
       await this.refusePluginEdit(stored, fields);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"edge"> | null;
-    });
+    }));
   }
 
   async dependsOn(id: string): Promise<string[] | null> {
@@ -245,19 +261,19 @@ export class WorkModel {
     });
   }
 
-  editStory(id: string, fields: StoryEdit, options?: WriteOptions): Promise<SchemaRecord<"story"> | null> {
-    return this.#serially(async () => {
+  editStory(id: string, fields: StoryEdit, options?: WriteOptions & ListChanges): Promise<SchemaRecord<"story"> | null> {
+    return this.#serially(() => declaredEdit(this.#records, id, fields, options, async (fields, options) => {
       refuseMapped(fields);
       const stored = (await liveRecord(this.#records, id, ["story"])) as SchemaRecord<"story"> | null;
       if (stored === null) return null;
       await this.refusePluginEdit(stored, fields);
       return (await this.#records.edit(id, { audience: undefined, ...fields } as StoryEdit, options)) as SchemaRecord<"story"> | null;
-    });
+    }));
   }
 
-  editContract(id: string, fields: ContractEdit, options?: ContractWriteOptions): Promise<SchemaRecord<"contract"> | null> {
-    const { testedNumbers: tested = [], ...write } = options ?? {};
-    return this.#serially(async () => {
+  editContract(id: string, fields: ContractEdit, options?: ContractWriteOptions & ListChanges): Promise<SchemaRecord<"contract"> | null> {
+    const { testedNumbers: tested = [], ...given } = options ?? {};
+    return this.#serially(() => declaredEdit(this.#records, id, fields, given, async (fields, write) => {
       const own = (await liveRecord(this.#records, id, ["contract"])) as SchemaRecord<"contract"> | null;
       if (own === null) return null;
       await this.refusePluginEdit(own, fields);
@@ -274,7 +290,7 @@ export class WorkModel {
       }
       const edit = { ...fields, ...owner, ...(typeof fields.title === "string" ? { title: separated(fields.title) } : {}) };
       return (await this.#records.edit(id, edit, write)) as SchemaRecord<"contract"> | null;
-    });
+    }));
   }
 
   async contractTitle(own: FieldsOf<"contract">, edit: ContractEdit, tested: readonly string[], self: string): Promise<string | undefined> {

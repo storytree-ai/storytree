@@ -629,7 +629,7 @@ test("31.23 · decisionLinkChanges and `adr changes` count, per UTC day and in t
   assert.deepEqual((await library.decisionLinkChanges(span)).total, { ...none, added: 3, decisions: 3 }, "three decision links added on creation, the story link not counted");
 
   await library.editNote(old.id, { justifications: { [log.id]: "Follow it for where bounces are logged." } } as never, b);
-  await library.editNote(signed.id, { supersedesClauses: [{ decision: hand.id, clauses: ["D1", "D2"] }] } as never, a);
+  await library.editNote(signed.id, { supersedesClauses: [{ decision: hand.id, clauses: ["D1", "D2"] }] } as never, { ...a, read: { supersedesClauses: [{ decision: hand.id, clauses: ["D1"] }] } });
   await library.editNote(queue.id, { text: "Queue it, always." }, b);
   await library.pruneLink(retries.id, queue.id, "The queue rule moved.", a);
   assert.equal((await library.decisionLinkChanges(span)).total.pruned, (await library.archivedLinks()).length, "pruned equals the archive's entries");

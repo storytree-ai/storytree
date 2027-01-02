@@ -250,7 +250,7 @@ const push = verb({
     }
     const names = Object.keys(changes);
     if (names.length === 0) return { text: `No change: ${file} says what ${id} already says.` };
-    await editDecision(context.library, id, changes as never, context.writer);
+    await editDecision(context.library, id, changes as never, { ...context.writer, read: stored });
     return { text: `Pushed ${id}: ${names.join(", ")}.`, next: [{ command: `adr pull ${id}`, why: "read it back" }] };
   },
 });

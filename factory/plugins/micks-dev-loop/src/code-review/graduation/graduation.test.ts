@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import type { Library } from "@storytree/library";
+import { connect, type Library } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
 import { claim, forgetProjectActivity, openActivityLog } from "@storytree/session-management";
 import { workRecords } from "@storytree/work-records";
@@ -1939,5 +1940,75 @@ test("18.3 · a tagged reviewer's hit from a review where the graduated checks d
     assert.deepEqual((await ledger.rows(library.name)).hits.map(({ line, foundBy }) => ({ line, foundBy })), [{ line: 3, foundBy: "reviewer" }, { line: 30, foundBy: "reviewer" }]);
     const [trial] = await trials(library, ledger);
     assert.deepEqual([trial!.agreed, trial!.changes, trial!.falseAlarms, trial!.leaks.map(({ line }) => line)], [1, 1, 0, []]);
+  });
+});
+
+async function onceTheFirstHasRead(first: Library, second: Library, check: string, write: (library: Library) => Promise<void>, meanwhile: (library: Library) => Promise<void>): Promise<void> {
+  const outsideTheFirst = AsyncLocalStorage.snapshot();
+  let asked!: () => void;
+  const asking = new Promise<void>((resolve) => (asked = resolve));
+  let holding = 0;
+  let other: Promise<void> | undefined;
+  const waiting: Library = { ...second, inOneWrite: (work, options) => (asked(), second.inOneWrite(work, options)) };
+  const leading: Library = {
+    ...first,
+    inOneWrite: (work, options) => first.inOneWrite(async () => {
+      holding += 1;
+      try {
+        return await work();
+      } finally {
+        holding -= 1;
+      }
+    }, options),
+    get: async (id) => {
+      const record = await first.get(id);
+      if (id === check && other === undefined) {
+        other = outsideTheFirst(() => meanwhile(waiting));
+        other.catch(() => undefined);
+        await (holding > 0 ? Promise.race([asking, other]) : other);
+      }
+      return record;
+    },
+  };
+  await write(leading);
+  assert.ok(other, "the other instance's write was started once the first had read the check");
+  await other;
+}
+
+test("18.17 · graduating a part of a check, or striking one, keeps a part another library instance graduates or strikes on the same check at the same moment", async () => {
+  await withLibrary(async (library) => {
+    const storytree = await connect({ url: testServerUrl() });
+    try {
+      const second = await storytree.openProject(library.name);
+      const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
+      const trial = today();
+      const part = (name: string) => ({ part: name, enforcedBy: "self-equal-assertion" });
+      const adds = (name: string) => (instance: Library) => graduate(instance, checkId, part(name));
+      const strikes = (name: string) => (instance: Library) => strike(instance, checkId, name);
+      let checkId = "";
+
+      for (const [why, write, meanwhile, parts] of [
+        ["two graduations", adds("first new"), adds("second new"), { "one": false, "two": false, "first new": false, "second new": false }],
+        ["two strikes", strikes("one"), strikes("two"), { "one": true, "two": true }],
+        ["a graduation, a strike meanwhile", adds("first new"), strikes("two"), { "one": false, "two": true, "first new": false }],
+        ["a strike, a graduation meanwhile", strikes("one"), adds("second new"), { "one": true, "two": false, "second new": false }],
+      ] as const) {
+        checkId = (await library.writeKnowledge("check", { title: `Check for ${why}`, description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] })).id;
+        await graduate(library, checkId, part("one"));
+        await graduate(library, checkId, part("two"));
+
+        await onceTheFirstHasRead(library, second, checkId, write, meanwhile);
+
+        const stored = (await checks(library)).find(({ id }) => id === checkId)!.graduated!;
+        assert.deepEqual(stored.slice(0, 2).map(({ part: name }) => name), ["one", "two"], `${why}: the parts already there keep their order`);
+        assert.deepEqual(
+          [...stored].sort((a, b) => a.part.localeCompare(b.part)),
+          Object.entries(parts).map(([name, struck]) => ({ ...part(name), trial, ...(struck ? { struck: trial } : {}) })).sort((a, b) => a.part.localeCompare(b.part)),
+          why,
+        );
+      }
+    } finally {
+      await storytree.close();
+    }
   });
 });

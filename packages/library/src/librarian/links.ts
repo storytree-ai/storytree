@@ -28,7 +28,7 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
   return library.inOneWrite(async () => {
     const stored = (await library.get(from)) as Note | null;
     if (stored?.fields.links?.includes(to) === true) return stored;
-    const linked = await library.editNote(from, { links: [...(stored?.fields.links ?? []), to], ...(why === undefined ? {} : { justifications: { [to]: why } }) }, writer);
+    const linked = await library.editNote(from, why === undefined ? {} : { justifications: { [to]: why } }, { ...writer, add: { links: [to] } });
     if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}${inProject(library.name)}`);
     return linked;
   }, writer);

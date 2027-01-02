@@ -65,7 +65,7 @@ export async function clearWaitsOn(records: RecordStore, kind: "arc" | "incremen
       const stored: readonly Wait[] = fields.waits ?? [];
       if (!stored.some((wait) => wait.on === blocker)) continue;
       const waits = stored.filter((wait) => wait.on !== blocker);
-      await records.edit(id, { waits: waits.length === 0 ? undefined : waits }, { ...options, reason });
+      await records.edit(id, { waits: waits.length === 0 ? undefined : waits }, { ...options, reason, read: { waits: stored } });
       cleared.push(id);
     }
     return cleared;
@@ -133,7 +133,7 @@ export async function releaseOnVerdict(records: RecordStore, contract: string, c
       const event = fields.waitsFor!.find((wait) => wait.releaser === "event")!;
       const rest = fields.waitsFor!.filter((wait) => wait !== event);
       const body = `${verdict} That released its event wait, "${event.note}" (check-back ${event.checkBack}).\n\n${fields.body}`;
-      await records.edit(id, { body, waitsFor: rest.length === 0 ? undefined : rest }, { ...options, reason: verdict });
+      await records.edit(id, { body, waitsFor: rest.length === 0 ? undefined : rest }, { ...options, reason: verdict, read: { waitsFor: fields.waitsFor } });
     }
     return about.map(({ id }) => id);
   }, options?.signal);

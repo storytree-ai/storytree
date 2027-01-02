@@ -293,7 +293,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       ["health-1", "health", { column: undefined, node: undefined }, ["column", "node"]],
     ];
     for (const [id, type, edit, fields, message] of refused) {
-      await assert.rejects(records.edit(id, untyped(edit)), schemaError(type, fields, message));
+      await assert.rejects(records.edit(id, untyped(edit), { read: (await records.get(id))!.fields }), schemaError(type, fields, message));
     }
     assert.deepEqual(await transactions.get("story-1"), story, "no record change");
     assert.deepEqual(await transactions.get("capability-1"), capability, "no record change");

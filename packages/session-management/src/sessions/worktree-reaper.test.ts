@@ -363,7 +363,7 @@ test("4.37 a worktree reaped while a test Postgres still runs on its .pgtest/dat
   }
 });
 
-test("4.37 a worktree whose folder cannot be renamed for a moment after its test Postgres stops, as Windows releases a killed server's handles late, is still removed", { skip: process.platform === "win32" && "platform:posix: a read-only parent folder does not stop a rename on Windows" }, async () => {
+test("4.37 a worktree whose folder cannot be renamed for a moment after its test Postgres stops, as Windows releases a killed server's handles late, is still removed", { skip: process.platform === "win32" && "platform:posix: the hold is a directory symlink as the trash, which creating needs a privilege on Windows" }, async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {
@@ -396,7 +396,7 @@ test("4.37 a worktree whose folder cannot be renamed for a moment after its test
   }
 });
 
-test("4.37 a worktree whose test Postgres has already exited, leaving its postmaster.pid, and whose folder cannot be renamed for a moment, as Windows releases handles late, is still removed in one pass", { skip: process.platform === "win32" && "platform:posix: a read-only parent folder does not stop a rename on Windows" }, async () => {
+test("4.37 a worktree whose test Postgres has already exited, leaving its postmaster.pid, and whose folder cannot be renamed for a moment, as Windows releases handles late, is still removed in one pass", { skip: process.platform === "win32" && "platform:posix: the hold is a directory symlink as the trash, which creating needs a privilege on Windows" }, async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {

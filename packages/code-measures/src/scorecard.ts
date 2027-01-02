@@ -175,7 +175,7 @@ export async function scorecardGroundAt({ folder, library }: { readonly folder: 
   return { folder, plan, survey, units: history.kept };
 }
 
-function plannedTreeOf({ survey }: ScorecardGround, found: PlanStory): { planned: Tree; pathname: (file: string) => string } {
+export function plannedTreeOf({ survey }: ScorecardGround, found: PlanStory): { planned: Tree; pathname: (file: string) => string } {
   const read = survey[found.id];
   const pathname = (file: string): string => read?.mapped !== undefined
     ? `${read.mapped.folder.replaceAll("\\", "/").replace(/\/$/, "")}/${file}`

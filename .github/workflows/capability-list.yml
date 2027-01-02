@@ -12,15 +12,20 @@ name: Capability list
 # finding standing, or a touched slice with no review taken, fails it; and in the merge queue it
 # re-checks the standing findings of the increment the head commit's merge message names.
 #
+# The job then refuses a change that adds an import loop between sibling parts of a story that main
+# does not have (`node --import tsx packages/repo-checks/src/door/new-loops.mjs`, ADR-1693), on the
+# pull request and again in the merge queue, even when the capability-list step failed.
+#
 # It reads the plan from the library on the Mint box through a read-only role (ADR-0952): the job
 # joins the tailnet as an ephemeral tag:ci node keylessly, with GitHub's OIDC token and the
 # variables TS_WIF_CLIENT_ID and TS_WIF_AUDIENCE as the environment plan-read sets them (its own
 # federated credential, whose subject names that environment), and connects as ci_plan_read, which
 # may SELECT library_meta and the plan's story, capability, contract, arc and increment records and
 # their history, and nothing else: packages/library-host/src/plan-read-grants.sql, which the repository checks' contract 4.3 runs
-# the check's reads under. Its password is the secret PLAN_PG_PASSWORD in the environment plan-read. A pull
+# the check's reads under (the new-loop check reads only the plan, its contract 16.5). Its password is the secret PLAN_PG_PASSWORD in the environment plan-read. A pull
 # request from this repository or a merge queue run without that secret fails, saying so; a pull
-# request from a fork, which GitHub gives no secrets, says "not checked" and passes.
+# request from a fork, which GitHub gives no secrets, says "not checked" and passes, and its new
+# loops are judged in the merge queue, which has the secret.
 
 on:
   pull_request:
@@ -57,9 +62,9 @@ jobs:
           if [ "$SET_PLAN_PG_PASSWORD" = true ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [ "$FROM_FORK" = true ]; then
-            echo "not checked: a pull request from a fork is given no plan-read credentials"
+            echo "not checked: a pull request from a fork is given no plan-read credentials, so neither its capability list nor its new loops are checked here; the merge queue checks its new loops"
           else
-            echo "::error::plan-read credentials not set: the environment plan-read has no secret PLAN_PG_PASSWORD, so the capability list cannot be checked (ADR-0952)"
+            echo "::error::plan-read credentials not set: the environment plan-read has no secret PLAN_PG_PASSWORD, so the capability list and new loops cannot be checked (ADR-0952)"
             exit 1
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -109,3 +114,15 @@ jobs:
           mkdir -p "$STORYTREE_HOME"
           echo "{\"library\":{\"location\":\"postgres\",\"address\":\"postgres://ci_plan_read@$BOX:5432/postgres?sslrootcert=$GITHUB_WORKSPACE/packages/library-host/src/mint-library.crt\"}}" > "$STORYTREE_HOME/settings.json"
           node --import tsx packages/repo-checks/src/door/capability-list.mjs
+      # The same home and role as the step above, written again so that this check runs when that one
+      # failed.
+      - name: Check the change adds no new loop between a story's parts
+        if: ${{ !cancelled() && steps.settings.outputs.ready == 'true' }}
+        env:
+          PGPASSWORD: ${{ secrets.PLAN_PG_PASSWORD }}
+          BOX: ${{ steps.box.outputs.host }}
+        run: |
+          export STORYTREE_HOME="$RUNNER_TEMP/storytree-home"
+          mkdir -p "$STORYTREE_HOME"
+          echo "{\"library\":{\"location\":\"postgres\",\"address\":\"postgres://ci_plan_read@$BOX:5432/postgres?sslrootcert=$GITHUB_WORKSPACE/packages/library-host/src/mint-library.crt\"}}" > "$STORYTREE_HOME/settings.json"
+          node --import tsx packages/repo-checks/src/door/new-loops.mjs

@@ -75,6 +75,14 @@ export interface OutsideImport {
   readonly to: string;
 }
 
+export interface SiblingEdge {
+  readonly parent: string | null;
+  readonly from: string;
+  readonly to: string;
+  readonly imports: readonly { readonly from: string; readonly to: string }[];
+  readonly planned: boolean | null;
+}
+
 export interface TreeStructure {
   readonly nodes: readonly NodeStructure[];
   readonly cycles: readonly Cycle[];
@@ -252,6 +260,11 @@ type Lookups = {
   readonly namesIn: (files: readonly string[]) => Set<string>;
   readonly entryOfNode: (id: string, entry: string | undefined) => string | null;
 };
+
+function parentsOf(tree: Tree): Map<string, string> {
+  const ids = new Set(tree.nodes.map(({ id }) => id));
+  return new Map(tree.nodes.flatMap(({ id, parent }) => (parent !== undefined && ids.has(parent) ? [[id, parent] as const] : [])));
+}
 
 function chainsOf(tree: Tree, parentOf: ReadonlyMap<string, string>): Map<string, string[]> {
   const chainOf = (id: string): string[] => {
@@ -505,9 +518,23 @@ function technicalNamesOf(tree: Tree, parentOf: ReadonlyMap<string, string>): { 
   });
 }
 
+export function siblingEdgesIn(tree: Tree, imports: readonly Import[]): SiblingEdge[] {
+  const parentOf = parentsOf(tree);
+  const chains = chainsOf(tree, parentOf);
+  const plannedOf = plannedReader(tree, chains);
+  const found = new Map<string, SiblingEdge & { imports: { from: string; to: string }[] }>();
+  for (const { from, to, mine, sibling } of metOf(ownedOf(tree, imports, chains), chains)) {
+    if (mine === undefined || sibling === undefined) continue;
+    const key = `${mine}\u0000${sibling}`;
+    const edge = found.get(key) ?? { parent: parentOf.get(mine) ?? null, from: mine, to: sibling, imports: [], planned: plannedOf(mine, sibling) };
+    edge.imports.push({ from, to });
+    found.set(key, edge);
+  }
+  return [...found.values()];
+}
+
 export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?: ReadonlyMap<string, readonly string[]>, outside: readonly OutsideImport[] = [], lines: ReadonlyMap<string, number> = new Map(), reexports: ReadonlySet<string> = new Set()): TreeStructure {
-  const ids = new Set(tree.nodes.map(({ id }) => id));
-  const parentOf = new Map(tree.nodes.flatMap(({ id, parent }) => (parent !== undefined && ids.has(parent) ? [[id, parent] as const] : [])));
+  const parentOf = parentsOf(tree);
   const chains = chainsOf(tree, parentOf);
   const owned = ownedOf(tree, imports, chains);
   const met = metOf(owned, chains);

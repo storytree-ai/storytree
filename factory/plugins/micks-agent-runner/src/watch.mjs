@@ -27,7 +27,7 @@ import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 import { excusedBySuperseding, runOf, unreplaced } from "./replaced-runs.mjs";
 import { WATCH_CODE } from "./watch-code.mjs";
-import { adoptRequests, forget, handCommand, handoverCommand, HELD_DAYS, HELD_MS, HOME, libraryOf, recordPath, records, recordVerdict, remoteCommand, repoOf, save, VERDICTS, versionPath, VIEW } from "./watch-handoffs.mjs";
+import { adoptRequests, forget, handCommand, handoverCommand, HELD_DAYS, HELD_MS, HOME, libraryOf, readOwnView, recordPath, records, recordVerdict, remoteCommand, repoOf, save, VERDICTS, versionPath, VIEW } from "./watch-handoffs.mjs";
 
 export { adoptRequests, forget, hand, handedOff, handOver, handThroughLibrary, HOME, libraryOf, ownBranch, recordVerdict, remoteCommand, repoOf, VERDICTS, wrongRepo } from "./watch-handoffs.mjs";
 
@@ -717,7 +717,7 @@ export function boxDefaults({ home = homedir(), env = process.env, platform = pr
       return JSON.parse((await run("gh", ["pr", "view", String(pr), "-R", on, ...VIEW], { cwd: repo })).stdout);
     },
     here: async (args) => (await exec(...storytreeCommand(args, platform), { maxBuffer: 16 * 1024 * 1024 })).stdout,
-    ownViewOf: async (pr, on) => JSON.parse((await run("gh", ["pr", "view", String(pr), ...(on ? ["-R", on] : []), ...VIEW])).stdout),
+    ownViewOf: (pr, on) => readOwnView(exec, pr, on),
     ownBranchOf: async () => (await run("git", ["branch", "--show-current"])).stdout.trim().replace(/^(main|master)$/, ""),
     alive: async (pid) => isFixSession(await argsOf(pid)),
     room: async () => {

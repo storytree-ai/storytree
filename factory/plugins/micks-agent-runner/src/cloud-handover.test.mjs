@@ -12,8 +12,11 @@ const INCREMENT = "increment_5bda12cc22cb";
 const BRANCH = "claude/cloud-lane-5bda12";
 const HEAD = "8f4c2a19d6e7b03f51a9c84d2e6f7081b3a5c9de";
 
+const REPO = { name: "storytree", full_name: "storytree-ai/storytree", owner: { login: "storytree-ai" } };
+const PULL = { number: 41, state: "open", merged_at: null, head: { ref: BRANCH, sha: HEAD, repo: REPO }, base: { repo: REPO } };
+
 const STAND_INS = {
-  gh: `if (args[0] === "pr" && args[1] === "view") { console.log(${JSON.stringify(JSON.stringify({ headRefName: BRANCH, headRefOid: HEAD, isCrossRepository: false, headRepository: { name: "storytree" }, headRepositoryOwner: { login: "storytree-ai" }, state: "OPEN" }))}); process.exit(0); }
+  gh: `if (args.join(" ") === "api repos/storytree-ai/storytree/pulls/41") { console.log(${JSON.stringify(JSON.stringify(PULL))}); process.exit(0); }
 process.stderr.write("gh: this stand-in answers nothing else\\n"); process.exit(1);`,
   git: `if (args.join(" ") !== "branch --show-current") process.exit(1);
 console.log(${JSON.stringify(BRANCH)});`,

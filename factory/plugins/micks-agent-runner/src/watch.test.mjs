@@ -4533,24 +4533,123 @@ test("4.81 · the factory library fallback refuses a final hand-over with no hea
   assert.deepEqual(written, [["health", "contracts", "increment_one", "--commit", undefined]], "the fallback's absent head cannot skip the health preflight");
 });
 
-test("4.81 · the factory own pull-request VIEW asks GitHub for headRefOid", { skip: process.platform !== "linux" && "platform:linux: the fake gh is a bash script" }, async (t) => {
+test("4.81 · the factory's reads of a pull request take its head commit from GitHub: the box's view asks gh pr view for headRefOid, and a hand-over's own read takes it from the REST answer", { skip: process.platform !== "linux" && "platform:linux: the fake gh is a bash script" }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "factory-watch-view-"));
   t.after(() => removeTemp(dir));
-  const bin = join(dir, "bin");
+  const bin = join(dir, "bin"), file = join(dir, "agent-pool.json");
   await mkdir(bin);
-  await writeFile(join(bin, "answer.json"), JSON.stringify({ ...view(41), headRefOid: "head-41" }));
+  await writeFile(file, JSON.stringify({ checkout: dir, lanes: join(dir, "lanes") }));
+  await writeFile(join(bin, "view.json"), JSON.stringify({ ...view(41), headRefOid: "head-view" }));
+  await writeFile(join(bin, "rest.json"), JSON.stringify(restPull({ sha: "head-41" })));
   await writeFile(join(bin, "gh"), `#!/usr/bin/env bash
-printf '%s\n' "$@" > "$(dirname "$0")/request"
-cat "$(dirname "$0")/answer.json"
+here="$(dirname "$0")"
+case "$1 $2" in
+  "pr view") printf '%s\n' "$@" > "$here/request"; cat "$here/view.json" ;;
+  "api repos/storytree-ai/storytree/pulls/41") cat "$here/rest.json" ;;
+  *) exit 1 ;;
+esac
 `);
   await chmod(join(bin, "gh"), 0o755);
   const path = process.env.PATH;
   t.after(() => { process.env.PATH = path; });
   process.env.PATH = [bin, path].join(delimiter);
-  const found = await boxDefaults({ home: dir, env: { LANES_DIR: join(dir, "lanes") } }).ownViewOf(41);
+  const doors = boxDefaults({ home: dir, env: { AGENT_POOL_CONFIG: file } });
+
+  const seen = await doors.viewOf(41);
   const request = await readFile(join(bin, "request"), "utf8");
   const args = request.trim().split("\n");
   const fields = args[args.indexOf("--json") + 1]?.split(",") ?? [];
   assert.ok(fields.includes("headRefOid"), `the real VIEW request asks for the head commit: ${request}`);
+  assert.equal(seen.headRefOid, "head-view");
+  const found = await doors.ownViewOf(41);
   assert.equal(found.headRefOid, "head-41");
+});
+
+const restRepo = (full) => ({ name: full.split("/")[1], full_name: full, owner: { login: full.split("/")[0] } });
+const restPull = ({ on = HOME, from = on, sha = "41".repeat(20), state = "open", merged_at = null } = {}) => ({
+  number: 41, state, merged_at, head: { ref: "claude/pr-41", sha, repo: from === null ? null : restRepo(from) }, base: { repo: restRepo(on) },
+});
+
+async function restHandover(t, { pull = restPull(), on = HOME, flags = [], owner, unreadable = false, refusal } = {}) {
+  const home = await mkdtemp(join(tmpdir(), "factory-watch-rest-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = home;
+  const lines = [], writes = [], sshed = [];
+  const exec = async (command, args) => {
+    if (command === "gh") {
+      if (unreadable || args.join(" ") !== `api repos/${on}/pulls/41`) throw Object.assign(new Error(`gh ${args.join(" ")}`), { stderr: "HTTP 403: GraphQL is not available" });
+      return { stdout: JSON.stringify(pull) };
+    }
+    writes.push(args.slice(2));
+    if (refusal && args[2] === "health") throw new Error(refusal);
+    return { stdout: "" };
+  };
+  try {
+    const code = await main(["handover", "41", "increment_one", ...flags], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "linux", exec,
+      out: (line) => lines.push(line), ownerOf: async () => owner, holds: async () => false, ownBranchOf: async () => "claude/cloud-harness",
+      remote: async (args) => { sshed.push(args); throw new Error("spawn ssh ENOENT"); } });
+    return { code, lines, text: lines.join("\n"), writes, sshed };
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+const held = (branch) => ["workspace", "hold", "41", "--holder", SESSION, "--branch", branch, "--increment", "increment_one"];
+
+function assertHeldFromTheRest({ code, text, writes }, sha) {
+  assert.equal(code, 0, text);
+  assert.equal(writes.length, 3, `${text}\n${JSON.stringify(writes)}`);
+  const [preflight, wait, hold] = writes;
+  assert.deepEqual(preflight, ["health", "contracts", "increment_one", "--commit", sha], "the health preflight checks the pull request's own head commit");
+  assert.deepEqual(wait.slice(0, 4), ["arc", "increment", "wait", "increment_one"]);
+  assert.deepEqual(hold, held("claude/pr-41"), text);
+}
+
+test("16.18 · a hand-over where GitHub's GraphQL is refused checks the pull request's own head commit and holds the claims on its own head branch, read from storytree-ai/storytree's REST API, never on the branch of the folder it runs from", async (t) => {
+  assertHeldFromTheRest(await restHandover(t), "41".repeat(20));
+});
+
+test("16.18 · a hand-over of a pull request on another repository, named by --repo or by the increment's library, reads that repository's REST API and holds its head branch", async (t) => {
+  const website = "storytree-ai/storytree-website";
+  const pull = restPull({ on: website, sha: "5e".repeat(20) });
+  assertHeldFromTheRest(await restHandover(t, { pull, on: website, flags: ["--repo", website] }), "5e".repeat(20));
+  assertHeldFromTheRest(await restHandover(t, { pull, on: website, owner: { folder: "/srv/web", home: "/h", name: "storytree-website", repo: website } }), "5e".repeat(20));
+});
+
+test("16.18 · a hand-over read through the REST API refuses a pull request whose head is on a fork or that GitHub does not place, and one that is merged or closed, with exit 1 and nothing written", async (t) => {
+  const notOurs = /^not handed over: PR #41's head is not on storytree-ai\/storytree, or GitHub did not say where it is/;
+  const refused = [
+    ["a fork", restPull({ from: "mallory/storytree" }), notOurs],
+    ["no head repository", restPull({ from: null }), notOurs],
+    ["merged", restPull({ state: "closed", merged_at: "2026-10-04T10:00:00Z" }), /^not handed over: PR #41 on storytree-ai\/storytree is merged, not open/],
+    ["closed", restPull({ state: "closed" }), /^not handed over: PR #41 on storytree-ai\/storytree is closed, not open/],
+  ];
+  for (const [why, pull, says] of refused) {
+    const { code, lines, text, writes, sshed } = await restHandover(t, { pull });
+    assert.equal(code, 1, `${why}: ${text}`);
+    assert.equal(lines.length, 1, `${why}: ${text}`);
+    assert.match(lines[0], says, why);
+    assert.deepEqual([writes, sshed], [[], []], `${why}: nothing is written, and the box is not asked`);
+  }
+});
+
+test("16.18 · a --keep-open hand-over that cannot read GitHub at all runs no health preflight, records the event wait and holds the claims on the local branch's name", async (t) => {
+  const { code, text, writes } = await restHandover(t, { unreadable: true, flags: ["--keep-open"] });
+  assert.equal(code, 0, text);
+  assert.equal(writes.length, 2, `${text}\n${JSON.stringify(writes)}`);
+  const [wait, hold] = writes;
+  assert.deepEqual(wait.slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "event"], text);
+  assert.deepEqual(hold, held("claude/cloud-harness"), text);
+});
+
+test("16.18 · a final hand-over that cannot read GitHub at all still runs the health preflight, with no head commit, and when it is refused exits 1 with nothing waited on or held", async (t) => {
+  const refusal = "7.3 · The guarantee has its numbered test";
+  const { code, lines, text, writes } = await restHandover(t, { unreadable: true, refusal });
+  assert.equal(code, 1, text);
+  assert.ok(lines.includes(`could not hand it over through the library either: not handed over: ${refusal}`), text);
+  assert.deepEqual(writes, [["health", "contracts", "increment_one", "--commit", undefined]], `the preflight runs with no head, and nothing is waited on or held: ${text}`);
 });

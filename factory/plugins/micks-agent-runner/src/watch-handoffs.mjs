@@ -19,6 +19,14 @@ export function ownBranch(pr, view, home = HOME) {
   return view.headRefName;
 }
 
+function missingIncrementLine({ pr, increment, branch, body }) {
+  if (/(?:^|[/_-])increment[-_][0-9a-f]{12}(?![0-9a-f])/i.test(branch)) return undefined;
+  const line = /^ *increment: (increment_[0-9a-f]{12})(?![0-9a-f])/im.exec(body ?? "");
+  if (line?.[1].toLowerCase() === increment) return undefined;
+  return `Write the line "Increment: ${increment}" in PR #${pr}'s body, above any other "Increment:" line, then push:`
+    + " the branch names no increment, and CI reads the body as it stood at the last push.";
+}
+
 export function wrongRepo({ pr, increment, named, owner, ours }) {
   const home = owner?.repo ?? HOME;
   if (!named || named === home || (!owner && !ours)) return undefined;
@@ -27,6 +35,20 @@ export function wrongRepo({ pr, increment, named, owner, ours }) {
 }
 
 export const VIEW = ["--json", "headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,state"];
+
+export async function readOwnView(exec, pr, on = HOME) {
+  const pull = JSON.parse((await exec("gh", ["api", `repos/${on}/pulls/${pr}`])).stdout);
+  const source = pull.head?.repo;
+  return {
+    body: pull.body,
+    headRefName: pull.head?.ref,
+    headRefOid: pull.head?.sha,
+    isCrossRepository: source?.full_name !== pull.base?.repo?.full_name,
+    headRepository: { name: source?.name },
+    headRepositoryOwner: { login: source?.owner?.login },
+    state: pull.merged_at ? "MERGED" : String(pull.state).toUpperCase(),
+  };
+}
 
 export const recordPath = (dir, pr) => join(dir, `${pr}.json`);
 export const versionPath = (dir) => join(dir, "watch-loop.version");
@@ -187,6 +209,9 @@ export async function handoverCommand(args, b, box, { out, keepOpen, named }, lo
     local: (hand) => local(hand, box), remote: b.remote,
     library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), head: view?.headRefOid, storytree: b.here, now: b.now }) });
   for (const line of lines) out(line);
+  const missing = code === 0 && view !== undefined && (on ?? HOME) === HOME
+    && missingIncrementLine({ pr: args[1], increment: args[2], branch, body: view.body });
+  if (missing) out(missing);
   return code;
 }
 

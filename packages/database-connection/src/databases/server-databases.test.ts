@@ -124,13 +124,17 @@ test("3.4 · of the roles a user may take on that may create databases, it borro
   }
 });
 
+function refusal(error: unknown, problem: ConnectionProblem): ConnectionError {
+  assert.ok(error instanceof ConnectionError, `a ConnectionError, not ${String(error)}`);
+  assert.equal(error.problem, problem, error.message);
+  return error;
+}
+
 async function refusalOf(promise: Promise<unknown>, problem: ConnectionProblem): Promise<ConnectionError> {
   try {
     await promise;
   } catch (error) {
-    assert.ok(error instanceof ConnectionError, `a ConnectionError, not ${String(error)}`);
-    assert.equal(error.problem, problem, error.message);
-    return error;
+    return refusal(error, problem);
   }
   assert.fail(`expected a refusal (${problem}), but the call succeeded`);
 }

@@ -5,7 +5,7 @@ import { mock, test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 
 import { dropTestDatabases, testServerUrl, uniqueProjectName, withTestClient } from "../testing/pg.js";
-import { ConnectionError } from "./connection-error.js";
+import { ConnectionError, type ConnectionProblem } from "./connection-error.js";
 import { localServer } from "./server.js";
 
 test("2.14 · a stalled local handshake is refused at ten seconds by default, or at the deadline the caller gives, on both admin and project pools, saying the computer may be busy, and the next call recovers", async () => {
@@ -74,10 +74,8 @@ async function refusedAtDeadline(
       mock.timers.tick(1);
       await waitUntil(() => outcome !== "waiting", 5_000, `the ${which} handshake to be refused at ${deadlineMs / 1000} seconds`, { clock: networkClock });
       await opening;
-      assert.ok(outcome instanceof ConnectionError, `a ConnectionError, not ${String(outcome)}`);
-      assert.equal(outcome.problem, "timeout", outcome.message);
       assert.equal(
-        outcome.message,
+        refusal(outcome, "timeout").message,
         `storytree isn't reachable: its database took longer than ${deadlineMs / 1000} seconds to answer, and this computer may be busy. ` +
           "Check that the storytree app is responding, then try again.",
         which,
@@ -93,6 +91,12 @@ async function refusedAtDeadline(
     await new Promise<void>((resolve) => silent.close(() => resolve()));
     await dropTestDatabases([name]);
   }
+}
+
+function refusal(error: unknown, problem: ConnectionProblem): ConnectionError {
+  assert.ok(error instanceof ConnectionError, `a ConnectionError, not ${String(error)}`);
+  assert.equal(error.problem, problem, error.message);
+  return error;
 }
 
 async function turns(count: number): Promise<void> {

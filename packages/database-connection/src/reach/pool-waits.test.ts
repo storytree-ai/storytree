@@ -21,12 +21,9 @@ async function closeAll(opened: readonly ServerAccess[], pools: readonly { end()
   for (const server of opened) server.close();
 }
 
-async function writeStory(database: string, title: string, role?: string): Promise<void> {
-  const write = async (client: { query(text: string): Promise<unknown> }) => {
-    await client.query("CREATE TABLE story (title text)");
-    await client.query(`INSERT INTO story VALUES ('${title}')`);
-  };
-  await (role === undefined ? withTestClient(write, database) : withTestClientAs(role, write, database));
+async function writeStory(client: { query(text: string): Promise<unknown> }, title: string): Promise<void> {
+  await client.query("CREATE TABLE story (title text)");
+  await client.query(`INSERT INTO story VALUES ('${title}')`);
 }
 
 test("2.12 · a library read refused for want of a connection slot waits for one and then succeeds", async () => {
@@ -38,7 +35,7 @@ test("2.12 · a library read refused for want of a connection slot waits for one
   try {
     await createTestRole(lane, { createdb: true });
     await withTestClient((client) => client.query(`CREATE DATABASE "${database}" OWNER "${lane}"`));
-    await writeStory(database, "Written before the rush", lane);
+    await withTestClientAs(lane, (client) => writeStory(client, "Written before the rush"), database);
     await withTestClient((client) => client.query(`ALTER DATABASE "${database}" CONNECTION LIMIT 1`));
 
     const said: string[] = [];
@@ -77,8 +74,11 @@ test("2.12 · a connection reset while it is being opened, as Windows delivers a
     client.pipe(server).pipe(client);
   });
   try {
-    await withTestClient((client) => client.query(`CREATE DATABASE "${database}"`));
-    await writeStory(database, "Written before the resets");
+    const direct = reaching(testServerUrl(), opened);
+    await direct.admin.query(`CREATE DATABASE "${database}"`);
+    const seeding = direct.pool(database);
+    pools.push(seeding);
+    await writeStory(seeding, "Written before the resets");
     await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
     const address = proxy.address();
     assert.ok(address !== null && typeof address === "object");
@@ -152,7 +152,7 @@ async function withFullDatabase<T>(during: (url: string, database: string) => Pr
   try {
     await createTestRole(lane, { createdb: true });
     await withTestClient((client) => client.query(`CREATE DATABASE "${database}" OWNER "${lane}"`));
-    await writeStory(database, "Written before the rush", lane);
+    await withTestClientAs(lane, (client) => writeStory(client, "Written before the rush"), database);
     await withTestClient((client) => client.query(`ALTER DATABASE "${database}" CONNECTION LIMIT 1`));
     return await during(as(lane), database);
   } finally {

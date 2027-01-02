@@ -11,11 +11,13 @@ WAIT_MIN=${WAIT_MIN:-150}
 POLL_SEC=${POLL_SEC:-60}
 HOST=storytree-host.service
 TIMERS="session-manager.timer stable-acceptance.timer factory-health.timer storytree-lag-box.timer"
+LAG_STOP=''
 
 as_user() { runuser -u "$U" -- "$@"; }
 log() { as_user sh -c 'printf "%s %s\n" "$(date -Is)" "$1" >> "$2"' _ "$*" "$LOG"; }
 user_ctl() { systemctl --user --machine="$U@.host" "$@" >/dev/null 2>&1; }
 ours_stop() { grep -q 'by planned-restart' "$STOP" 2>/dev/null; }
+lag_ticking() { ps -u "$U" -o pid=,args= | grep -Eq 'lag-box\.mjs tick( |$)'; }
 
 busy() {
   ps -u "$U" -o pid=,args= | awk '{
@@ -41,7 +43,14 @@ watcher_pid() {
 }
 
 undo() {
-  if ours_stop; then rm -f "$STOP"; log "undo: removed our pool-stop; the pool takes work again"; fi
+  if ours_stop; then
+    if [ -n "$LAG_STOP" ] && lag_ticking; then
+      as_user sh -c 'printf "%s\n" "$1" > "$2"' _ "$LAG_STOP" "$STOP"
+      log "undo: the lag window is still running; wrote its pool-stop back"
+    else
+      rm -f "$STOP"; log "undo: removed our pool-stop; the pool takes work again"
+    fi
+  fi
   rm -f "$MARK"
   user_ctl --no-block start $TIMERS
   user_ctl --no-block start "$HOST"
@@ -49,12 +58,19 @@ undo() {
 }
 
 drain() {
-  if [ -e "$STOP" ]; then
+  local held
+  held=$(cat "$STOP" 2>/dev/null)
+  case "$held" in 'lag:box window'*) LAG_STOP=$held ;; esac
+  if [ -e "$STOP" ] && [ -z "$LAG_STOP" ]; then
     log "drain: pool-stop was already there (paused by someone else); it stays after the boot"
   else
     as_user sh -c 'printf "paused %s by planned-restart\n" "$(date -Is)" > "$1"' _ "$STOP"
     as_user touch "$MARK"
-    log "drain: wrote pool-stop; the dispatcher starts nothing more"
+    if [ -n "$LAG_STOP" ]; then
+      log "drain: took over the lag window's pause ($LAG_STOP); the dispatcher starts nothing more"
+    else
+      log "drain: wrote pool-stop; the dispatcher starts nothing more"
+    fi
   fi
   trap 'log "drain: interrupted"; undo; exit 1' TERM INT
   user_ctl stop $TIMERS

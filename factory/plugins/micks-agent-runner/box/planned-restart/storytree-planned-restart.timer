@@ -3,7 +3,6 @@ Description=storytree: planned restart of the box, Sundays at 04:30 (the pool's 
 
 [Timer]
 OnCalendar=Sun *-*-* 04:30:00
-# A missed run (box off at 04:30) is not caught up later in the day.
 Persistent=false
 
 [Install]

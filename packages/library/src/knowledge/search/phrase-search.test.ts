@@ -15,8 +15,8 @@ async function exercise(knowledge: Knowledge, records: SchemaRecords): Promise<v
   }
   const story = await records.create("story", { title: phrase });
   const decision = await records.create("decision", { title: "Decision", text: phrase, status: "accepted" });
-  const arc = await records.create("arc", { title: "Arc", intent: phrase, endState: "Done" });
-  expected.push(story.id, decision.id, arc.id);
+  const capability = await records.create("capability", { title: "Capability", story: story.id, description: phrase, proposed: true });
+  expected.push(story.id, decision.id, capability.id);
   const edited = await records.create("definition", { term: "Edited", meaning: "Before" });
   await records.edit(edited.id, { meaning: phrase });
   expected.push(edited.id);

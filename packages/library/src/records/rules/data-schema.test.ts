@@ -9,7 +9,6 @@ import { BACKENDS, MINIMAL, schemaError, unknownType, untyped, type TableType } 
 import { withLibrary } from "../../testing/with-library.js";
 
 const FULL: { readonly [T in TableType]: FieldsOf<T> } = {
-  arc: { title: "Launch v1", description: "The first public release", stories: ["story-1", "story-2"], intent: "Ship sign-up", endState: "Visitors can sign up", parked: true },
   story: { title: "Visitor can sign up", description: "By email, with a confirmation link" },
   capability: {
     title: "Email form",
@@ -25,7 +24,6 @@ const FULL: { readonly [T in TableType]: FieldsOf<T> } = {
 };
 
 const EMPTIEST: { readonly [T in TableType]: FieldsOf<T> } = {
-  arc: { title: "A", description: "", stories: [], intent: "I", endState: "E" },
   story: { title: "S", description: "" },
   capability: { title: "C", story: "", description: "", dependsOn: [""], proposed: false },
   contract: { title: "K", capability: "", description: "" },
@@ -86,8 +84,8 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       ["story", { title: null }, "title"],
       ["story", { title: ["Visitor can sign up"] }, "title"],
       ["story", { ...MINIMAL.story, description: 7 }, "description"],
-      ["arc", { ...MINIMAL.arc, stories: "story-1" }, "stories"],
-      ["arc", { ...MINIMAL.arc, stories: ["story-1", 2] }, "stories"],
+      ["capability", { ...MINIMAL.capability, dependsOn: "capability-0" }, "dependsOn"],
+      ["capability", { ...MINIMAL.capability, dependsOn: ["capability-0", 2] }, "dependsOn"],
       ["capability", { ...MINIMAL.capability, story: ["story-1"] }, "story"],
       ["capability", { ...MINIMAL.capability, dependsOn: [null] }, "dependsOn"],
       ["contract", { ...MINIMAL.contract, capability: 5 }, "capability"],
@@ -103,8 +101,8 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     for (const [type, fields, field] of badlyFilled) {
       await assert.rejects(records.create(type, untyped(fields)), schemaError(type, [field]));
     }
-    await assert.rejects(records.create("arc", untyped({ ...MINIMAL.arc, stories: "story-1" })), (error) => error instanceof SchemaError && isDeepStrictEqual(error.lists, ["stories"]));
-    await assert.rejects(records.create("arc", untyped({ ...MINIMAL.arc, stories: ["story-1", 2] })), (error) => error instanceof SchemaError && isDeepStrictEqual(error.lists, []));
+    await assert.rejects(records.create("capability", untyped({ ...MINIMAL.capability, dependsOn: "capability-0" })), (error) => error instanceof SchemaError && isDeepStrictEqual(error.lists, ["dependsOn"]));
+    await assert.rejects(records.create("capability", untyped({ ...MINIMAL.capability, dependsOn: ["capability-0", 2] })), (error) => error instanceof SchemaError && isDeepStrictEqual(error.lists, []));
     assert.deepEqual(await transactions.history(), [], "none of them wrote anything");
 
     const saved = await records.create("story", { title: "Visitor can sign up", ...untitled }, { id: "story-1" });
@@ -272,7 +270,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
 
     assert.deepEqual(await records.get("story-today"), today);
-    assert.deepEqual(await records.list("arc"), []);
+    assert.deepEqual(await records.list("capability"), []);
     await records.retire("story-future", "written by a newer storytree");
     assert.deepEqual(await records.list("story"), [today]);
   }));
@@ -355,7 +353,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
         ["story", "description", () => records.create("story", { ...MINIMAL.story, description: text })],
         ["health", "node", () => records.create("health", { ...MINIMAL.health, node: text })],
         ["definition", "meaning", () => records.create("definition", { ...MINIMAL.definition, meaning: text })],
-        ["arc", "stories", () => records.create("arc", { ...MINIMAL.arc, stories: ["story-1", text] })],
+        ["capability", "dependsOn", () => records.create("capability", { ...MINIMAL.capability, dependsOn: ["capability-0", text] })],
         ["story", "description", () => records.edit("story-1", { description: text })],
       ];
       for (const [type, field, attempt] of attempts) {

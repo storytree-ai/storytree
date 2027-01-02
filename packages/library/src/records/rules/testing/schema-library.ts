@@ -48,10 +48,9 @@ const postgres: Backend = {
 
 export const BACKENDS: readonly Backend[] = [memory, postgres];
 
-export type TableType = "arc" | "story" | "capability" | "contract" | "health" | "decision" | "definition";
+export type TableType = "story" | "capability" | "contract" | "health" | "decision" | "definition";
 
 export const MINIMAL: { readonly [T in TableType]: FieldsOf<T> } = {
-  arc: { title: "Launch v1", intent: "Ship sign-up", endState: "Visitors can sign up" },
   story: { title: "Visitor can sign up" },
   capability: { title: "Email form", story: "story-1", proposed: true },
   contract: { title: "Rejects a bad email", capability: "capability-1" },

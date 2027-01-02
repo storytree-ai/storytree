@@ -84,8 +84,8 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     await laterThan(definition);
     const pricing = await knowledge.defineTerm({ term: "Delivery", meaning: "The pricing page needs a rewrite" });
     await records.create("story", { title: "Mailgun webhook", description: "Verified domain events" });
-    await records.create("capability", { title: "Mailgun webhook receiver", story: story.id, proposed: true });
-    await records.create("arc", { title: "Mailgun migration", intent: "An intent", endState: "An end state" });
+    const receiver = await records.create("capability", { title: "Mailgun webhook receiver", story: story.id, proposed: true });
+    await records.create("contract", { title: "Mailgun migration", capability: receiver.id });
 
     const searches: [query: string, found: Note[]][] = [
       ["mailgun", [memory, decision]],

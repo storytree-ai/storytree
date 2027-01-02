@@ -15,6 +15,7 @@ import { MemoryTransactions, SchemaRecords } from "../../records/index.js";
 import { testServerUrl, uniqueProjectName, withLibrary } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { Knowledge, type HeldClaim, type NoteRead } from "../index.js";
+import { stub } from "../../testing/reading-kinds.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { refuseStaleEdit } from "./stale-edit.js";
 
@@ -190,6 +191,7 @@ test("6.38 · The open tool gives a stored record of a story kind no handed stor
 });
 
 test("6.39 · library exact and the find_text tool list every live record holding a phrase exactly, each with its id, kind, title and the fields that hold it, following the cursor to the end", async (t) => {
+  t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -214,28 +216,27 @@ test("6.39 · library exact and the find_text tool list every live record holdin
 
   const link = "README.md#keys";
   const term = await library.defineTerm({ term: "Keys", meaning: `See ${link} for the keys.` });
-  const arc = await library.createArc({ title: "Docs", intent: "Move headings", endState: "Links work" });
-  const increment = await library.addIncrement({ arc: arc.id, title: `Repoint ${link}`, objective: "Repoint", body: `Every ${link} moves.` });
+  const filed = await fileSlip(library, `Repoint ${link}`, { description: "Repoint", detail: `Every ${link} moves.` });
   await library.defineTerm({ term: "Other case", meaning: "See readme.md#keys." });
   const stories = [];
   for (let n = 0; n < 101; n += 1) stories.push(await library.addStory({ title: `Story ${n} at ${link}` }));
-  const every = [term.id, increment.id, ...stories.map((story) => story.id)];
+  const every = [term.id, filed.id, ...stories.map((story) => story.id)];
 
   const listed = await exact.act({ phrase: [link], kind: [], field: [] }, context, WORDS);
   assert.match(listed.text, /^103 records hold "README\.md#keys" exactly:/);
   for (const id of every) assert.ok(listed.text.includes(id), `${id} is listed`);
   assert.match(listed.text, new RegExp(`${term.id}  \\[definition\\]  Keys  \\(meaning\\)`), "a record's line names the field that holds it");
-  assert.match(listed.text, new RegExp(`${increment.id}  \\[increment\\]  Repoint README\\.md#keys  \\(body, title\\)`));
+  assert.match(listed.text, new RegExp(`${filed.id}  \\[slip.*\\]  Repoint README\\.md#keys  \\(detail, title\\)`));
 
-  const titled = await exact.act({ phrase: [link], kind: ["increment", "definition"], field: ["title"] }, context, WORDS);
+  const titled = await exact.act({ phrase: [link], kind: ["slip", "definition"], field: ["title"] }, context, WORDS);
   assert.match(titled.text, /^1 record holds "README\.md#keys" exactly:/);
-  assert.ok(titled.text.includes(increment.id) && !titled.text.includes(term.id), "kinds and fields narrow the sweep");
+  assert.ok(titled.text.includes(filed.id) && !titled.text.includes(term.id), "kinds and fields narrow the sweep");
   assert.match((await exact.act({ phrase: ["no such words"], kind: [], field: [] }, context, WORDS)).text, /^No record holds "no such words" exactly\./);
   await assert.rejects(exact.act({ phrase: ["README.md", "#keys"], kind: [], field: [] }, context, WORDS), (error: unknown) => error instanceof VerbRefusal && /one argument/.test(error.message), "a phrase the shell split is refused, not joined");
 
   const found = await findText.act({ phrase: link, kinds: [], fields: [] }, context, WORDS);
   assert.deepEqual((found.data as { records: { id: string }[] }).records.map((record) => record.id).sort(), [...every].sort(), "the tool follows the cursor too");
-  assert.deepEqual((found.data as { records: { id: string; fields: string[] }[] }).records.find((record) => record.id === increment.id)?.fields, ["body", "title"]);
+  assert.deepEqual((found.data as { records: { id: string; fields: string[] }[] }).records.find((record) => record.id === filed.id)?.fields, ["detail", "title"]);
   assert.equal(reads.length, 103, "each record the tool shows is a peek");
   assert.ok(reads.every((read) => read.found === "search" && read.read === "peek"));
 });
@@ -328,7 +329,7 @@ test("6.41 · The open tool opens a contract on an edge whole, as it does a capa
 });
 
 test("6.42 · library search and search_notes give current state unless told: --history (history) brings back superseded decisions and records of a kind that keeps history, --kind (kinds) ranks only the kinds named, a kind that declares a state shows it in the search line, an unknown kind is refused as misuse, and a narrowed decision's line names the decision that narrows it", async (t) => {
-  t.after(useStoryKinds([slip]));
+  t.after(useStoryKinds([slip, stub]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -367,64 +368,12 @@ test("6.42 · library search and search_notes give current state unless told: --
   assert.ok(slips.includes(kept.id) && !slips.includes(narrowed.id), slips);
   assert.match(slips, new RegExp(`${kept.id}  \\[slip: open\\]  Mapped islands are not grey`), "a kind that declares a state shows it beside the kind");
   assert.match(all, new RegExp(`${narrowed.id}  \\[decision\\]  Mapped is brown`), "a kind with no state shows only its kind");
-  await assert.rejects(command({ kind: ["question"] }), (error: unknown) => error instanceof VerbRefusal && /question is not a kind a search ranks/.test(error.message));
+  await assert.rejects(command({ kind: ["stub"] }), (error: unknown) => error instanceof VerbRefusal && /stub is not a kind a search ranks/.test(error.message));
 
   assert.deepEqual(new Set((await tool({})).map(({ id }) => id)), new Set([narrowed.id, narrowing.id, (await library.decision(old.id))!.supersededBy[0]]));
   assert.deepEqual((await tool({})).find(({ id }) => id === narrowed.id)?.narrowedBy, [{ id: narrowing.id, number: narrowing.fields.number }]);
   assert.ok((await tool({ history: true })).some(({ id }) => id === kept.id));
   assert.deepEqual((await tool({ kinds: ["slip"] })).map(({ id }) => id), [kept.id]);
-});
-
-test("6.43 · The open tool reads a question with an Evidence line naming each record it links by title, after Holding, or as no longer live once retired, and none when it links nothing", async (t) => {
-  const storytree = await connect({ url: testServerUrl() });
-  const project = uniqueProjectName();
-  t.after(async () => {
-    try {
-      await storytree.dropProject(project);
-    } finally {
-      await storytree.close();
-    }
-  });
-  const library = await storytree.openProject(project);
-  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")!;
-  const context: NoteToolContext = {
-    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
-    claims: async () => [],
-    notesRead: async () => [],
-    recordReads: async () => undefined,
-    presenterOf: async () => undefined,
-  };
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const research = await library.recordDecision({ status: "accepted", title: "Mailgun's API is the simplest", text: "Measured." });
-  const ask = { arc: arc.id, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" };
-  const question = await library.raiseQuestion({ ...ask, links: [research.id] });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps.", heldOn: [question.id] });
-
-  const opened = await open.act({ id: question.id }, context, WORDS);
-  assert.match(opened.text, new RegExp(`Holding: ${increment.id}\\nEvidence: Mailgun's API is the simplest \\[${research.id}\\]$`));
-  const plain = await library.raiseQuestion(ask);
-  assert.doesNotMatch((await open.act({ id: plain.id }, context, WORDS)).text, /Evidence/);
-  await library.retire(research.id, "overtaken");
-  assert.match((await open.act({ id: question.id }, context, WORDS)).text, new RegExp(`Evidence: ${research.id} \\(no longer live\\)$`), "a link whose record was retired says so");
-});
-
-test("6.63 · The open tool given a live increment's id, open or closed, refuses it as an increment, naming `storytree library read <id>`; an id nothing has is still refused as not in the project", async (t) => {
-  const { library, context } = await blankNoteWriter(t);
-  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")!;
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const queued = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps." });
-  const closed = await library.addIncrement({ arc: arc.id, title: "Sign-up page", objective: "Build it", body: "Steps." });
-  await library.closeIncrement(closed.id, { pr: "#1", disposition: "landed" });
-  const refusal = (id: string): Promise<string> => open.act({ id }, context, WORDS).then(
-    (answer) => assert.fail(`open answered for ${id}: ${answer.text}`),
-    (error: unknown) => {
-      assert.ok(error instanceof VerbRefusal, String(error));
-      return error.message;
-    },
-  );
-
-  for (const { id } of [queued, closed]) assert.match(await refusal(id), new RegExp(`${id} is an increment\\b.*\`storytree library read ${id}\``));
-  assert.equal(await refusal("increment_000000000000"), `Nothing in project "${library.name}" has the id increment_000000000000.`);
 });
 
 test("6.51 · write_note refuses non-empty fields on a decision or definition, naming the direct arguments and writing nothing", async (t) => {

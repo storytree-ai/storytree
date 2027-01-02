@@ -118,8 +118,8 @@ async function laneReportHealth(lanesDir, now) {
   const concerns = [], details = [];
   let note = "";
   if (reports?.state === "no-key") {
-    details.push("lane reports: not collected, no reader's key on this machine");
-    note = ", lane reports not collected (no reader's key)";
+    details.push("lane reports: not collected, no Google login key on this machine");
+    note = ", lane reports not collected (no Google login key)";
   } else if (reports?.state === "failing") {
     concerns.push(`lane reports not collected since ${reports.since} (${ago(now - Date.parse(reports.since))} ago): ${reports.why}`);
   } else if (reports?.state === "working") {

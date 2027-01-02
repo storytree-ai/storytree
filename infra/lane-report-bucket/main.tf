@@ -85,7 +85,7 @@ resource "google_storage_bucket" "lane_reports" {
 resource "google_service_account" "lane_report_writer" {
   account_id   = "storytree-lane-report-writer"
   display_name = "storytree 0.3 cloud lanes: add lane reports, nothing else"
-  description  = "Its key sits in the cloud environment, where anyone using it can read it, so it can only create objects in the lane-report bucket (ADR-1628 D4)."
+  description  = "Its key is a network secret on the claude.ai cloud environment, which sessions use but cannot read. It can only create objects in the lane-report bucket (ADR-1628 D4, ADR-1663 D1)."
 }
 
 resource "google_storage_bucket_iam_member" "lane_report_writer" {
@@ -94,16 +94,10 @@ resource "google_storage_bucket_iam_member" "lane_report_writer" {
   member = "serviceAccount:${google_service_account.lane_report_writer.email}"
 }
 
-resource "google_service_account" "lane_report_reader" {
-  account_id   = "storytree-lane-report-reader"
-  display_name = "storytree 0.3 Mint box: read lane reports, nothing else"
-  description  = "The collector's account: it lists and reads objects in the lane-report bucket alone. The box's other accounts do not reach this bucket."
-}
-
-resource "google_storage_bucket_iam_member" "lane_report_reader" {
+resource "google_storage_bucket_iam_member" "mint_box_reader" {
   bucket = google_storage_bucket.lane_reports.name
   role   = "roles/storage.objectViewer"
-  member = "serviceAccount:${google_service_account.lane_report_reader.email}"
+  member = "serviceAccount:storytree-mint@${var.project_id}.iam.gserviceaccount.com"
 }
 
 resource "google_project_service" "budgets" {
@@ -147,10 +141,5 @@ output "LANE_REPORT_BUCKET" {
 
 output "LANE_REPORT_WRITER_ACCOUNT" {
   value       = google_service_account.lane_report_writer.email
-  description = "The account whose key goes to the cloud environment."
-}
-
-output "LANE_REPORT_READER_ACCOUNT" {
-  value       = google_service_account.lane_report_reader.email
-  description = "The account whose key stays on the Mint box."
+  description = "The account whose key becomes the cloud environment's network secret."
 }

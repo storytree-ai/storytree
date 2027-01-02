@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, verify } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -17,8 +17,8 @@ const NOW = Date.parse("2026-12-27T10:04:05.678Z");
 const INCREMENT = "increment_5bda12cc22cb";
 const SESSION = "c69d4b7b-67ee-5d2f-9cb6-3b95bbbe0780";
 const BUCKET = "example-project-lane-reports";
-const SCOPE = "https://www.googleapis.com/auth/devstorage.read_write";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const UPLOAD = `https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o`;
 const ACCESS = "ya29.c.c0ASRK0GZl4nE7pQvT2sX9yH3mB8dF1jL6wR5uA0kC4oV7iN2eG9tY";
 const EMAIL = "storytree-lane-report-writer@example-project.iam.gserviceaccount.com";
 const KEY_ID = "9f1c2e7a5b3d4068a1c9e2f4b6d8a0c1e3f5a7b9";
@@ -28,13 +28,13 @@ const PASSWORD = "hunter2".repeat(2);
 const armour = (edge) => `-----${edge} PRIVATE KEY-----`;
 const databaseLink = (password) => `postgres://storytree:${password}@db.internal:5432/storytree`;
 
-const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+const { privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
   publicKeyEncoding: { type: "spki", format: "pem" },
   privateKeyEncoding: { type: "pkcs8", format: "pem" },
 });
 const KEY_BODY = privateKey.trim().split("\n").slice(1, -1).join("");
-const keyJson = (change = {}) => JSON.stringify({ type: "service_account", project_id: "example-project", private_key_id: KEY_ID, private_key: privateKey, client_email: EMAIL, token_uri: TOKEN_URL, ...change }, null, 2);
+const keyJson = () => JSON.stringify({ type: "service_account", project_id: "example-project", private_key_id: KEY_ID, private_key: privateKey, client_email: EMAIL, token_uri: TOKEN_URL }, null, 2);
 const base64 = (text) => Buffer.from(text).toString("base64");
 const SECRET = base64(keyJson());
 
@@ -51,7 +51,7 @@ async function fileOf(dir, name, text) {
 }
 
 function laneEnv(t, vars = {}) {
-  const set = { STORYTREE_LANE_REPORT_BUCKET: BUCKET, STORYTREE_LANE_REPORT_SECRET: SECRET, CLAUDE_CODE_SESSION_ID: SESSION, ...vars };
+  const set = { STORYTREE_LANE_REPORT_BUCKET: BUCKET, STORYTREE_LANE_REPORT_SECRET: undefined, CLAUDE_CODE_SESSION_ID: SESSION, ...vars };
   const put = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
   const before = Object.keys(set).map((name) => [name, process.env[name]]);
   for (const [name, value] of Object.entries(set)) put(name, value);
@@ -62,14 +62,14 @@ const answer = (status, body) => new Response(typeof body === "string" ? body : 
 const granted = () => answer(200, { access_token: ACCESS, expires_in: 3599, token_type: "Bearer" });
 const stored = (sent) => answer(200, { kind: "storage#object", bucket: BUCKET, name: sent.url.searchParams.get("name") });
 
-function google({ token = granted, upload = stored } = {}) {
+function google({ upload = stored } = {}) {
   const sent = [];
   const fetch = async (input, init) => {
     const request = new Request(input, init);
     const one = { url: new URL(request.url), method: request.method, headers: request.headers, body: await request.text(), signal: init?.signal };
     sent.push(one);
-    if (one.method === "POST" && one.url.href === TOKEN_URL) return token(one);
-    if (one.method === "POST" && one.url.origin === "https://storage.googleapis.com" && one.url.pathname === `/upload/storage/v1/b/${BUCKET}/o`) return upload(one);
+    if (one.method === "POST" && one.url.href === TOKEN_URL) return granted();
+    if (one.method === "POST" && `${one.url.origin}${one.url.pathname}` === UPLOAD) return upload(one);
     return answer(404, { error: "no such address" });
   };
   return { fetch, sent };
@@ -94,13 +94,15 @@ async function run(args, api = google()) {
 const args = ({ increment = INCREMENT, cause = "the library cannot be reached", error = "connect ECONNREFUSED", doing = "building the increment" } = {}) =>
   ["--increment", increment, "--cause", cause, "--error", error, "--doing", doing];
 
+const asked = (done) => done.sent.map((one) => `${one.method} ${one.url.origin}${one.url.pathname}`);
+
 function oneLine(done, name) {
   assert.equal(done.lines.length, 1, `${name}: ${done.text}`);
   assert.ok(done.text.trim() && !done.text.includes("\n"), `${name}: one line, not empty: ${JSON.stringify(done.text)}`);
 }
 
-test("3.63 · lane-report signs in with the key for the storage read-write scope only and uploads one JSON report of the six fields, the texts whole from their files, then prints one line naming the file and exits 0", async (t) => {
-  laneEnv(t);
+test("3.63 · lane-report's only request is an upload to storage.googleapis.com with no Authorization header, even with STORYTREE_LANE_REPORT_SECRET set: one JSON report of the six fields, the texts whole from their files, then one line naming the file and exit 0", async (t) => {
+  laneEnv(t, { STORYTREE_LANE_REPORT_SECRET: SECRET });
   const dir = await folder(t);
   const error = `${Array.from({ length: 6000 }, (_, at) => `    at step ${at} — connect ECONNREFUSED 10.0.0.${at % 250}:443`).join("\n")}\nthe last line of the error\n`;
   const doing = "building packages/agent-pool\n  waiting on the code review\n";
@@ -108,23 +110,9 @@ test("3.63 · lane-report signs in with the key for the storage read-write scope
   const done = await run(args({ cause, error: await fileOf(dir, "error.txt", error), doing: await fileOf(dir, "doing.txt", doing) }));
 
   assert.equal(done.code, 0, done.text);
-  assert.deepEqual(done.sent.map((one) => `${one.method} ${one.url.origin}${one.url.pathname}`), [`POST ${TOKEN_URL}`, `POST https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o`]);
-  const [signIn, upload] = done.sent;
-
-  assert.match(signIn.headers.get("content-type"), /^application\/x-www-form-urlencoded/);
-  const form = new URLSearchParams(signIn.body);
-  assert.equal(form.get("grant_type"), "urn:ietf:params:oauth:grant-type:jwt-bearer");
-  const [header, claims, signature] = String(form.get("assertion")).split(".");
-  const read = (part) => JSON.parse(Buffer.from(part, "base64url"));
-  assert.equal(read(header).alg, "RS256");
-  assert.ok(verify("RSA-SHA256", Buffer.from(`${header}.${claims}`), publicKey, Buffer.from(signature, "base64url")), "signed by the lanes' key");
-  const { iss, scope, aud, iat, exp } = read(claims);
-  assert.deepEqual({ iss, scope, aud }, { iss: EMAIL, scope: SCOPE, aud: TOKEN_URL });
-  const second = Math.floor(NOW / 1000);
-  assert.ok(Number.isInteger(iat) && iat <= second && iat > second - 300, `issued at the injected time: ${iat}`);
-  assert.ok(Number.isInteger(exp) && exp > second && exp - iat <= 3600, `expires within Google's hour: ${exp}`);
-
-  assert.equal(upload.headers.get("authorization"), `Bearer ${ACCESS}`);
+  assert.deepEqual(asked(done), [`POST ${UPLOAD}`]);
+  const [upload] = done.sent;
+  assert.equal(upload.headers.get("authorization"), null);
   assert.match(upload.headers.get("content-type"), /^application\/json/);
   assert.equal(upload.url.searchParams.get("uploadType"), "media");
   const name = upload.url.searchParams.get("name");
@@ -142,63 +130,76 @@ test("3.63 · each of cause, error and doing may be given as text or as @file, a
   for (let at = 0; at < 2; at++) {
     const done = await run(given);
     assert.equal(done.code, 0, done.text);
-    assert.deepEqual(JSON.parse(done.sent[1].body), { increment: INCREMENT, session: null, time: "2026-12-27T10:04:05.678Z", cause: "the hour is over: the library cannot be reached", error: "library.storytree.dev answered HTTP 502", doing: "running the gate" });
-    names.push(done.sent[1].url.searchParams.get("name"));
+    assert.deepEqual(asked(done), [`POST ${UPLOAD}`]);
+    assert.deepEqual(JSON.parse(done.sent[0].body), { increment: INCREMENT, session: null, time: "2026-12-27T10:04:05.678Z", cause: "the hour is over: the library cannot be reached", error: "library.storytree.dev answered HTTP 502", doing: "running the gate" });
+    names.push(done.sent[0].url.searchParams.get("name"));
     assert.match(names[at], NAME);
   }
   assert.notEqual(names[0], names[1]);
 });
 
-test("3.63 · with the bucket or the key unset or empty, lane-report sends nothing and names the variable in one line, exit 1", async (t) => {
-  for (const variable of ["STORYTREE_LANE_REPORT_BUCKET", "STORYTREE_LANE_REPORT_SECRET"]) {
-    for (const value of [undefined, ""]) {
-      laneEnv(t, { STORYTREE_LANE_REPORT_BUCKET: BUCKET, STORYTREE_LANE_REPORT_SECRET: SECRET, [variable]: value });
-      const done = await run(args());
-      assert.equal(done.code, 1, `${variable}=${value}: ${done.text}`);
-      oneLine(done, variable);
-      assert.ok(done.text.includes(variable), done.text);
-      assert.deepEqual(done.sent, [], variable);
-    }
-  }
-});
-
-test("3.63 · a key that cannot be read, a refused sign-in or upload (with its HTTP status) and a Google that cannot be reached each print one line saying which and exit 1, with nothing thrown", async (t) => {
-  const unreadable = [
-    ["not base64", "%%% not base64 %%%"],
-    ["not JSON", base64("not a key at all")],
-    ["no private key", base64(keyJson({ private_key: undefined }))],
-    ["no usable private key", base64(keyJson({ private_key: `${armour("BEGIN")}\nAAAA\n${armour("END")}\n` }))],
-  ];
-  for (const [name, secret] of unreadable) {
-    laneEnv(t, { STORYTREE_LANE_REPORT_SECRET: secret });
+test("3.63 · with the bucket's variable unset or empty, lane-report sends nothing and names the variable in one line, exit 1", async (t) => {
+  for (const value of [undefined, ""]) {
+    laneEnv(t, { STORYTREE_LANE_REPORT_BUCKET: value });
     const done = await run(args());
-    assert.equal(done.code, 1, `${name}: ${done.text}`);
-    oneLine(done, name);
-    assert.match(done.text, /key/i, name);
-    assert.deepEqual(done.sent, [], name);
-  }
-
-  laneEnv(t);
-  const unreachable = () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 142.250.70.171:443"), { code: "ECONNREFUSED" }) }); };
-  const cases = [
-    ["sign-in refused 400", { token: () => answer(400, { error: "invalid_grant" }) }, /\b400\b/, 1],
-    ["sign-in refused 401", { token: () => answer(401, { error: "invalid_client" }) }, /\b401\b/, 1],
-    ["sign-in answered with no token", { token: () => answer(200, {}) }, /sign|token/i, 1],
-    ["upload refused 403", { upload: () => answer(403, { error: { code: 403 } }) }, /\b403\b/, 2],
-    ["upload refused 503", { upload: () => answer(503, "<html>unavailable</html>") }, /\b503\b/, 2],
-    ["sign-in unreachable", { token: unreachable }, /reach|connect|network/i, 1],
-    ["upload unreachable", { upload: unreachable }, /reach|connect|network/i, 2],
-  ];
-  for (const [name, stand, says, requests] of cases) {
-    const done = await run(args(), google(stand));
-    assert.equal(done.code, 1, `${name}: ${done.text}`);
-    oneLine(done, name);
-    assert.match(done.text, says, name);
-    assert.equal(done.sent.length, requests, `${name}: ${done.sent.map((one) => one.url.pathname).join(" ")}`);
+    assert.equal(done.code, 1, `${value}: ${done.text}`);
+    oneLine(done, String(value));
+    assert.ok(done.text.includes("STORYTREE_LANE_REPORT_BUCKET"), done.text);
+    assert.deepEqual(done.sent, [], String(value));
   }
 });
 
-test("3.63 · a sign-in or upload with no answer is waited on for 30 seconds and then given up in one line, exit 1", async (t) => {
+const refused = (status, body = "", statusText = "") => () => new Response(body, { status, statusText });
+
+async function notSent(name, upload) {
+  const done = await run(args(), google({ upload }));
+  assert.equal(done.code, 1, `${name}: ${done.text}`);
+  oneLine(done, name);
+  assert.deepEqual(asked(done), [`POST ${UPLOAD}`], `${name}: ${done.text}`);
+  return done.text;
+}
+
+test("3.63 · an upload refused 401 or 403 says the status and points at the network secret in one line, exit 1", async (t) => {
+  laneEnv(t);
+  for (const status of [401, 403]) {
+    const said = await notSent(String(status), refused(status, JSON.stringify({ error: { code: status } })));
+    assert.match(said, new RegExp(`\\b${status}\\b`));
+    assert.match(said, /network secret/i, String(status));
+  }
+});
+
+test("3.63 · an HTTP 502 whose reason, in its body or its status text, begins \"injection failed\" says the proxy could not add the sign-in and points at the network secret, exit 1", async (t) => {
+  laneEnv(t);
+  const reason = 'injection failed ("storytree lane reports")';
+  for (const [name, upload] of [["the reason as the body", refused(502, `${reason}\n`, "Bad Gateway")], ["the reason as the status text", refused(502, "", reason)]]) {
+    const said = await notSent(name, upload);
+    assert.match(said, /proxy could not add the sign-in/i, name);
+    assert.match(said, /network secret/i, name);
+  }
+});
+
+test("3.63 · any other refusal of the upload gives its HTTP status and not the network secret, and a Google that cannot be reached says so, each in one line, exit 1", async (t) => {
+  laneEnv(t);
+  const cases = [
+    ["400", 400, refused(400, JSON.stringify({ error: { code: 400 } }))],
+    ["404", 404, refused(404, JSON.stringify({ error: { code: 404 } }))],
+    ["503", 503, refused(503, "<html>unavailable</html>")],
+    ["an ordinary 502", 502, refused(502, "<html>502 Bad Gateway</html>", "Bad Gateway")],
+    ["a 502 that mentions a failed injection further on", 502, refused(502, "upstream said: injection failed", "Bad Gateway")],
+    ["a 503 whose reason begins injection failed", 503, refused(503, 'injection failed ("storytree lane reports")', "Service Unavailable")],
+  ];
+  for (const [name, status, upload] of cases) {
+    const said = await notSent(name, upload);
+    assert.match(said, new RegExp(`\\b${status}\\b`), name);
+    assert.doesNotMatch(said, /network secret|could not add/i, name);
+  }
+  const unreachable = () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 142.250.70.171:443"), { code: "ECONNREFUSED" }) }); };
+  const said = await notSent("unreachable", unreachable);
+  assert.match(said, /reach|connect|network/i);
+  assert.doesNotMatch(said, /network secret|could not add/i);
+});
+
+test("3.63 · an upload with no answer is waited on for 30 seconds and then given up in one line, exit 1", async (t) => {
   laneEnv(t);
   await load();
   const turns = async () => { for (let at = 0; at < 5; at++) await new Promise(setImmediate); };
@@ -210,24 +211,22 @@ test("3.63 · a sign-in or upload with no answer is waited on for 30 seconds and
       setTimeout(() => controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")), ms);
       return controller.signal;
     });
-    for (const hung of ["token", "upload"]) {
-      let called;
-      const asked = new Promise((go) => { called = go; });
-      const api = google({ [hung]: (sent) => new Promise((_, reject) => { sent.signal?.addEventListener("abort", () => reject(sent.signal.reason)); called(); }) });
-      let done;
-      const running = run(args(), api).then((result) => { done = result; });
-      await Promise.race([asked, running]);
-      assert.equal(done, undefined, `${hung}: ended before Google was asked or without waiting: ${done?.text}`);
-      t.mock.timers.tick(29_999);
-      await turns();
-      assert.equal(done, undefined, `${hung}: given up before 30 seconds: ${done?.text}`);
-      t.mock.timers.tick(1);
-      await turns();
-      assert.ok(done, `${hung}: still waiting after 30 seconds`);
-      assert.equal(done.code, 1, `${hung}: ${done.text}`);
-      oneLine(done, hung);
-      assert.match(done.text, /reach|answer|tim(e|ed) ?out|30/i, hung);
-    }
+    let called;
+    const uploading = new Promise((go) => { called = go; });
+    const api = google({ upload: (sent) => new Promise((_, reject) => { sent.signal?.addEventListener("abort", () => reject(sent.signal.reason)); called(); }) });
+    let done;
+    const running = run(args(), api).then((result) => { done = result; });
+    await Promise.race([uploading, running]);
+    assert.equal(done, undefined, `ended before Google was asked or without waiting: ${done?.text}`);
+    t.mock.timers.tick(29_999);
+    await turns();
+    assert.equal(done, undefined, `given up before 30 seconds: ${done?.text}`);
+    t.mock.timers.tick(1);
+    await turns();
+    assert.ok(done, "still waiting after 30 seconds");
+    assert.equal(done.code, 1, done.text);
+    oneLine(done, "a hung upload");
+    assert.match(done.text, /reach|answer|tim(e|ed) ?out|30/i);
   } finally {
     t.mock.timers.reset();
     syncBuiltinESMExports();
@@ -287,11 +286,11 @@ net.Socket.prototype.connect = function (...args) {
   return { done, direct };
 }
 
-test("3.63 · run as a program it asks Google through the HTTPS_PROXY the environment names and nothing else, never the library, and a refusing proxy gets one line and exit 1", async (t) => {
+test("3.63 · run as a program it asks storage.googleapis.com through the HTTPS_PROXY the environment names and nothing else, no sign-in host and never the library, and a refusing proxy gets one line and exit 1", async (t) => {
   const dir = await folder(t);
-  const asked = [];
-  const proxy = createServer((request, response) => { asked.push(request.url); response.writeHead(403).end(); });
-  proxy.on("connect", (request, socket) => { asked.push(request.url); socket.on("error", () => {}); socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); });
+  const through = [];
+  const proxy = createServer((request, response) => { through.push(request.url); response.writeHead(403).end(); });
+  proxy.on("connect", (request, socket) => { through.push(request.url); socket.on("error", () => {}); socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); });
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
   t.after(() => proxy.close());
@@ -299,7 +298,7 @@ test("3.63 · run as a program it asks Google through the HTTPS_PROXY the enviro
 
   const { done, direct } = await program(dir, `http://127.0.0.1:${port}`, port);
 
-  assert.deepEqual(asked, ["oauth2.googleapis.com:443"], done.text);
+  assert.deepEqual(through, ["storage.googleapis.com:443"], done.text);
   assert.equal(await readFile(direct, "utf8"), "", `nothing connected around the proxy: ${done.text}`);
   assert.equal(done.code, 1, done.text);
   assert.equal(done.stderr, "", done.text);
@@ -318,7 +317,7 @@ test("3.63 · run as a program with a proxy address that cannot be read it print
   assert.equal(await readFile(direct, "utf8"), "", `nothing connected: ${done.text}`);
 });
 
-test("3.64 · a known secret shape or the value of a secret variable, the lanes' key in base64 or its private key, is replaced by the scrubber's marker in cause, error and doing before sending, and the rest is unchanged", async (t) => {
+test("3.64 · a known secret shape or the value of a secret variable is replaced by the scrubber's marker in cause, error and doing before sending, and the rest is unchanged", async (t) => {
   const token = "plain value 8891 zz/q+only-the-environment-knows";
   const access = "cf-5b1e9d0c77aa42f6";
   laneEnv(t, { LANE_TEST_API_TOKEN: token, CF_ACCESS_CLIENT_SECRET: access });
@@ -326,7 +325,6 @@ test("3.64 · a known secret shape or the value of a secret variable, the lanes'
   const apiKey = `sk-ant-api03-${"A1b2C3d4".repeat(5)}`;
   const bearer = "q7Wm2Lx9Tn4Rb8Vc1Yd6Kf3Hs0Jg5Pz";
   const planted = [
-    { secret: SECRET, marker: "[scrubbed: value of STORYTREE_LANE_REPORT_SECRET]" },
     { secret: token, marker: "[scrubbed: value of LANE_TEST_API_TOKEN]" },
     { secret: access, marker: "[scrubbed: value of CF_ACCESS_CLIENT_SECRET]" },
     { secret: apiKey, marker: "[scrubbed: API key]" },
@@ -343,48 +341,38 @@ test("3.64 · a known secret shape or the value of a secret variable, the lanes'
   }));
 
   assert.equal(done.code, 0, done.text);
-  const upload = done.sent[1];
+  const [upload] = done.sent;
   const report = JSON.parse(upload.body);
   assert.equal(report.cause, lineOf("marker"));
   assert.equal(report.error, blockOf("marker", "[scrubbed: private key]"));
   assert.equal(report.doing, blockOf("marker", "[scrubbed: private key]"));
-  for (const secret of [SECRET, token, access, apiKey, bearer, "hunter2", KEY_BODY.slice(0, 40), KEY_BODY.slice(-40)]) {
+  for (const secret of [token, access, apiKey, bearer, "hunter2", KEY_BODY.slice(0, 40), KEY_BODY.slice(-40)]) {
     assert.ok(!upload.body.includes(secret), `the upload holds ${secret.slice(0, 12)}`);
     assert.ok(!upload.url.href.includes(secret), `the file's address holds ${secret.slice(0, 12)}`);
     assert.ok(!done.text.includes(secret), `the line holds ${secret.slice(0, 12)}: ${done.text}`);
   }
 });
 
-test("3.64 · whatever fails, the one line lane-report prints holds no part of the key's base64 value or decoded JSON and not the sign-in's access token", async (t) => {
-  const echo = (sent) => `${sent.headers.get("authorization")} ${sent.body} ${SECRET} ${privateKey} ${KEY_ID} ${EMAIL} ${ACCESS}`;
-  const failed = (sent) => { throw new TypeError(`fetch failed sending ${echo(sent)}`, { cause: new Error(echo(sent)) }); };
-  const keys = [
-    ["the JSON itself, not in base64", keyJson()],
-    ["the private key itself, not in base64", privateKey],
-    ["base64 of the private key, not JSON", base64(privateKey)],
-    ["base64 of the private key's body, not JSON", base64(KEY_BODY)],
-    ["base64 of the JSON cut short", base64(keyJson().slice(0, 900))],
-    ["a private key that is a list of its lines", base64(keyJson({ private_key: privateKey.split("\n") }))],
-    ["a private key with its type changed", base64(keyJson({ private_key: privateKey.replaceAll("PRIVATE KEY", "EC PRIVATE KEY") }))],
-  ].map(([name, secret]) => [name, secret, {}]);
+test("3.64 · whatever fails, the one line lane-report prints repeats nothing of the answer or error, whether it echoes what was sent or names a credential", async (t) => {
+  laneEnv(t);
+  const named = `zz-connection-name ${ACCESS} ${EMAIL} ${KEY_ID}`;
+  const echo = (sent) => `${named} ${sent.url.href} ${sent.body}`;
+  const body = (status, lead = "") => (sent) => new Response(`${lead}${echo(sent)} ${armour("BEGIN")}`, { status });
+  const phrase = (status, lead = "") => (sent) => new Response("", { status, statusText: `${lead}${named} ${sent.body}` });
+  const injection = 'injection failed ("zz-connection-name") ';
+  const failed = (sent) => { throw new TypeError(`fetch failed sending ${echo(sent)}`, { cause: Object.assign(new Error(echo(sent)), { code: "zz-code" }) }); };
   const answers = [
-    ["a refused sign-in repeating what was sent", { token: (sent) => answer(401, { error: "invalid_grant", error_description: echo(sent) }) }],
-    ["a sign-in answered with no JSON", { token: (sent) => answer(200, `${privateKey} ${echo(sent)}`) }],
-    ["a refused upload repeating what was sent", { upload: (sent) => answer(403, { error: { message: echo(sent) } }) }],
-    ["a network failure at sign-in", { token: failed }],
-    ["a network failure at upload", { upload: failed }],
-  ].map(([name, stand]) => [name, SECRET, stand]);
+    ...[401, 403, 404, 502, 503].flatMap((status) => [[`${status}, in its body`, body(status)], [`${status}, in its status text`, phrase(status)]]),
+    ["a failed injection, in its body", body(502, injection)],
+    ["a failed injection, in its status text", phrase(502, injection)],
+    ["a network failure", failed],
+  ];
 
-  for (const [name, secret, stand] of [...keys, ...answers]) {
-    laneEnv(t, { STORYTREE_LANE_REPORT_SECRET: secret });
-    const done = await run(args(), google(stand));
+  for (const [name, upload] of answers) {
+    const done = await run(args({ cause: "zz-sent-cause", error: "zz-sent-error", doing: "zz-sent-doing" }), google({ upload }));
     assert.equal(done.code, 1, `${name}: ${done.text}`);
     oneLine(done, name);
-    const sources = [SECRET, KEY_BODY, ...(/^[A-Za-z0-9+/=]+$/.test(secret) ? [secret] : [])];
-    for (let at = 0; at + 8 <= done.text.length; at++) {
-      const piece = done.text.slice(at, at + 8);
-      assert.ok(!sources.some((source) => source.includes(piece)), `${name}: the line repeats "${piece}" of the key: ${done.text}`);
-    }
-    for (const part of ["-----BEGIN", KEY_ID, EMAIL, ACCESS, "ya29."]) assert.ok(!done.text.includes(part), `${name}: the line holds ${part}: ${done.text}`);
+    assert.deepEqual(asked(done), [`POST ${UPLOAD}`], `${name}: ${done.text}`);
+    for (const part of ["zz-", ACCESS, "ya29.", EMAIL, KEY_ID, "-----BEGIN", "/upload/storage"]) assert.ok(!done.text.includes(part), `${name}: the line holds ${part}: ${done.text}`);
   }
 });

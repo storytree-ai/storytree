@@ -18,17 +18,17 @@ test("28.29 · The cloud sessions' account opens the project as itself, reads ev
     await cloudPlan.recordVerified(contract.id, "passing", { by: "storytree test run in a cloud session", note: "1/1 tests passed" });
     assert.equal((await new Knowledge(cloud.records, "storytree").recordDecision({ title: "Overflow", text: "To the cloud.", status: "accepted" })).fields.number, 1264);
     for (const [id, type] of [
-      ["arc-overflow", "arc"], ["increment-overflow", "increment"], ["question-overflow", "question"], ["friction-overflow", "friction"],
-      ["resteer-overflow", "resteer"], ["principle-overflow", "principle"], ["research-overflow", "research"], ["fyi-overflow", "fyi"],
+      ["friction-overflow", "friction"],
+      ["resteer-overflow", "resteer"], ["principle-overflow", "principle"], ["research-overflow", "research"],
       ["escape-overflow", "escape"], ["drill-overflow", "drill"],
     ] as const) {
       await cloud.transactions.save({ id, type, fields: { title: `A ${type}` } });
       assert.equal((await cloud.transactions.edit({ id, fields: { title: `The ${type}` } }))?.fields.title, `The ${type}`, type);
     }
 
-    await cloud.transactions.retire({ id: "increment-overflow", reason: "overtaken" });
-    assert.equal(await owner.transactions.get("increment-overflow"), null);
-    assert.deepEqual((await owner.transactions.history({ id: "increment-overflow" })).map((entry) => entry.action), ["created", "updated", "retired"]);
+    await cloud.transactions.retire({ id: "research-overflow", reason: "overtaken" });
+    assert.equal(await owner.transactions.get("research-overflow"), null);
+    assert.deepEqual((await owner.transactions.history({ id: "research-overflow" })).map((entry) => entry.action), ["created", "updated", "retired"]);
 
     const vectors = new PgVectors(cloud.pool);
     await vectors.put("a-model", new Map([["a-key", new Float32Array([1, 2])]]));
@@ -45,7 +45,7 @@ test("28.29 · The cloud sessions' account opens the project as itself, reads ev
     assert.deepEqual([...(await cloudPlan.functionDescriptions([described.hash])).values()], [described], "the cloud reads the description the owner recorded");
 
     assert.equal((await ownerPlan.projectTree()).stories[0]?.title, "Paying", "the owner reads what the cloud wrote");
-    assert.deepEqual((await cloudSql("SELECT DISTINCT recorded_by FROM record_event WHERE record_id = 'arc-overflow'")).rows, [{ recorded_by: role }],
+    assert.deepEqual((await cloudSql("SELECT DISTINCT recorded_by FROM record_event WHERE record_id = 'friction-overflow'")).rows, [{ recorded_by: role }],
       "each history entry carries the cloud account");
   });
 });
@@ -61,16 +61,16 @@ test("28.30 · The cloud sessions' account is refused a kind it is not granted, 
     await cloud.transactions.retire({ id: "agent-orchestrator", reason: "gone?" });
     assert.equal((await owner.transactions.get("agent-orchestrator"))?.fields.title, "Orchestrator", "nor there for it to retire");
 
-    await assert.rejects(cloud.transactions.save({ id: story.id, type: "increment", fields: { title: "Rekinded" } }), /row-level security/);
-    await assert.rejects(cloudSql("UPDATE record SET type = 'arc' WHERE id = $1", [story.id]), /row-level security/);
+    await assert.rejects(cloud.transactions.save({ id: story.id, type: "capability", fields: { title: "Rekinded" } }), /row-level security/);
+    await assert.rejects(cloudSql("UPDATE record SET type = 'capability' WHERE id = $1", [story.id]), /row-level security/);
     for (const id of [story.id, "agent-orchestrator"]) {
       await assert.rejects(cloudSql(
-        "INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'increment', 'updated', $2::jsonb)",
-        [id, JSON.stringify({ id, type: "increment" })],
+        "INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'capability', 'updated', $2::jsonb)",
+        [id, JSON.stringify({ id, type: "capability" })],
       ), /row-level security/, id);
     }
     await assert.rejects(cloudSql(
-      "INSERT INTO record_event (record_id, type, action, record) VALUES ('sly', 'increment', 'created', '{\"id\": \"other\", \"type\": \"increment\"}')",
+      "INSERT INTO record_event (record_id, type, action, record) VALUES ('sly', 'capability', 'created', '{\"id\": \"other\", \"type\": \"capability\"}')",
     ), /row-level security/, "an entry holds the record of its own id");
 
     assert.equal((await cloudSql("DELETE FROM record WHERE id = $1", [story.id])).rowCount, 0);

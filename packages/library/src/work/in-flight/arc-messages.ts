@@ -1,4 +1,4 @@
-import type { SchemaRecord, SchemaRecords, Transactions } from "../../records/index.js";
+import type { SchemaRecord, RecordStore, Transactions } from "../../records/index.js";
 import { tiedQuestions } from "../questions/fyi-inbox.js";
 import { named } from "../questions/message-links.js";
 
@@ -11,7 +11,7 @@ export interface ArcMessage {
 interface MessageProject {
   readonly name: string;
   readonly transactions: Transactions;
-  readonly records: SchemaRecords;
+  readonly records: RecordStore;
   readonly factory: MessageProject | undefined;
 }
 

@@ -1,4 +1,4 @@
-import { type FieldsOf, liveRecord, type SchemaRecords } from "../../records/index.js";
+import { type FieldsOf, liveRecord, type RecordStore } from "../../records/index.js";
 
 export interface Hold {
   readonly on: string;
@@ -33,7 +33,7 @@ export interface Holds {
 
 export type Wait = { readonly on: string; readonly reason: string };
 
-export async function waitsFor(records: SchemaRecords, id: string, at: Date): Promise<NoteWait[]> {
+export async function waitsFor(records: RecordStore, id: string, at: Date): Promise<NoteWait[]> {
   const increment = await liveRecord(records, id, ["increment"]);
   return increment === null || increment.fields.status === "closed" ? [] : noteWaits(increment.fields.waitsFor, at);
 }

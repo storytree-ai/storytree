@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { SchemaRecord } from "../../records/index.js";
-import { amid } from "../../work/in-flight/testing/amid.js";
-import { memory, postgres } from "../../work/in-flight/testing/pending-changes.js";
+import { amid } from "../../testing/amid.js";
+import { memory, postgres } from "../../testing/instances.js";
 import { Knowledge } from "../index.js";
 
 for (const backend of [memory, postgres]) {
@@ -22,8 +22,8 @@ for (const backend of [memory, postgres]) {
         narrows: [queue.id], supersedesClauses: [{ decision: sender.id }],
       });
 
-      await amid(library, narrowing.id, (_, one) => new Knowledge(one.records).moveNarrowsToClauses(), [
-        (_, two) =>
+      await amid(library, narrowing.id, (one) => new Knowledge(one.records).moveNarrowsToClauses(), [
+        (two) =>
           two.records.inOneWrite(async () => {
             const held = (await two.records.get(narrowing.id)) as SchemaRecord<"decision">;
             await two.records.edit(narrowing.id, { supersedesClauses: [...(held.fields.supersedesClauses ?? []), { decision: log.id, clauses: ["D1"] }] });

@@ -112,7 +112,8 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
   test("31.22 a front cover any of whose ids names anything but a live story or capability is refused, and nothing is written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const capability = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
-    const arc = await records.create("arc", { title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
+    const second = await records.create("capability", { title: "Email link", story: story.id, proposed: true });
+    const edge = await records.create("edge", { from: second.id, to: capability.id });
     const contract = await records.create("contract", { title: "Rejects a bad email", capability: capability.id });
     const health = await records.create("health", { node: contract.id, column: "reported", state: "passing" });
     const note = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun needs a verified domain" });
@@ -124,7 +125,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
 
     const refused: [id: string, found: RecordType | undefined][] = [
       [contract.id, "contract"],
-      [arc.id, "arc"],
+      [edge.id, "edge"],
       [health.id, "health"],
       [note.id, "definition"],
       [decision.id, "decision"],
@@ -167,10 +168,9 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     assert.deepEqual(covered?.fields, { ...decision.fields, frontCoverOf: [capability.id] });
   }));
 
-  test("6.31 a note linking to a story, capability, contract, arc or health entry is refused, and nothing is written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
+  test("6.31 a note linking to a story, capability, contract or health entry is refused, and nothing is written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const capability = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
-    const arc = await records.create("arc", { title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
     const contract = await records.create("contract", { title: "Rejects a bad email", capability: capability.id });
     const health = await records.create("health", { node: contract.id, column: "reported", state: "passing" });
     const note = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun needs a verified domain" });
@@ -178,7 +178,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     const definition = await knowledge.defineTerm({ term: "Bounce", meaning: "A message sent back" });
     const before = await transactions.history();
 
-    for (const work of [story, capability, arc, contract, health]) {
+    for (const work of [story, capability, contract, health]) {
       const attempts: (() => Promise<unknown>)[] = [
         () => knowledge.defineTerm({ term: "Delivery", meaning: "About the work", links: [work.id] }),
         () => knowledge.recordDecision({ status: "accepted", title: "About the work", text: "Linked", links: [note.id, work.id] }),

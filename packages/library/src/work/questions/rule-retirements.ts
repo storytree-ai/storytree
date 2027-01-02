@@ -1,4 +1,4 @@
-import { type FieldsOf, inProject, liveRecord, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
+import { type FieldsOf, inProject, liveRecord, type SchemaRecord, type RecordStore } from "../../records/index.js";
 
 export interface RuleRetirement {
   readonly rule: string;
@@ -25,7 +25,7 @@ function isHis(decision: SchemaRecord<"decision">, byId: ReadonlyMap<string, Sch
   });
 }
 
-export async function refuseUnlessRuleAnswers(records: SchemaRecords, id: string, { rule }: RuleRetirement): Promise<SchemaRecord<"question">> {
+export async function refuseUnlessRuleAnswers(records: RecordStore, id: string, { rule }: RuleRetirement): Promise<SchemaRecord<"question">> {
   if (!rule) throw new RangeError("no rule is cited: the prep retires a question only by citing a decision of the owner's");
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) throw new RangeError(`${JSON.stringify(id)} is not an open question: no question of that id is live${inProject(records.project) || " here"}`);
@@ -41,7 +41,7 @@ export async function refuseUnlessRuleAnswers(records: SchemaRecords, id: string
   return question;
 }
 
-export async function questionsRetiredByRule(records: SchemaRecords): Promise<QuestionRetiredByRule[]> {
+export async function questionsRetiredByRule(records: RecordStore): Promise<QuestionRetiredByRule[]> {
   const retirements = await records.history({ types: ["question"], actions: ["retired"] });
   const live = new Set((await records.select("question", [])).map(({ id }) => id));
   const listed = new Map<string, QuestionRetiredByRule>();

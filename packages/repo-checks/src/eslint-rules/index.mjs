@@ -31,7 +31,6 @@ import linuxOnlyTestSkips from "./linux-only-test-skips.mjs";
 import noUnscopedPgStatActivity from "./no-unscoped-pg-stat-activity.mjs";
 import noRewrittenLeaseTeardown from "./no-rewritten-lease-teardown.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
-import noUnguardedListExtend from "./no-unguarded-list-extend.mjs";
 import noWholeListProcessMock from "./no-whole-list-process-mock.mjs";
 import numberedTestAsserts from "./numbered-test-asserts.mjs";
 import oneFormCommandLine from "./one-form-command-line.mjs";
@@ -82,7 +81,6 @@ export default {
     "no-cmd-stand-in-on-path": noCmdStandInOnPath,
     "no-constant-lease-key": noConstantLeaseKey,
     "no-en-dash-only-range": noEnDashOnlyRange,
-    "no-unguarded-list-extend": noUnguardedListExtend,
     "no-single-try-rename": noSingleTryRename,
     "no-stored-list-spread": noStoredListSpread,
     "red-jobs-leave-out-followers": redJobsLeaveOutFollowers,

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { syncBuiltinESMExports } from "node:module";
 import { createServer, connect as openSocket, type Server } from "node:net";
-import { hostname } from "node:os";
+import os from "node:os";
 import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient, withTestClientAs } from "../testing/pg.js";
+import { nameReader, processReaderName } from "./reads.js";
 import { localServer, type ServerAccess, type WaitBounds } from "./server.js";
 
 const titles = "SELECT title FROM story ORDER BY title";
@@ -98,10 +100,14 @@ test("2.12 · a connection reset while it is being opened, as Windows delivers a
   }
 });
 
-test("2.13 · on a shared server, each of a library's connections names the machine and process that hold it, in at most Postgres's 63 characters", async () => {
+test("2.13 · on a shared server, each of a library's connections names the machine and process that hold it, in at most Postgres's 63 characters", async (t) => {
   const database = `storytree_${uniqueProjectName()}-named`;
   const opened: ServerAccess[] = [];
   const pools: { end(): Promise<void> }[] = [];
+  const reader = processReaderName();
+  const machine = t.mock.method(os, "hostname", () => "Ann's Mac (2).office-network.example.com");
+  syncBuiltinESMExports();
+  nameReader("the map view");
   try {
     await withTestClient((client) => client.query(`CREATE DATABASE "${database}"`));
     const pool = reaching(testServerUrl(), opened).pool(database);
@@ -117,12 +123,12 @@ test("2.13 · on a shared server, each of a library's connections names the mach
       ).rows.map((row) => row.name),
     );
 
-    assert.ok(names.length > 0, "the project's pool holds a connection");
-    for (const name of names) {
-      assert.match(name, new RegExp(`^storytree ${hostname().replace(/[^\w.-]/g, "").slice(0, 24)} ${process.pid}\\b`));
-      assert.ok(name.length <= 63);
-    }
+    assert.deepEqual([...new Set(names)], [`storytree AnnsMac2.office-network. ${process.pid} the map view`]);
+    for (const name of names) assert.ok(name.length <= 63);
   } finally {
+    nameReader(reader);
+    machine.mock.restore();
+    syncBuiltinESMExports();
     await closeAll(opened, pools);
     await dropTestDatabases([database]);
   }
@@ -184,20 +190,65 @@ test("2.17 · a library call kept waiting for a connection slot says once what i
   });
 });
 
-test("2.17 · a library call still refused a connection slot at its wait bound fails with the server's reason", async () => {
+async function withCountingRelay<T>(url: string, during: (through: string, asked: () => number) => Promise<T>): Promise<T> {
+  const target = new URL(url);
+  let asked = 0;
+  const relay = createServer((client) => {
+    asked += 1;
+    const server = openSocket(Number(target.port || 5432), target.hostname);
+    client.on("error", () => server.destroy());
+    server.on("error", () => client.destroy());
+    client.pipe(server).pipe(client);
+  });
+  await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+  const address = relay.address();
+  assert.ok(address !== null && typeof address === "object");
+  const through = new URL(target.href);
+  through.hostname = "127.0.0.1";
+  through.port = String(address.port);
+  try {
+    return await during(through.href, () => asked);
+  } finally {
+    await new Promise((resolve) => relay.close(resolve));
+  }
+}
+
+test("2.17 · a library call still refused a connection slot at its wait bound fails with the server's reason", async (t) => {
   await withFullDatabase(async (url, database) => {
-    const said: string[] = [];
-    const opened: ServerAccess[] = [];
-    const pool = reaching(url, opened, { waitMs: 2_000, onWait: (what) => said.push(what) }).pool(database);
-    try {
-      await withTestClient(async () => {
-        const started = Date.now();
-        await assert.rejects(pool.query(titles), /too many connections/);
-        assert.ok(Date.now() - started < 6_000, "given up at the bound");
-      }, database);
-      assert.equal(said.length, 1);
-    } finally {
-      await closeAll(opened, [pool]);
-    }
+    await withCountingRelay(url, async (through, asked) => {
+      const hour = 3_600_000;
+      const start = Date.now();
+      t.mock.timers.enable({ apis: ["Date"], now: start });
+      const said: string[] = [];
+      const opened: ServerAccess[] = [];
+      const pool = reaching(through, opened, { waitMs: hour, onWait: (what) => said.push(what) }).pool(database);
+      try {
+        await withTestClient(async () => {
+          let settled = false;
+          let failure = "no failure";
+          const reading = pool.query(titles).then(
+            () => { settled = true; },
+            (error: unknown) => { failure = String(error); settled = true; },
+          );
+          await waitUntil(() => said.length > 0, 5_000, "the read to say it waits for a connection slot");
+
+          t.mock.timers.setTime(start + hour - 60_000);
+          const short = asked();
+          await waitUntil(() => settled || asked() >= short + 2, 10_000, "the read to ask again, or to end");
+          assert.equal(settled, false, `still waiting a minute short of its bound, not ended with ${failure}`);
+
+          t.mock.timers.setTime(start + hour + 1);
+          const past = asked();
+          await waitUntil(() => settled || asked() >= past + 3, 15_000, "the read to give up, or to ask three more times");
+          assert.ok(asked() - past <= 1, `gave up at its first refusal past the bound, not after ${asked() - past} more asks`);
+          await reading;
+          assert.match(failure, /too many connections/);
+        }, database);
+        assert.equal(said.length, 1);
+      } finally {
+        t.mock.timers.reset();
+        await closeAll(opened, [pool]);
+      }
+    });
   });
 });

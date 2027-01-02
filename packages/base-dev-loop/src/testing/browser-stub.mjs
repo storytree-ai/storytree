@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -18,13 +18,13 @@ export function passDeadlineOnHang(deadlineMs, log) {
   const real = globalThis.setTimeout;
   globalThis.setTimeout = (callback, ms, ...rest) => {
     if (ms !== deadlineMs) return real(callback, ms, ...rest);
-    const watcher = watch(path.dirname(log), () => {
+    const poll = setInterval(() => {
       if (!existsSync(hungMarker(log))) return;
-      watcher.close();
+      clearInterval(poll);
+      rmSync(hungMarker(log), { force: true });
       callback();
-    });
-    watcher.unref();
-    return real(() => {}, 0);
+    }, 20);
+    return poll.unref();
   };
 }
 

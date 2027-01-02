@@ -929,6 +929,7 @@ test("13.5 · a green week-behind nightly ends its own stop and no other, a red 
   await watchReleases(b.options);
   await noRecord(b, "captures");
   assert.equal((await stopRecord(b, "week-behind")).fixes.length, 1);
+  assert.equal(b.fixes.length, 3, "the week-behind stop was kept, not ended and begun again");
 });
 
 test("13.6 · a week-behind nightly that has not run on main in 26 hours, or ever, is said and started by the watcher, once, and is no red", async (t) => {
@@ -1248,6 +1249,7 @@ test("13.8 · a green captures nightly ends its own stop and no other, and no ot
   hub.week = [green(81), red.week];
   await watchReleases(b.options);
   assert.deepEqual(await fixed(), { "week-behind": null, captures: [90] }, b.lines.join("\n"));
+  assert.equal(b.fixes.length, 3, "the captures stop was kept, not ended and begun again");
 });
 
 test("13.4 · a captures fix merged after its red run began is proved by one captures nightly on main before another fix session", async (t) => {

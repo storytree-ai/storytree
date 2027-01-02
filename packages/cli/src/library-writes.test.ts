@@ -8,7 +8,7 @@ import { connect, CONTRACT_DEFINITION } from "@storytree/library";
 import { claim, openActivityLog } from "@storytree/session-management";
 import { workRecords } from "@storytree/work-records";
 
-import { BuiltCommand, dropTestProjects, inWorld, storytree, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
+import { BuiltCommand, dropTestProjects, inWorld, rerunOnConnectTimeout, storytree, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 
@@ -257,7 +257,7 @@ test("library 17.71 `library edit <capability> --parent <id>` nests it under a p
   });
 });
 
-test("library 17.71 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest and the clear go to the live plan", async () => {
+test("library 17.71 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest and the clear go to the live plan", async (t) => {
   await inWorld(command, async (world) => {
     const { library, story, claims, pricing, receipts, parentOf } = await shopWithCart(world);
     const labels = await library.addCapability({ story: story.id, title: "Labels" });
@@ -266,8 +266,9 @@ test("library 17.71 · `library edit <capability> --parent <id>` and `--parent n
     const log = await openActivityLog(testServerUrl());
     try {
       const as = { CLAUDE_CODE_SESSION_ID: "caller" };
+      const run = (what: string, args: readonly string[]) => rerunOnConnectTimeout(t, what, () => world.run(args, as));
       assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch: "claude/cart-lines" }, increment.id, "driving the cart lines")).ok, true);
-      const nested = await world.run(["library", "edit", labels.id, "--parent", claims.id, "--live", "--project", world.project], as);
+      const nested = await run("a live nest", ["library", "edit", labels.id, "--parent", claims.id, "--live", "--project", world.project]);
       assert.equal(nested.code, 0, `${nested.stderr}${nested.stdout}`);
       assert.equal(await parentOf(labels.id), claims.id, "with --live the nest goes to the live plan");
 
@@ -278,7 +279,7 @@ test("library 17.71 · `library edit <capability> --parent <id>` and `--parent n
         ["a parent beside a title", [pricing.id, "--title", "Prices", "--parent", claims.id, "--increment", increment.id]],
         ["a cleared parent", [labels.id, "--parent", "none"]],
       ] as const) {
-        const answer = await world.run(["library", "edit", ...args, "--project", world.project], as);
+        const answer = await run(what, ["library", "edit", ...args, "--project", world.project]);
         answers.push([what, answer.code, new RegExp(`pending on increment ${increment.id}`).test(answer.stdout)]);
       }
       assert.deepEqual(answers, [["a parent alone", 0, true], ["a parent beside a title", 0, true], ["a cleared parent", 0, true]]);
@@ -289,7 +290,7 @@ test("library 17.71 · `library edit <capability> --parent <id>` and `--parent n
         [pricing.id, { title: "Prices", parent: claims.id }],
         [labels.id, { parent: null }],
       ]);
-      const cleared = await world.run(["library", "edit", labels.id, "--parent", "none", "--live", "--project", world.project], as);
+      const cleared = await run("a live clear", ["library", "edit", labels.id, "--parent", "none", "--live", "--project", world.project]);
       assert.equal(cleared.code, 0, `${cleared.stderr}${cleared.stdout}`);
       assert.equal(await parentOf(labels.id), undefined, "with --live the clear makes it a top capability again");
     } finally {

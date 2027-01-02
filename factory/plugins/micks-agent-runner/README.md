@@ -28,9 +28,9 @@ What is his, on top of the copy:
   the first alone). While the library is out it waits with `src/library-wait.mjs`, and after an hour leaves its report
   with `src/lane-report.mjs`.
 - **The cloud lanes' reports**, `src/lane-reports.mjs` (ADR-1628 D2): the box's dispatcher looks in the
-  `<project_id>-lane-reports` bucket at most every 5 minutes, with the reader's key at
-  `~/.storytree/lane-reports/reader.json`, and records each report once, quoted as data, on its increment and on its
-  lane's row in `pool-cloud.json`. It deletes nothing (the bucket's lifecycle rule does), and `src/health.mjs` says how
+  `<project_id>-lane-reports` bucket at most every 5 minutes, with the box's own Google login (a service account's key
+  at `~/.config/gcloud/application_default_credentials.json`), and records each report once, quoted as data, on its
+  increment and on its lane's row in `pool-cloud.json`. It deletes nothing (the bucket's lifecycle rule does), and `src/health.mjs` says how
   collecting stands.
 - **A run's own folder**, its log's path with `.log` replaced by `.texts`: named at the head of its brief, for the text it
   will publish, and kept when the lane ends.

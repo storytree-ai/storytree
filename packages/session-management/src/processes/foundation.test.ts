@@ -19,9 +19,12 @@ async function cleanup(pid: number) {
   try { process.kill(pid, 'SIGKILL'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
   await waitUntil(async () => (await own.readProcess(pid)).state === 'gone', 4_000, `test child ${pid} to exit`);
 }
+const ended = new WeakSet<object>();
 async function launch(t: { after(fn: () => Promise<void>): void }, options: Parameters<typeof own.launchOwned>[0]) {
   const result = await own.launchOwned(options);
-  if (result.pid !== undefined) t.after(() => cleanup(result.pid!));
+  if (result.pid !== undefined) t.after(async () => {
+    if (result.status !== 'tracked' || !ended.has(result.run)) await cleanup(result.pid!);
+  });
   assert.equal(result.status, 'tracked', JSON.stringify(result));
   if (result.status !== 'tracked') throw new Error('launch was untracked');
   return result.run;
@@ -81,6 +84,7 @@ test('12.3/12.6 explicitly linked subagent work remains owned after its parent r
   const child = await launch(t, { ...command, home: root, parentRun: parent.id,
     owner: { session: 'child', harness: 'codex', parentSession: 'parent' } });
   await cleanup(parent.pid);
+  ended.add(parent);
   const seen = await own.observeRuns({ home: root });
   assert.equal(seen.runs.find(row => row.run.id === parent.id)?.process.state, 'gone');
   const surviving = seen.runs.find(row => row.run.id === child.id)!;

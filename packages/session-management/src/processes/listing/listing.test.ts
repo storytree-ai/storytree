@@ -154,7 +154,9 @@ test('12.9 the inventory observes a real owned process live and then gone throug
   const home = await ledger(t);
   const launched = await launchOwned({ home, owner, command: process.execPath,
     args: ['-e', 'setTimeout(() => {}, 30000)'], folder: process.cwd() });
+  let seenGone = false;
   if (launched.pid !== undefined) t.after(() => {
+    if (seenGone) return;
     try { process.kill(launched.pid!, 'SIGKILL'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
   });
@@ -169,6 +171,7 @@ test('12.9 the inventory observes a real owned process live and then gone throug
     const read = await listing.listRuns({ home, owner });
     return read.rows[0]?.process.state === 'gone' ? read : undefined;
   }, 4_000, 'the killed run to read gone');
+  seenGone = true;
   assert.equal(inventory.rows[0]?.process.state, 'gone');
   assert.equal(inventory.rows[0]?.endedWithoutReport, true);
 });

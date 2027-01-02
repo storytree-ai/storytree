@@ -1662,7 +1662,7 @@
         },
         {
           "title": "41.2 · The drain never ends a running session or lag window, and does not reboot while one runs",
-          "description": "While a session runs, a fix session the watcher started included, or the lag window's tick does, storytree-planned-restart drain leaves it running and does not reboot, even as it ends that watcher; past its limit (150 minutes) it skips the restart, says so in planned-restart.log and starts the service host and timers again. A session here is a headless engine or a lane runner's stage: an interactive claude does not hold the reboot, and planned-restart.log names each one the reboot ends.",
+          "description": "While a session runs, a fix session the watcher started included, or the lag window's tick does, storytree-planned-restart drain leaves it running and does not reboot, even as it ends that watcher; at its limit (150 minutes) with only the lag window's tick still running, it moves the limit once to 270 minutes, says so and reboots when the tick ends; past its limit it skips the restart, says so in planned-restart.log and starts the service host and timers again. A session here is a headless engine or a lane runner's stage: an interactive claude does not hold the reboot, and planned-restart.log names each one the reboot ends.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run the drain beside a stand-in fix session and check it lives on and no reboot is recorded."

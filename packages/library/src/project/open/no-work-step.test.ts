@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
-import { connect, type Library } from "../../index.js";
+import { connect, RetireRefusedError, type Library } from "../../index.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { mounted, type DoorWords, type Verb, type VerbInputs } from "../../door/commands/verbs.js";
 import { declareOwnSteps } from "../../records/index.js";
@@ -143,6 +143,36 @@ test("1.68 · with no plan-hold step registered, library edit writes story, capa
     ]);
     assert.deepEqual(await Promise.all(changes.map(async ([id]) => ((await library.get(id))?.fields as { description?: string } | undefined)?.description)), changes.map(([, description]) => description));
     assert.equal(((await library.get(increment.id))?.fields as { pending?: unknown[] }).pending, undefined, "the held increment gains no pending edit");
+  } finally {
+    restore();
+  }
+});
+
+test("1.68 · with no work step registered, retiring a capability another depends on is refused, naming the dependent, and both stay in the plan", async (t) => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  });
+
+  const working = await storytree.openProject(name);
+  const story = await working.addStory({ title: "Visitor can sign up" });
+  const form = await working.addCapability({ title: "Email form", story: story.id });
+  const mail = await working.addCapability({ title: "Welcome email", story: story.id, dependsOn: [form.id] });
+
+  const restore = declareOwnSteps([]);
+  try {
+    const library = await storytree.openProject(name);
+    await assert.rejects(library.retire(form.id, "no longer needed"), (error) => {
+      assert.ok(error instanceof RetireRefusedError, String(error));
+      assert.deepEqual([error.id, error.heldBy], [form.id, [mail.id]]);
+      return true;
+    });
+    assert.deepEqual(await planned(library), [["Visitor can sign up", [["1 · Email form", []], ["2 · Welcome email", []]]]]);
   } finally {
     restore();
   }

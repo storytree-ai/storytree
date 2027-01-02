@@ -12,7 +12,7 @@ import { workRecords } from "@storytree/work-records";
 
 import { judgeLanes } from "./cloud.mjs";
 import { blind, readOnly } from "./feed.mjs";
-import { ACCESS_TOKEN, BUCKET, collector, EMAIL, FIRED, google, ledgerOf, look, objectName, publicKey, reportOf, SCOPE, standInLibrary, TOKEN_URL, uploaded, UUID, writeKey } from "./fixtures/google-bucket.mjs";
+import { ACCESS_TOKEN, BUCKET, collector, EMAIL, FIRED, google, ledgerOf, look, objectName, privateKey, PROJECT, publicKey, reportOf, SCOPE, standInLibrary, TOKEN_URL, uploaded, UUID, writeKey } from "./fixtures/google-bucket.mjs";
 import { ROOMY } from "./fixtures/readings.mjs";
 import { main, runPool } from "./launch.mjs";
 
@@ -500,10 +500,10 @@ test("37.6 · a failing look is said once in pool.status and stops nothing", asy
   assert.deepEqual([thrown.code, thrown.started], [0, [C]]);
 });
 
-test("37.6 · `pool` looks in the bucket with the reader's key kept under its home at .storytree/lane-reports/reader.json, the cloud switch off", async (t) => {
+test("37.6 · `pool` looks in the bucket with the box's own Google login, kept under its home at .config/gcloud/application_default_credentials.json, the cloud switch off", async (t) => {
   const home = await folder(t);
-  await mkdir(join(home, ".storytree", "lane-reports"), { recursive: true });
-  await writeKey(join(home, ".storytree", "lane-reports"));
+  await mkdir(join(home, ".config", "gcloud"), { recursive: true });
+  await writeKey(join(home, ".config", "gcloud"));
   const stand = google({ [objectName(NEVER)]: uploaded(NEVER) });
   t.mock.method(globalThis, "fetch", stand.fetch);
   const lines = [];
@@ -520,7 +520,7 @@ test("37.6 · `pool` looks in the bucket with the reader's key kept under its ho
   assert.equal(ledger.reports.state, "working");
 });
 
-test("37.7 · a look signs in with the reader's key for read-only storage access, reads every page of the listing of the project's lane-reports bucket and sends Google nothing but the sign-in and reads", async (t) => {
+test("37.7 · a look signs in with the box's own Google login for read-only storage access, reads every page of the listing of the project's lane-reports bucket and sends Google nothing but the sign-in and reads", async (t) => {
   const dir = await folder(t);
   const key = await writeKey(dir);
   const names = [1, 2, 3, 4, 5].map((n) => objectName(A, uuid(n)));
@@ -544,7 +544,7 @@ test("37.7 · a look signs in with the reader's key for read-only storage access
   const { iss, scope, aud, iat, exp } = decoded(claims);
   assert.deepEqual({ iss, scope, aud, iat }, { iss: EMAIL, scope: SCOPE, aud: TOKEN_URL, iat: T0 / 1000 });
   assert.ok(exp > iat && exp <= iat + 3600, `an hour at most: ${exp - iat} s`);
-  assert.ok(verify("RSA-SHA256", Buffer.from(`${header}.${claims}`), publicKey, Buffer.from(signature, "base64url")), "signed with the reader's key");
+  assert.ok(verify("RSA-SHA256", Buffer.from(`${header}.${claims}`), publicKey, Buffer.from(signature, "base64url")), "signed with the login's key");
 
   for (const [which, path, state] of [["no key file", join(dir, "absent.json"), "no-key"], ["a key that cannot be read", join(dir, "broken.json"), "failing"]]) {
     if (state === "failing") await writeFile(path, "not a key");
@@ -556,6 +556,32 @@ test("37.7 · a look signs in with the reader's key for read-only storage access
   }
 });
 
+test("37.7 · a login that is not a service account is refused in one line saying it is not a service account, and nothing is sent to Google", async (t) => {
+  const dir = await folder(t);
+  const fields = { project_id: PROJECT, client_email: EMAIL, private_key: privateKey };
+  const logins = {
+    "a user's login": { type: "authorized_user", client_id: "stand-in.apps.googleusercontent.com", client_secret: "stand-in-secret", refresh_token: "stand-in-refresh" },
+    "a user's login with a service account's fields": { type: "authorized_user", ...fields },
+    "an impersonation with a service account's fields": { type: "impersonated_service_account", ...fields },
+    "a login of no type with a service account's fields": fields,
+  };
+  const seen = {};
+  for (const [which, login] of Object.entries(logins)) {
+    const key = join(dir, "application_default_credentials.json");
+    await writeFile(key, JSON.stringify(login));
+    const stand = google();
+    const ledger = ledgerOf([]);
+    const lines = [];
+    await look(collector({ stand, library: standInLibrary({}), key, ledger, clock: () => T0, lines }));
+    seen[which] = {
+      sent: stand.requests.map((request) => request.kind),
+      state: stored(ledger).reports.state,
+      said: lines.map((line) => (/^lane reports not collected: .*not a service account/i.test(line) ? "not a service account" : line)),
+    };
+  }
+  const refused = { sent: [], state: "failing", said: ["not a service account"] };
+  assert.deepEqual(seen, Object.fromEntries(Object.keys(logins).map((which) => [which, refused])));
+});
 test("37.7 · a name gone from a complete listing is dropped from the ledger's memory, and one missing from a listing that failed part way is kept", async (t) => {
   const key = await writeKey(await folder(t));
   const [first, second, third, deleted, deletedRefused] = [1, 2, 3, 4, 5].map((n) => objectName(A, uuid(n)));

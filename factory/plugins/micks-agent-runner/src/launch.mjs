@@ -393,7 +393,7 @@ function boxDefaults({ home = homedir(), env = process.env } = {}) {
   const { sessionsDir, stopAt } = laneSettings({ home, env, config });
   const laneRepo = mainCheckout(repo);
   return {
-    lanesDir, repo, laneRepo, addDirs, sessionsDir, stopAt, machineOnly: config.machineOnly, cloudConfig: config.cloud, secretsFile: join(home, ".storytree", "secrets.json"), reportKeyFile: join(home, ".storytree", "lane-reports", "reader.json"), briefPaths: { checkout: laneRepo, lanes: lanesDir }, briefsDir: config.briefsDir,
+    lanesDir, repo, laneRepo, addDirs, sessionsDir, stopAt, machineOnly: config.machineOnly, cloudConfig: config.cloud, secretsFile: join(home, ".storytree", "secrets.json"), reportKeyFile: join(home, ".config", "gcloud", "application_default_credentials.json"), briefPaths: { checkout: laneRepo, lanes: lanesDir }, briefsDir: config.briefsDir,
     configFile: config.file, machine: config.machine ?? hostname(), codeRepo: FACTORY, projects: () => poolConfig({ home, env }).projects,
     pin: () => readCap({ lanesDir, sessions: fresh().sessions }),
     reading: () => readBoxReading(),

@@ -12,6 +12,7 @@ import { readSettings, setSetting } from "@storytree/project-and-caller";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { workRecords } from "@storytree/work-records";
+import { hookFailures } from "./failures.js";
 import { recorded, runHook, storytreeHome, projectFolder, addedContext, prompted, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
@@ -37,6 +38,7 @@ test("3.7 at each prompt, every matching project definition is added for the age
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
         return addedContext(ran);
       };
+      const why = (session: string, what?: string) => `${what === undefined ? "" : `${what}; `}hook failures: ${JSON.stringify(hookFailures(home, `${project}-${session}`))}`;
 
       const prompt = "Who holds the CLAIMS on the email form, and has its quiet-time passed? Give me the id, and skip the claimant.";
       assert.equal(
@@ -46,9 +48,10 @@ test("3.7 at each prompt, every matching project definition is added for the age
           `- Quiet time (${quiet.id}): How long a session may say nothing before it reads as idle.`,
           `- Claim (${claim.id}): Holding a capability while you build it.`,
         ].join("\n"),
+        why("cc-1"),
       );
       assert.equal(await ask("claude-code", prompt, "cc-1"), undefined, "each once a session");
-      assert.match((await ask("claude-code", prompt, "cc-2")) ?? "", /Quiet time/, "and again in another session");
+      assert.match((await ask("claude-code", prompt, "cc-2")) ?? "", /Quiet time/, why("cc-2", "and again in another session"));
       assert.equal(await ask("claude-code", `<task-notification>\nthe claim was released</task-notification>`, "cc-3"), undefined, "a harness's own notice");
       const report = `Another Claude session sent a message:\n<agent-message from="a81ff3bf99082a039">\n[Subagent hand-back] The final report of a subagent.\n${prompt}\n</agent-message>`;
       assert.equal(await ask("claude-code", report, "cc-5"), undefined, "a subagent's report");
@@ -62,9 +65,9 @@ test("3.7 at each prompt, every matching project definition is added for the age
           "[storytree] Definitions from this project's library for terms in this prompt (open an artifact by its id to read all of it):",
           `- Claim (${claim.id}): Holding a capability while you build it.`,
         ].join("\n"),
-        "a name two definitions answer to brings in neither",
+        why("cc-6", "a name two definitions answer to brings in neither"),
       );
-      assert.match((await ask("claude-code", "Quoting the Review/Brief", "cc-7")) ?? "", new RegExp(`\\(${brief.id}\\)`), "a name only one answers to");
+      assert.match((await ask("claude-code", "Quoting the Review/Brief", "cc-7")) ?? "", new RegExp(`\\(${brief.id}\\)`), why("cc-7", "a name only one answers to"));
       assert.equal(await ask("claude-code", prompt, "cc-4", storytreeHome(path.join(dir, "stopped"), false)), undefined, "storytree stopped");
 
       for (const term of ["Arc", "Story", "Capability", "Contract", "Increment"]) await define(term, `The ${term.toLowerCase()}.`);
@@ -72,9 +75,9 @@ test("3.7 at each prompt, every matching project definition is added for the age
       assert.deepEqual(
         named?.split("\n").slice(1).map((line) => line.split(" (")[0]),
         ["- Front cover", "- Capability", "- Increment", "- Contract", "- Story", "- Arc"],
-        "every matching definition, the longest terms first",
+        why("cx-1", "every matching definition, the longest terms first"),
       );
-      assert.equal(named?.split("\n")[1], `- Front cover (${front.id}): ${frontMeaning.slice(0, 199)}…`, "meanings cut to 200 characters");
+      assert.equal(named?.split("\n")[1], `- Front cover (${front.id}): ${frontMeaning.slice(0, 199)}…`, why("cx-1", "meanings cut to 200 characters"));
       assert.equal(await ask("codex", "Each arc, story, capability, contract, increment and front cover", "cx-1"), undefined, "all six remembered for the session");
     });
   } finally {

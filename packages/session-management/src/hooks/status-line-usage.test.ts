@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { hostname } from "node:os";
 import { test } from "node:test";
 import { connect } from "@storytree/library";
-import { liveReadings, planUsageStore } from "@storytree/plan-usage";
+import { liveReadings, PLAN_USAGE_DATABASE, planUsageStore } from "@storytree/plan-usage";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
-import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { dropTestProjects, testServerUrl, uniqueProjectName, withTestServerTurn } from "@storytree/project-and-caller/testing/pg";
 import { runHook, storytreeHome, projectFolder, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
@@ -12,7 +12,7 @@ useHookBuild();
 const GUARDED = { STORYTREE_TEST_GUARD_MS: "60000" };
 const LINE = "storytree · holds nothing · no other agents working";
 
-test("3.76 · the status line in a project records the Claude weekly reading its input carries, its printed line unchanged, and a malformed reading records nothing", { timeout: 150_000 }, async () => {
+test("3.76 · the status line in a project records the Claude weekly reading its input carries, its printed line unchanged, and a malformed reading records nothing", { timeout: 300_000 }, () => withTestServerTurn(PLAN_USAGE_DATABASE, async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {
@@ -51,4 +51,4 @@ test("3.76 · the status line in a project records the Claude weekly reading its
     await storytree.close();
     await dropTestProjects([project]);
   }
-});
+}));

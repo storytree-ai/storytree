@@ -95,21 +95,27 @@ export const STORYTREE_PROJECT_TURN = "SELECT pg_advisory_lock(hashtext('storytr
 
 export const STORYTREE_PROJECT_TURN_SESSION = `storytree-project-turn-${process.pid}`;
 
-export async function withStorytreeProject<T>(body: () => Promise<T>): Promise<T> {
-  const turn = new pg.Client({ connectionString: testServerUrl(), application_name: STORYTREE_PROJECT_TURN_SESSION });
+export async function withTestServerTurn<T>(name: string, body: () => Promise<T>): Promise<T> {
+  const turn = new pg.Client({ connectionString: testServerUrl(), application_name: `${name}-turn-${process.pid}` });
   turn.on("error", () => undefined);
   await turn.connect();
   try {
-    await turn.query(STORYTREE_PROJECT_TURN);
+    await turn.query("SELECT pg_advisory_lock(hashtext('storytree.test-' || $1))", [name]);
+    return await body();
+  } finally {
+    await turn.end();
+  }
+}
+
+export async function withStorytreeProject<T>(body: () => Promise<T>): Promise<T> {
+  return withTestServerTurn("storytree-project", async () => {
     await clearStorytreeProject();
     try {
       return await body();
     } finally {
       await clearStorytreeProject();
     }
-  } finally {
-    await turn.end();
-  }
+  });
 }
 
 async function clearStorytreeProject(): Promise<void> {

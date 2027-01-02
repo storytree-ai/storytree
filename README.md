@@ -17,17 +17,11 @@ Storytree has two homes and no others: this repository,
 [storytree.dev](https://storytree.dev). Its maintainer is [@HuaMick](https://github.com/HuaMick).
 
 - Installers come only from this repository's
-  [Releases](https://github.com/storytree-ai/storytree/releases), through one one-liner per
-  platform. On Windows, in PowerShell:
+  [Releases](https://github.com/storytree-ai/storytree/releases), through one one-liner,
+  run in Windows PowerShell:
 
   ```powershell
   & ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/storytree-ai/storytree/release-channel-stable/install-storytree.ps1')))
-  ```
-
-  On a Mac or Linux, in a terminal:
-
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/storytree-ai/storytree/release-channel-stable/install-storytree.sh | sh
   ```
 
 - Storytree is not published on npm, PyPI, Homebrew, winget, Docker Hub or any MCP registry. A
@@ -35,23 +29,22 @@ Storytree has two homes and no others: this repository,
 - Maintainers never send download links in issues, email or direct messages.
 - To check a download by hand, compare its SHA-256 with the `sha256:` digest GitHub shows beside
   that file on the [release page](https://github.com/storytree-ai/storytree/releases):
-  `Get-FileHash <file> -Algorithm SHA256` in PowerShell, `shasum -a 256 <file>` on a Mac,
-  `sha256sum <file>` on Linux. The one-liners make this check for you.
+  `Get-FileHash <file> -Algorithm SHA256` in PowerShell. The one-liner makes this check for you.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Install
 
 You need Claude Code or Codex, installed and signed in, on Windows x64 (an arm64 build is included but not
-yet tested), a Mac with Apple Silicon (M1 or later) or Linux x64 with a desktop session. Then ask your agent:
+yet tested). Storytree does not install on a Mac or Linux. Then ask your agent:
 
 ```text
 Install storytree from https://github.com/storytree-ai/storytree
 ```
 
 The ask names this address so your agent installs storytree's own release, not a package that borrows its
-name. Your agent follows [INSTALL.md](INSTALL.md): each platform's command, what its checks mean, and stable
-or alpha. Without an agent to hand, run the one-liner under [Official sources](#official-sources) yourself.
+name. Your agent follows [INSTALL.md](INSTALL.md): the command, what its checks mean, and stable or
+alpha. Without an agent to hand, run the one-liner under [Official sources](#official-sources) yourself.
 The one-liner installs the stable channel: a build tried before it is offered, which can be weeks behind the newest.
 It says which build that is and the day it was published, as does the
 [stable channel's page](https://github.com/storytree-ai/storytree/tree/release-channel-stable); work that landed

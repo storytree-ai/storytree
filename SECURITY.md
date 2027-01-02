@@ -9,7 +9,7 @@ security email address; a message claiming to be one is not from storytree.
 
 ## Scope
 
-- the desktop app and its installers (Windows, Mac and Linux);
+- the desktop app and its Windows installers;
 - the update feed the installed app reads;
 - the `storytree` command line;
 - the storytree MCP server;

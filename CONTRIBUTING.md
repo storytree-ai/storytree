@@ -53,12 +53,12 @@ workspace <increment> --reason …` claims a piece of it.
 
 Every change reaches `main` through a pull request. CI
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) installs, typechecks and runs the tests on
-Linux, macOS and Windows, against the merge of the branch with `main`. Once they pass on all three,
+Linux and Windows, against the merge of the branch with `main`. Once they pass on both,
 it hands the pull request to GitHub's merge queue, which runs them again on top of `main` and the
 pull requests ahead of it, and merges it only if they pass there too (ADR-0796). `main` is
 protected, so nothing merges without that check. A draft pull request is never merged: open one as
-a draft to hold it. Storytree ships for Windows first; the macOS run keeps the code working on a Mac
-as it is written, so Mac support later is packaging, not porting.
+a draft to hold it. Storytree ships for Windows only; the Linux run keeps the tools and the tests
+working on the Linux machines it is developed on.
 
 Each story keeps its code in its own package, `packages/<story>`. The Desktop app (`packages/app`
 and `apps/desktop`) composes the stories' parts into one experience for the user, and the command

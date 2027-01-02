@@ -4,13 +4,14 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 
 import { setUpProject } from "@storytree/app-setup/project";
 import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { frictionParts } from "@storytree/friction/closing";
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, retryStep } from "@storytree/test-waits";
 
 import { buildCommand } from "../bins/build.js";
 
@@ -136,6 +137,31 @@ export function storytree(script: string, args: readonly string[], options: RunO
     child.on("error", reject);
     child.on("close", (code) => resolve({ code, stdout, stderr, ms: performance.now() - started }));
   });
+}
+
+const CONNECT_TIMED_OUT = /its database took longer than [\d.]+ seconds to answer|Connection terminated due to connection timeout/;
+
+class ConnectTimedOut extends Error {
+  readonly ran: Ran;
+
+  constructor(ran: Ran) {
+    super(ran.stderr);
+    this.ran = ran;
+  }
+}
+
+export async function rerunOnConnectTimeout(test: Pick<TestContext, "diagnostic" | "filePath">, what: string, run: () => Promise<Ran>): Promise<Ran> {
+  const retryTest = { diagnostic: (message: string) => test.diagnostic(message), ...(test.filePath === undefined ? {} : { filePath: test.filePath }) };
+  try {
+    return await retryStep(retryTest, what, async () => {
+      const ran = await run();
+      if (ran.code !== 0 && CONNECT_TIMED_OUT.test(ran.stderr)) throw new ConnectTimedOut(ran);
+      return ran;
+    }, { retries: 2, retryable: (error) => error instanceof ConnectTimedOut });
+  } catch (error) {
+    if (error instanceof ConnectTimedOut) return error.ran;
+    throw error;
+  }
 }
 
 export interface World {

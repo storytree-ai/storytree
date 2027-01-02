@@ -12,7 +12,6 @@ import { CODEX_TRUST_STEP, runSetupCheck } from "../setup/index.js";
 import type { Library, Storytree } from "@storytree/library";
 import { addProject, deleteProject, projectFolder, projectInView, removeProject, whoLoses, type ProjectRecords } from "../project/index.js";
 import { AGENT_SEARCH_SECONDS, type AgentConnection, type ProjectSentence, type SetupHelpBridge } from "../view/bridge.js";
-import { openFeedbackDraft } from "../journey-events/feedback.js";
 import { readShippedLicense } from "../help/license.js";
 
 const SENTENCE_ACTOR = "storytree app (Settings → Projects)";
@@ -36,7 +35,6 @@ interface ActionOptions {
   storytreeHome: string;
   codexHome?: string;
   chooseFolder(): Promise<string | undefined>;
-  openExternal(url: string): Promise<void>;
   copyText(text: string): Promise<void>;
   library(): Storytree;
   agentTools?: string;
@@ -64,7 +62,6 @@ export function setupHelpActions(options: ActionOptions): SetupHelpBridge {
       return { status: chosen.status, folder: chosen.folder };
     },
     ...projectActions(options),
-    openFeedbackDraft: (draft) => openFeedbackDraft(draft, options.openExternal),
     async copyHelpText(text) {
       if (typeof text !== "string") throw new Error("Only prepared text can be copied.");
       await options.copyText(text);

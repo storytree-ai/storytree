@@ -114,7 +114,7 @@ for attempt in 1 2 3; do
 Which build stable users get. Yes: everyone on the stable channel (every install made with the default one-liner) takes $version at its next quiet moment, with every change merged since $pinned. No: they stay on $pinned.
 TXT
     cat > "$out/library/statement.txt" <<TXT
-$version passed the fortnightly acceptance run on the old laptop: a fresh Windows user installed exactly this build with the stable one-liner, the app opened, Claude Code connected, and a model-driven user built a small project through storytree with its tests passing and left feedback in the app. A separate judge passed every criterion. The upgrade was checked too: $pinned, installed with a seeded library, was upgraded to $version as the app's updater installs a release, and kept its records, its settings and its agent connection. Pin it?
+$version passed the fortnightly acceptance run on the old laptop: a fresh Windows user installed exactly this build with the stable one-liner, the app opened, Claude Code connected, and a model-driven user built a small project through storytree with its tests passing. A separate judge passed every criterion. The upgrade was checked too: $pinned, installed with a seeded library, was upgraded to $version as the app's updater installs a release, and kept its records, its settings and its agent connection. Pin it?
 TXT
     { echo "The run's evidence (on the Mint box): $out"; echo "Its judge: $verdict"; echo "Its upgrade check: $upgrade"; echo "What it cost: $minutes minutes; $cost."; echo "How long it took: $took."
       echo; echo "Why $version is the candidate:"; sed -n '2,/^$/p' <<<"$found"

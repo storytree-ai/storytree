@@ -38,7 +38,7 @@ function helpBridge(overrides: Partial<SetupHelpBridge> = {}): SetupHelpBridge {
   return {
     agentConnections: async () => [], agentsToConnect: async () => [], connectAgent: unused, readSetupLicense: unused, checkSetupFolder: unused,
     factoryFolder: unused, chooseFactory: unused, addProject: unused, removeProject: unused, projectSentence: unused, setProjectSentence: unused, deletableProjects: unused, deleteProject: unused,
-    openFeedbackDraft: unused, copyHelpText: unused, ...overrides,
+    copyHelpText: unused, ...overrides,
   };
 }
 const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
@@ -85,21 +85,13 @@ test("3.14 the guide's actions that fail are written to the console, and Connect
   } finally { mounted.stop(); }
 });
 
-test("3.14 feedback's failures are written to the console, and the draft says what failed", async () => {
-  const mounted = mountSetupHelp(document.body, helpBridge({
-    openFeedbackDraft: failing("no browser"),
-  }));
+test("3.14 a license that cannot be read is said on the License page as an alert that ends at Try again, with Retry offered", async () => {
+  const mounted = mountSetupHelp(document.body, helpBridge({ readSetupLicense: failing("LICENSE missing") }));
   try {
-    click('[data-page="feedback"]'); await setImmediate();
-    document.querySelector<HTMLInputElement>("[name=title]")!.value = "A title";
-    document.querySelector<HTMLTextAreaElement>("[name=body]")!.value = "A message";
-    document.querySelector<HTMLFormElement>("[data-feedback-form]")!.dispatchEvent(new window.Event("submit", { cancelable: true }) as unknown as Event);
-    await setImmediate();
-    assert.match(text("[data-feedback-status]"), /The draft could not be opened: no browser\./);
-    alerted("[data-feedback-status]");
-    assert.deepEqual(errors().filter(([what]) => what.startsWith("app-setup feedback")), [
-      ["app-setup feedback: the GitHub draft could not be opened", "no browser"],
-    ]);
+    click("[data-page=license]"); await setImmediate();
+    assert.equal(text("[data-license-status]"), "The shipped license could not be read. Try again.");
+    alerted("[data-license-status]");
+    assert.equal(document.querySelector<HTMLButtonElement>("[data-license-retry]")!.hidden, false);
   } finally { mounted.stop(); }
 });
 

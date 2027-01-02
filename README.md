@@ -56,8 +56,8 @@ The one-liner installs the stable channel: a build tried before it is offered, w
 It says which build that is and the day it was published, as does the
 [stable channel's page](https://github.com/storytree-ai/storytree/tree/release-channel-stable); work that landed
 after that day is only in alpha, which [INSTALL.md](INSTALL.md#stable-or-alpha) says how to choose.
-Once it is installed, **Help → First-run guide** in the app covers setup, connection checks, the offline
-license and feedback. You can also clone this repository and change it for your own use. An agent opened in a
+Once it is installed, **Help → First-run guide** in the app covers setup, connection checks and the offline
+license. You can also clone this repository and change it for your own use. An agent opened in a
 clone takes on storytree's own development guidance (see [CONTRIBUTING.md](CONTRIBUTING.md)), so change that too.
 
 ## What storytree does
@@ -140,8 +140,7 @@ you this.
 ## Your friction stays yours
 
 When something fights your agent, it records friction in your library, for you and your agent to
-act on: you can change your own factory and plugins. storytree never asks you to send it to us. If
-you want to, Help > Send feedback drafts a GitHub issue that you review and submit yourself.
+act on: you can change your own factory and plugins. storytree never asks you to send it to us.
 
 ## Keys
 

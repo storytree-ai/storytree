@@ -29,7 +29,7 @@ test("3.4 Add project: the picked folder becomes a project under its own name (k
   let picked: string | undefined;
   const actions = setupHelpActions({
     licenseFile: "", storytreeHome: home, chooseFolder: async () => picked,
-    openExternal: async () => {}, copyText: async () => {}, library: () => library,
+    copyText: async () => {}, library: () => library,
   });
 
   assert.equal(await actions.addProject(), null, "cancelling the picker adds nothing");
@@ -80,7 +80,7 @@ test("3.6 the project the app shows when none was chosen, the first on this comp
   recordRemovedProjects(home, Object.keys(await library.projectIdentities()).filter((name) => name !== first && name !== second).map((name) => ({ name })));
   const actions = setupHelpActions({
     licenseFile: "", storytreeHome: home, chooseFolder: async () => undefined,
-    openExternal: async () => {}, copyText: async () => {}, library: () => library,
+    copyText: async () => {}, library: () => library,
   });
   assert.equal(projectsOnThisComputer(await library.projectIdentities(), home)[0], first, "with no choice recorded, the picker shows the first");
 
@@ -108,7 +108,7 @@ test("3.17 Add project on a folder whose marker names a project this computer's 
   writeFileSync(path.join(picked, ".storytree.json"), `${JSON.stringify({ project: checkbox, identity: "19697429" })}\n`);
   const actions = setupHelpActions({
     licenseFile: "", storytreeHome: home, chooseFolder: async () => picked,
-    openExternal: async () => {}, copyText: async () => {}, library: () => library,
+    copyText: async () => {}, library: () => library,
   });
 
   const added = await actions.addProject();
@@ -138,7 +138,7 @@ test("3.19 Add project on a folder whose code is only in languages the map canno
   writeFileSync(path.join(picked, "main.go"), "package main\n");
   const actions = setupHelpActions({
     licenseFile: "", storytreeHome: home, chooseFolder: async () => picked,
-    openExternal: async () => {}, copyText: async () => {}, library: () => library,
+    copyText: async () => {}, library: () => library,
   });
 
   const added = await actions.addProject();

@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@storytree/file-replacement": "workspace:*",
+    "@storytree/database-connection": "workspace:*",
     "@huggingface/transformers": "^4.3.0",
     "@neondatabase/serverless": "^1.2.0",
     "@storytree/keys": "workspace:*",

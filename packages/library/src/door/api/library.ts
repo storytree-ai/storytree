@@ -1,11 +1,16 @@
 import { healthPruneMethods, healthRunMethods, type HealthPruneMethods, type HealthReactionsStep, type PlanPendingStep, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
 import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type SnapshotPage, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
 import type { Pool } from "pg";
-import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, linkingInAll, naming, type Naming, type RecordType, type SchemaRecord, stepsNamed, type WriteOptions } from "../../records/index.js";
+import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, linkingInAll, naming, type Naming, type RecordStore, type RecordType, type SchemaRecord, type SchemaRecords, stepsNamed, type StoryStep, type WriteOptions } from "../../records/index.js";
 
 import { functionDescriptionMethods, type FunctionDescriptionMethods } from "../../knowledge/search/function-descriptions.js";
 import { flightOn, fyiMethods, overtakingMethods, type OvertakingMethods, type FyiNote, type SurveyOptions, type WorkInFlight, type WorkSurvey } from "../../work/index.js";
 import { arcMessages as readArcMessages, type ArcMessage } from "../../work/in-flight/arc-messages.js";
+
+export interface RetireGuardStep extends StoryStep {
+  readonly step: "retire guard";
+  guard(records: SchemaRecords, work: Project["work"], id: string, retire: () => Promise<void>): Promise<void>;
+}
 
 export interface Storytree {
   openProject(name: string, options?: OpenOptions): Promise<Library>;
@@ -20,6 +25,7 @@ export interface Storytree {
 }
 
 const FROM_RECORDS = ["get", "history", "revert", "revertWrites", "writtenBy"] as const satisfies readonly (keyof Project["records"])[];
+const FOR_WORK = ["create", "edit", "get", "getNote", "list", "select", "history", "retire", "inOneWrite", "check"] as const satisfies readonly (keyof RecordStore)[];
 const FROM_WORK = [
   "addStory", "editStory", "mapStories", "importPluginPlan", "addCapability", "editCapability", "setProposed", "addContract", "editContract", "addEdge", "editEdge", "dependsOn", "moveDependsOnToEdges", "anchor", "setAnchor", "prCutover", "setPrCutover",
 ] as const satisfies readonly (keyof Project["work"])[];
@@ -100,14 +106,42 @@ async function emptyArcs(pool: Project["pool"], arcs: readonly string[]): Promis
   return new Set(rows.map(({ id }) => id));
 }
 
+const openProjects = new WeakMap<Library, Project>();
+const stores = new WeakMap<Project, RecordStore>();
+
+function projectOf(library: Library): Project {
+  const project = openProjects.get(library);
+  if (project === undefined) throw new TypeError("recordsOf and planOf take an open library, as connect() gives it");
+  return project;
+}
+
+export function recordsOf(library: Library): RecordStore {
+  const project = projectOf(library);
+  let store = stores.get(project);
+  if (store === undefined) {
+    const { records } = project;
+    stores.set(project, (store = { ...take(records, FOR_WORK), current: records.current, project: records.project }));
+  }
+  return store;
+}
+
+export function planOf(library: Library): Project["work"] {
+  return projectOf(library).work;
+}
+
 function libraryOf(project: Project): Library {
   const flight = flightOn(project.records, project.work);
   let factory: Library | undefined;
   const reached = new Map<Project, Library>();
+  const beside = (opened: Project): Library => {
+    const view = { ...libraryOf(opened), close: async () => undefined };
+    openProjects.set(view, opened);
+    return view;
+  };
   const other = (opened: Project): Library => {
     if (opened === project) return library;
     let found = reached.get(opened);
-    if (found === undefined) reached.set(opened, (found = { ...libraryOf(opened), close: async () => undefined }));
+    if (found === undefined) reached.set(opened, (found = beside(opened)));
     return found;
   };
   const library: Library = {
@@ -128,7 +162,7 @@ function libraryOf(project: Project): Library {
     linkingInAll: (ids) => linkingInAll(rawNaming(project), Object.keys(SCHEMA_VERSIONS) as RecordType[], ids, project.name),
     arcMessages: (id) => readArcMessages(project, id),
     inherited: async () => (project.records instanceof InheritedRecords ? project.records.inherited() : []),
-    factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= { ...libraryOf(project.factory), close: async () => undefined })),
+    factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= beside(project.factory))),
     reach: async (name) => other(await project.reach(name)),
     reachAll: async () => (await project.reachAll()).map((each) => (each.opened === undefined ? each : { project: each.project, opened: other(each.opened) })),
     workSurvey: (at, options) => flight.workSurvey(at, { ...options, empty: (arcs) => emptyArcs(project.pool, arcs) }),
@@ -148,7 +182,9 @@ function libraryOf(project: Project): Library {
     },
     async retire(id, reason, options) {
       if (!couldBeId(id)) return;
-      await flight.retire(id, reason, options);
+      const retire = () => project.work.retire(id, reason, options);
+      const guard = stepsNamed<RetireGuardStep>("retire guard")[0];
+      await (guard === undefined ? retire() : guard.guard(project.records, project.work, id, retire));
     },
     changesSince: (cursor, filter) => changesSince(project.records, cursor, filter),
     ...fyiMethods(project.records),
@@ -159,6 +195,7 @@ function libraryOf(project: Project): Library {
     ...overtakingMethods(project.pool),
     close: () => project.close(),
   };
+  openProjects.set(library, project);
   return library;
 }
 

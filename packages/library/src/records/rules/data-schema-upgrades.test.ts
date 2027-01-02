@@ -128,38 +128,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await transactions.history(), before, "history is never upgraded");
   }));
 
-  test("3.7 an increment stored with its retired risk line reads upgraded without it, keeping its escape and leaving storage and history unchanged", () => withLibrary(backend, async ({ records, transactions }) => {
-    const stored = await transactions.save({
-      id: "increment-risk",
-      type: "increment",
-      version: 3,
-      fields: {
-        arc: "arc-1",
-        title: "Remove stored risk",
-        objective: "Stored records carry no risk readings",
-        body: "Drop the retired readings.",
-        status: "active",
-        risk: { tier: "high", rating: 8, depth: 3, radius: 2, flags: ["destructive schema"], stories: ["story-1"], read: "2026-10-23" },
-        escape: { causedBy: "#4", commit: "415afe5", story: "story-1" },
-      },
-    });
-    const before = await transactions.history();
-    assert.deepEqual(await records.get(stored.id), {
-      ...stored,
-      version: 4,
-      fields: {
-        arc: "arc-1",
-        title: "Remove stored risk",
-        objective: "Stored records carry no risk readings",
-        body: "Drop the retired readings.",
-        status: "active",
-        escape: { causedBy: "#4", commit: "415afe5", story: "story-1" },
-      },
-    });
-    assert.deepEqual(await transactions.get(stored.id), stored, "the stored record keeps its old version and line");
-    assert.deepEqual(await transactions.history(), before, "history is never upgraded");
-  }));
-
   test("3.8 editing an older record merges onto its upgraded fields and stores it on the current version, in place", () => withLibrary(backend, async ({ transactions }) => {
     const written = await transactions.save({ id: "story-1", type: "story", version: SCHEMA_VERSIONS.story, fields: { title: "Visitor can sign up", description: "With email" } });
     const later = new SchemaRecords(transactions, STORY_V2);
@@ -342,31 +310,30 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
 test("3.20 · a projected read of records stored on an older version of their type comes back as the same fields of them upgraded, and takes no more bytes than of the same records stored on the current one", async () => {
   await withCountedProject(async ({ records, transactions }, received) => {
-    const body = "b".repeat(4000);
-    const currentVersion = String(SCHEMA_VERSIONS.increment);
+    const text = "b".repeat(4000);
+    const currentVersion = String(SCHEMA_VERSIONS.story);
     const stored: Record<string, Record<string, unknown>> = {
-      1: { status: "ready", touches: ["capability_a", "story_b"] },
-      2: { status: "active", touches: ["capability_a", "story_b"] },
-      [currentVersion]: { status: "active", capabilities: ["capability_a"], links: ["story_b"] },
+      1: { title: "Work", text },
+      [currentVersion]: { title: "Work", description: "A line about the work, which the older records never had.", text },
     };
     for (const [version, fields] of Object.entries(stored)) {
       for (let index = 0; index < 40; index++) {
-        await transactions.save({ id: `increment-v${version}-${String(index).padStart(2, "0")}`, type: "increment", version: Number(version), fields: { arc: "arc_1", title: "Work", body, ...fields } });
+        await transactions.save({ id: `story-v${version}-${String(index).padStart(2, "0")}`, type: "story", version: Number(version), fields });
       }
     }
-    const fields = ["arc", "status", "capabilities", "links"] as const;
+    const fields = ["title", "description"] as const;
     const measure = async (version: string) => {
-      const ids = Array.from({ length: 40 }, (_, index) => `increment-v${version}-${String(index).padStart(2, "0")}`);
+      const ids = Array.from({ length: 40 }, (_, index) => `story-v${version}-${String(index).padStart(2, "0")}`);
       const before = received();
-      const selected = await records.select("increment", fields, { ids });
+      const selected = await records.select("story", fields, { ids });
       const bytes = received() - before;
-      const upgraded = (await records.list("increment", { ids })).map((record) => ({ ...record, fields: pick(record.fields, fields) }));
+      const upgraded = (await records.list("story", { ids })).map((record) => ({ ...record, fields: pick(record.fields, fields) }));
       assert.deepEqual(selected, upgraded, `version ${version}'s selection is its upgraded records' fields`);
       return bytes;
     };
     await measure(currentVersion);
     const current = await measure(currentVersion);
-    for (const version of ["1", "2"].filter((version) => version !== currentVersion)) {
+    for (const version of ["1"].filter((version) => version !== currentVersion)) {
       const bytes = await measure(version);
       assert.ok(bytes <= current, `version ${version}'s records took ${bytes} bytes, the current version's ${current}`);
     }

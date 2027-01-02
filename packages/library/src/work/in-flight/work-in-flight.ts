@@ -1,5 +1,4 @@
-import { byCreation, checkReference, checkReferences, type FieldsOf, inTurn, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { Knowledge } from "../../knowledge/index.js";
+import { byCreation, checkReference, checkReferences, type FieldsOf, inTurn, liveRecord, SchemaError, type RecordStore, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 import * as overlap from "./capability-overlap.js";
 import * as routing from "./routed-capabilities.js";
 import { handedClosingSteps } from "./closing-steps.js";
@@ -31,18 +30,16 @@ const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
 export class WorkInFlight implements VerdictReactions {
-  readonly #records: SchemaRecords;
+  readonly #records: RecordStore;
   readonly #work: WorkModel;
   readonly #project: string | undefined;
   readonly #serially = inTurn();
-  readonly #knowledge: Knowledge;
   readonly #telling: VerdictTelling;
 
-  constructor(records: SchemaRecords, work: WorkModel = new WorkModel(records), project?: string) {
+  constructor(records: RecordStore, work: WorkModel = new WorkModel(records), project?: string) {
     this.#records = records;
     this.#work = work;
     this.#project = project;
-    this.#knowledge = new Knowledge(records);
     this.#telling = new VerdictTelling(records, this);
   }
 
@@ -423,29 +420,17 @@ export class WorkInFlight implements VerdictReactions {
   }
 
   retire(id: string, reason: string, options?: WriteOptions): Promise<void> {
-    return this.#serially(() => this.#retire(id, reason, options));
+    return this.guarded(id, () => this.#work.retire(id, reason, options));
   }
 
-  readonly #retireOne: pending.Retire = (id, reason, options) => this.#retire(id, reason, options);
-
-  async #retire(id: string, reason: string, options?: WriteOptions): Promise<void> {
-    const record = await liveRecord(this.#records, id, ["question", "capability"]);
-    if (record?.type === "question") await questions.refuseRetiringHeld(this.#records, id);
-    if (record?.type === "capability") {
-      const capabilities = await this.#records.select("capability", ["dependsOn"]);
-      const live = new Set(capabilities.map((capability) => capability.id));
-      const byEdge = (await this.#records.list("edge")).filter((edge) => edge.fields.to === id && live.has(edge.fields.from)).map((edge) => edge.fields.from);
-      const dependents = [...new Set([...capabilities.filter((capability) => capability.fields.dependsOn?.includes(id) === true).map((capability) => capability.id), ...byEdge])];
-      if (dependents.length > 0) throw new questions.RetireRefusedError(id, dependents, "dependsOn");
-      const covers = await this.#knowledge.frontCovers(id);
-      if (covers.length > 0) throw new questions.RetireRefusedError(id, covers.map((cover) => cover.id), "frontCoverOf");
-      for (const edge of await this.#records.list("edge")) {
-        if (edge.fields.from === id) await this.#records.retire(edge.id, reason, options);
-      }
-    }
-    await this.#records.retire(id, reason, options);
+  guarded(id: string, retire: () => Promise<void>): Promise<void> {
+    return this.#serially(async () => {
+      if ((await liveRecord(this.#records, id, ["question"])) !== null) await questions.refuseRetiringHeld(this.#records, id);
+      await retire();
+    });
   }
 
+  readonly #retireOne: pending.Retire = (id, reason, options) => this.#work.retire(id, reason, options);
 
   createArc(arc: NewArc, options?: WriteOptions & { readonly id?: string; readonly onlyIfNew?: boolean }): Promise<SchemaRecord<"arc">> {
     return this.#serially(async () => {

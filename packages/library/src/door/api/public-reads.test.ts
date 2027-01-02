@@ -49,20 +49,20 @@ for (const backend of ["memory", "public postgres"] as const) {
       assert.deepEqual(await reader.history({ since: history[0]!.seq }), all.slice(1));
       assert.deepEqual(await reader.history({ since: all.at(-1)!.seq }), []);
 
-      const old = await transactions.save({ id: "old-arc", type: "arc", version: 1, fields: { title: "Launch", description: "Ship sign-up" } });
+      const old = await transactions.save({ id: "old-decision", type: "decision", version: 1, fields: { title: "Launch", text: "Ship sign-up" } });
       const before = await transactions.history();
       const upgraded = await reader.get(old.id);
-      assert.equal(upgraded?.type, "arc");
-      assert.equal(upgraded?.version, 2);
-      assert.equal(upgraded?.type === "arc" && upgraded.fields.intent, "Ship sign-up");
-      assert.deepEqual(await reader.list("arc"), [upgraded]);
+      assert.equal(upgraded?.type, "decision");
+      assert.equal(upgraded?.version, 3);
+      assert.equal(upgraded?.type === "decision" && upgraded.fields.status, "accepted");
+      assert.deepEqual(await reader.list("decision"), [upgraded]);
       assert.deepEqual((await reader.history({ id: old.id }))[0]?.record, old);
       assert.deepEqual(await transactions.history(), before, "reads write nothing");
 
       upgraded!.fields.title = "Changed locally";
       history[0]!.record.fields.title = "Changed locally";
       const unchanged = await reader.get(old.id);
-      assert.equal(unchanged?.type === "arc" && unchanged.fields.title, "Launch");
+      assert.equal(unchanged?.type === "decision" && unchanged.fields.title, "Launch");
       assert.equal((await reader.history({ id: original.id }))[0]?.record.fields.title, "Sign up");
       await assert.rejects(reader.list("unknown" as never), UnknownTypeError);
       await transactions.save({ id: "future-story", type: "story", version: 999, fields: { title: "Future" } });

@@ -1,6 +1,7 @@
 export { MissingUpgradeError, NewerSchemaError, SchemaError, setInstalledAppUpdate, UnknownTypeError } from "./errors.js";
 export type { FieldProblem } from "./errors.js";
 export { SchemaRecords, unstorable } from "./records.js";
+export type { RecordStore } from "./records.js";
 export { isPluginKind, withPluginKinds } from "./plugin-kinds.js";
 export type { PluginRecordKind, PluginUpgradeStep } from "./plugin-kinds.js";
 export { declaredKind, declareOwnKinds, handedNoteKind, handedNoteKinds, handedStoryKinds, handStoryKinds, readingKinds, stateDeclared, withStoryKinds } from "./story-kinds.js";

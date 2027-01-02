@@ -1,13 +1,15 @@
 import path from "node:path";
 
 import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, stepsNamed, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, type RecordStore, SchemaError, type SchemaRecord, stepsNamed, type WriteOptions } from "../../records/index.js";
 
+import { frontCovers } from "../../knowledge/notes/front-covers.js";
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, linksNow, type PendingPlanChange, relink, relisted, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
 import { type Anchor, ANCHOR_ID, type AnchorEdit, type ArcNode, type ProjectTree, treeOf } from "./plan-tree.js";
 import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
 import { historyOf, PR_CUTOVER_ID, type PrCutover } from "./pr-cutover.js";
+import { RetireRefusedError } from "./retire-refused.js";
 
 export type NewStory = Omit<FieldsOf<"story">, "mapped" | "plugin">;
 export interface MappedPackage {
@@ -44,19 +46,19 @@ export interface CapabilityWriteOptions extends WriteOptions {
 
 export interface PlanPendingStep {
   readonly step: "plan pending";
-  open(records: SchemaRecords): Promise<readonly { readonly id: string; readonly changes: readonly PendingPlanChange[] }[]>;
-  over(records: SchemaRecords, holderId: string, tree: ProjectTree): Promise<ProjectTree | null>;
+  open(records: RecordStore): Promise<readonly { readonly id: string; readonly changes: readonly PendingPlanChange[] }[]>;
+  over(records: RecordStore, holderId: string, tree: ProjectTree): Promise<ProjectTree | null>;
 }
 export interface PlanArcsStep {
   readonly step: "plan arcs";
-  arcs(records: SchemaRecords): Promise<ArcNode[]>;
+  arcs(records: RecordStore): Promise<ArcNode[]>;
 }
 
 export class WorkModel {
-  readonly #records: SchemaRecords;
+  readonly #records: RecordStore;
   readonly #serially = inTurn();
 
-  constructor(records: SchemaRecords) {
+  constructor(records: RecordStore) {
     this.#records = records;
   }
 
@@ -97,6 +99,24 @@ export class WorkModel {
 
   importPluginPlan(plugin: string, plan: PluginPlan, options: PluginPlanOptions = {}): Promise<ImportedPluginPlan> {
     return this.#serially(() => syncPluginPlan(this.#records, plugin, plan, options));
+  }
+
+  retire(id: string, reason: string, options?: WriteOptions): Promise<void> {
+    return this.#serially(async () => {
+      if ((await liveRecord(this.#records, id, ["capability"])) !== null) {
+        const capabilities = await this.#records.select("capability", ["dependsOn"]);
+        const live = new Set(capabilities.map((capability) => capability.id));
+        const byEdge = (await this.#records.list("edge")).filter((edge) => edge.fields.to === id && live.has(edge.fields.from)).map((edge) => edge.fields.from);
+        const dependents = [...new Set([...capabilities.filter((capability) => capability.fields.dependsOn?.includes(id) === true).map((capability) => capability.id), ...byEdge])];
+        if (dependents.length > 0) throw new RetireRefusedError(id, dependents, "dependsOn");
+        const covers = await frontCovers(this.#records, id);
+        if (covers.length > 0) throw new RetireRefusedError(id, covers.map((cover) => cover.id), "frontCoverOf");
+        for (const edge of await this.#records.list("edge")) {
+          if (edge.fields.from === id) await this.#records.retire(edge.id, reason, options);
+        }
+      }
+      await this.#records.retire(id, reason, options);
+    });
   }
 
   addCapability(capability: NewCapability, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability">> {

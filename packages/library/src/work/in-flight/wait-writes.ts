@@ -1,4 +1,4 @@
-import { byCreation, checkReference, type FieldsOf, liveRecord, loopThrough, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, type FieldsOf, liveRecord, loopThrough, type SchemaRecord, type RecordStore, type WriteOptions } from "../../records/index.js";
 import { routesTo } from "../routing.js";
 import type { Wait, WaitFor } from "./waits.js";
 
@@ -23,7 +23,7 @@ export interface WaitGraph {
 }
 
 export function addWait(
-  records: SchemaRecords,
+  records: RecordStore,
   read: () => Promise<WaitGraph>,
   waiter: string,
   blocker: string,
@@ -45,7 +45,7 @@ export function addWait(
 
 export type ClearOptions = WriteOptions & { readonly reason?: string };
 
-export async function removeWait(records: SchemaRecords, waiter: string, blocker: string, options?: ClearOptions): Promise<SchemaRecord<"arc" | "increment"> | null> {
+export async function removeWait(records: RecordStore, waiter: string, blocker: string, options?: ClearOptions): Promise<SchemaRecord<"arc" | "increment"> | null> {
   return records.inOneWrite(async () => {
     const record = await liveRecord(records, waiter, ["arc", "increment"]);
     if (record === null) return null;
@@ -54,7 +54,7 @@ export async function removeWait(records: SchemaRecords, waiter: string, blocker
   }, options?.signal);
 }
 
-export async function clearWaitsOn(records: SchemaRecords, kind: "arc" | "increment", blocker: string, reason: string, options?: WriteOptions): Promise<string[]> {
+export async function clearWaitsOn(records: RecordStore, kind: "arc" | "increment", blocker: string, reason: string, options?: WriteOptions): Promise<string[]> {
   return records.inOneWrite(async () => {
     const waiters = [
       ...await records.select("arc", ["waits"]),
@@ -74,7 +74,7 @@ export async function clearWaitsOn(records: SchemaRecords, kind: "arc" | "increm
 
 export type WaitWrite = Omit<WaitFor, "note" | "reviewed" | "merged"> & { readonly note?: string };
 
-export function addWaitFor(records: SchemaRecords, id: string, wait: WaitWrite, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+export function addWaitFor(records: RecordStore, id: string, wait: WaitWrite, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
   return records.inOneWrite(async () => {
     const increment = await liveRecord(records, id, ["increment"]);
     if (increment === null) return null;
@@ -106,7 +106,7 @@ export function checkedWaitFor({ releaser, note, checkBack, why, rank }: WaitWri
   return { releaser, note, why, ...(rank === undefined ? {} : { rank }), reviewed: now };
 }
 
-export async function removeWaitFor(records: SchemaRecords, id: string, releaser: WaitFor["releaser"], options?: ClearOptions, { merged }: { readonly merged?: number } = {}): Promise<SchemaRecord<"increment"> | null> {
+export async function removeWaitFor(records: RecordStore, id: string, releaser: WaitFor["releaser"], options?: ClearOptions, { merged }: { readonly merged?: number } = {}): Promise<SchemaRecord<"increment"> | null> {
   return records.inOneWrite(async () => {
     const increment = await liveRecord(records, id, ["increment"]);
     if (increment === null) return null;
@@ -117,7 +117,7 @@ export async function removeWaitFor(records: SchemaRecords, id: string, releaser
   }, options?.signal);
 }
 
-export async function releaseOnVerdict(records: SchemaRecords, contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number, failedLast?: string): Promise<string[]> {
+export async function releaseOnVerdict(records: RecordStore, contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number, failedLast?: string): Promise<string[]> {
   return records.inOneWrite(async () => {
     const open = await records.select("increment", ["body", "links", "capabilities", "waitsFor"], { not: { status: "closed" } });
     const waiting = open
@@ -144,7 +144,7 @@ function eventWaitOf(waitsFor: readonly WaitFor[] | undefined): string | undefin
   return event === undefined ? undefined : `${event.note}\n${event.checkBack}`;
 }
 
-async function waitSetAt(records: SchemaRecords, id: string, event: string | undefined): Promise<number> {
+async function waitSetAt(records: RecordStore, id: string, event: string | undefined): Promise<number> {
   const run: number[] = [];
   for (const change of (await records.history({ id })).reverse()) {
     if (eventWaitOf((records.current(change.record).fields as FieldsOf<"increment">).waitsFor) !== event) break;
@@ -153,13 +153,13 @@ async function waitSetAt(records: SchemaRecords, id: string, event: string | und
   return run.at(-1) ?? Number.NEGATIVE_INFINITY;
 }
 
-async function stoodSince(records: SchemaRecords, id: string, event: string | undefined, asOf: number): Promise<boolean> {
+async function stoodSince(records: RecordStore, id: string, event: string | undefined, asOf: number): Promise<boolean> {
   const [[then], since] = await Promise.all([records.history({ id, upTo: asOf, newest: 1 }), records.history({ id, since: asOf })]);
   if (then === undefined) return false;
   return [then, ...since].every((change) => eventWaitOf((records.current(change.record).fields as FieldsOf<"increment">).waitsFor) === event);
 }
 
-export function releaseHolders(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"increment">[]> {
+export function releaseHolders(records: RecordStore, id: string, options?: WriteOptions): Promise<SchemaRecord<"increment">[]> {
   return records.inOneWrite(async () => {
     const heldBy = (await records.list("increment")).filter((increment) => increment.fields.heldOn?.includes(id) === true).sort(byCreation);
     for (const increment of heldBy) {

@@ -643,7 +643,8 @@ async function argsOf(pid) {
 }
 
 export function remoteCommand(config, args) {
-  return ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", config.machine,
+  const host = config.machineUser ? `${config.machineUser}@${config.machine}` : config.machine;
+  return ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host,
     `cd ${config.remoteCheckout} && node ${BOX_RUNNER}/watch.mjs ${args.join(" ")}`]];
 }
 

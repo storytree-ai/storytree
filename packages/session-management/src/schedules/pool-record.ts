@@ -73,6 +73,11 @@ export async function poolLanes(home: string = homeDir()): Promise<string> {
   return expanded(typeof pool?.lanes === "string" ? pool.lanes : unnamed, home);
 }
 
+export async function poolMachineUser(home: string = homeDir()): Promise<string | undefined> {
+  const pool = await readJson(process.env.AGENT_POOL_CONFIG || path.join(home, ".storytree", "agent-pool.json"));
+  return typeof pool?.machineUser === "string" && pool.machineUser !== "" ? pool.machineUser : undefined;
+}
+
 export async function liveCloudLanes(home: string = homeDir()): Promise<number> {
   const ledger = await readJson(path.join(await poolLanes(home), "pool-cloud.json"));
   return Array.isArray(ledger?.lanes) ? (ledger.lanes as readonly { readonly state?: unknown }[]).filter((lane) => lane?.state === "live").length : 0;

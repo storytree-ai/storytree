@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { installedToolServerCommand, removeConnections, type InstalledToolServerCommand, type RunHarness } from "../connect/index.js";
-import { factoryFolder, locateApp, storytreeHome } from "@storytree/project-and-caller";
+import { factoryFolder, storytreeHome } from "@storytree/project-and-caller";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
 import { runPowerShell } from "./powershell.js";
 import { toolPaths } from "./payload.js";
@@ -73,44 +73,6 @@ function updaterCache(installDir: string, localAppData: string | undefined): str
 
 const library = new Set(["pgdata", "pgdata.owner.json", "pgdata.auth", "backups", "settings.json", "machine.json", "project-choice.json", "queued-lines"]);
 
-const PROFILE_MARKER = "# storytree 0.3's command: added by its installer, taken out by storytree setup uninstall";
-
-export function removeMarkedLines(file: string): boolean {
-  if (!existsSync(file)) return false;
-  const lines = readFileSync(file, "utf8").split("\n");
-  const kept = lines.filter((line) => !line.includes(PROFILE_MARKER));
-  if (kept.length === lines.length) return false;
-  writeFileSync(file, kept.join("\n"));
-  return true;
-}
-
-function removeLinuxInstallation(installDir: string, userHome: string, lines: string[]): boolean {
-  const profile = path.join(userHome, ".profile");
-  try {
-    if (removeMarkedLines(profile)) lines.push("The storytree command is off your PATH from your next login.");
-    remove(path.join(userHome, ".local", "share", "applications", "storytree-0.3.desktop"));
-    remove(installDir);
-    lines.push(`The app and its menu entry were removed from ${path.dirname(installDir)}.`);
-    return true;
-  } catch {
-    lines.push(`Remove ${installDir}, ~/.local/share/applications/storytree-0.3.desktop and the line marked "storytree setup uninstall" in ${profile}.`);
-    return false;
-  }
-}
-
-function removeMacInstallation(installDir: string, userHome: string, env: NodeJS.ProcessEnv, lines: string[]): boolean {
-  const profile = path.join(env.ZDOTDIR || userHome, ".zprofile");
-  try {
-    if (removeMarkedLines(profile)) lines.push("The storytree command is off your PATH from your next Terminal window.");
-    remove(installDir);
-    lines.push(`The app was removed from ${path.dirname(installDir)}.`);
-    return true;
-  } catch {
-    lines.push(`Move ${installDir} to the Bin and remove the line marked "storytree setup uninstall" in ${profile}.`);
-    return false;
-  }
-}
-
 export const uninstallReportFile = () => path.join(tmpdir(), "storytree-uninstall.txt");
 
 function writeReport(file: string, installDir: string, report: UninstallReport): void {
@@ -147,7 +109,7 @@ export async function uninstall(options: UninstallOptions): Promise<UninstallRep
 async function removeInstallation(options: UninstallOptions): Promise<UninstallReport> {
   const lines: string[] = [];
   let complete = true;
-  const tools = toolPaths(options.installDir, options.platform);
+  const tools = toolPaths(options.installDir);
   const recorded = ownsHome(options.installDir, options.home) ? recordedTools(options.home) : undefined;
   const connections = await removeConnections({
     installed: installedToolServerCommand(tools.node, tools.mcp),
@@ -165,28 +127,21 @@ async function removeInstallation(options: UninstallOptions): Promise<UninstallR
   }
   if (!ownsHome(options.installDir, options.home)) return { complete, lines };
 
-  const platform = options.platform ?? process.platform;
-  if (platform === "linux") {
-    if (!removeLinuxInstallation(options.installDir, options.userHome ?? homedir(), lines)) complete = false;
-  } else if (platform === "darwin") {
-    if (!removeMacInstallation(options.installDir, options.userHome ?? homedir(), options.env ?? process.env, lines)) complete = false;
-  } else {
-    const entry = path.join(options.home, "bin");
-    const userPath = options.effects ?? windowsUserPath;
-    try {
-      const current = userPath.readUserPath();
-      if (current !== undefined) {
-        const next = withoutPathEntry(current, entry);
-        if (next !== current) { userPath.writeUserPath(next); lines.push("The storytree command is off your PATH."); }
-      }
-    } catch {
-      complete = false;
-      lines.push(`PATH: remove ${entry} from your user Path environment variable.`);
+  const entry = path.join(options.home, "bin");
+  const userPath = options.effects ?? windowsUserPath;
+  try {
+    const current = userPath.readUserPath();
+    if (current !== undefined) {
+      const next = withoutPathEntry(current, entry);
+      if (next !== current) { userPath.writeUserPath(next); lines.push("The storytree command is off your PATH."); }
     }
-
-    const cache = updaterCache(options.installDir, options.localAppData ?? options.env?.LOCALAPPDATA ?? process.env.LOCALAPPDATA);
-    if (cache !== undefined && existsSync(cache)) remove(cache);
+  } catch {
+    complete = false;
+    lines.push(`PATH: remove ${entry} from your user Path environment variable.`);
   }
+
+  const cache = updaterCache(options.installDir, options.localAppData ?? options.env?.LOCALAPPDATA ?? process.env.LOCALAPPDATA);
+  if (cache !== undefined && existsSync(cache)) remove(cache);
 
   try {
     if (options.library === "keep") {
@@ -205,26 +160,14 @@ async function removeInstallation(options: UninstallOptions): Promise<UninstallR
     }
   } catch {
     complete = false;
-    lines.push(`Some of ${options.home} was in use and stayed; delete it after restarting ${platform === "win32" ? "Windows" : "the computer"}.`);
+    lines.push(`Some of ${options.home} was in use and stayed; delete it after restarting Windows.`);
   }
   return { complete, lines };
 }
 
-export async function openUninstaller(choice?: string, helperDir = path.dirname(process.argv[1] ?? ""), host: Partial<Omit<UninstallOptions, "installDir" | "library">> = {}): Promise<string> {
+export async function openUninstaller(choice?: string, helperDir = path.dirname(process.argv[1] ?? "")): Promise<string> {
   if (choice !== undefined && choice !== "keep" && choice !== "remove") throw new Error("usage: storytree setup uninstall [--keep-library|--remove-library]");
-  const platform = host.platform ?? process.platform;
-  const installDir = path.resolve(helperDir, "..", "..", ...(platform === "darwin" ? [".."] : []));
-  if (platform === "linux" || platform === "darwin") {
-    const home = host.home ?? storytreeHome();
-    const asks = uninstallAsks(installDir, home);
-    if (asks === "not ours") throw new Error(`${installDir} is not the storytree installation recorded in ${path.join(home, "delivery.json")}; run that installation's storytree setup uninstall. Nothing was removed.`);
-    if (asks === "ask" && choice === undefined) throw new Error(`Your library is in ${home}. Run storytree setup uninstall --keep-library or --remove-library. Nothing was removed.`);
-    if (locateApp(home).running) throw new Error("storytree is running: Quit storytree from its window or tray, then run storytree setup uninstall again. Nothing was removed.");
-    const report = await uninstall({ ...host, installDir, home, library: choice ?? "remove" });
-    const said = [...report.lines, "Your project folders were left alone. Restart your agents afterwards."].join("\n");
-    if (!report.complete) throw new Error(said);
-    return said;
-  }
+  const installDir = path.resolve(helperDir, "..", "..");
   const uninstaller = path.join(installDir, "Uninstall storytree-0.3.exe");
   // eslint-disable-next-line storytree/host-platform-under-given -- the Windows uninstaller .exe can be spawned only on a real Windows host, whatever platform the uninstall acts for.
   if (process.platform !== "win32" || !existsSync(uninstaller)) {

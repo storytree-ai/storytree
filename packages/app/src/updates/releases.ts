@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
-import { AppImageUpdater, MacUpdater, NsisUpdater, type Logger, type UpdateInfo } from "electron-updater";
+import { NsisUpdater, type Logger, type UpdateInfo } from "electron-updater";
 
 import type { Launch } from "../lifecycle/background.js";
 import type { UpdateState } from "./update-state.js";
@@ -15,8 +15,6 @@ export interface ReleaseOptions {
   readonly quiet: () => Promise<boolean>;
   readonly home?: string;
   readonly releaseChannel?: () => ReleaseChannel;
-  readonly bundle?: string;
-  readonly sandboxOff?: boolean;
   readonly recheck?: number;
 }
 
@@ -48,56 +46,9 @@ class NsisRelease extends NsisUpdater {
   }
 }
 
-class MacRelease extends MacUpdater {
-  constructor(private readonly handoff: Handoff, app?: AppAdapter, private readonly bundle?: string) {
-    super(undefined, app);
-  }
-
-  async installRelease(): Promise<void> {
-    const squirrel = (this as unknown as { nativeUpdater: Squirrel }).nativeUpdater;
-    await new Promise<void>((resolve, reject) => {
-      const staged = () => { squirrel.removeListener("error", failed); resolve(); };
-      const failed = (error: Error) => { squirrel.removeListener("update-downloaded", staged); reject(error); };
-      squirrel.once("update-downloaded", staged);
-      squirrel.once("error", failed);
-      squirrel.checkForUpdates();
-    });
-    const bundle = this.bundle ?? path.resolve(process.execPath, "../../..");
-    await this.handoff({ execPath: "/bin/sh", args: ["-c", OPEN_AFTER_SHIPIT, "storytree-update", bundle] });
-  }
-}
-
-class AppImageRelease extends AppImageUpdater {
-  private started: Promise<void> | undefined;
-
-  constructor(private readonly handoff: Handoff, app?: AppAdapter, _bundle?: string, private readonly sandboxOff = false) {
-    super(undefined, app);
-  }
-
-  async installRelease(): Promise<void> {
-    if (!this.install(true, true)) throw new Error("The downloaded release could not be installed");
-    await this.started;
-  }
-
-  protected override spawnLog(command: string, args: string[] = []): Promise<boolean> {
-    this.started = this.handoff({ execPath: command, args: this.sandboxOff ? ["--no-sandbox", ...args] : args });
-    return this.started.then(() => true);
-  }
-}
-
-interface Squirrel {
-  checkForUpdates(): void;
-  once(event: "update-downloaded" | "error", listener: (error: Error) => void): unknown;
-  removeListener(event: "update-downloaded" | "error", listener: (error: Error) => void): unknown;
-}
-
-const OPEN_AFTER_SHIPIT = 'app=$1; shift; i=0; while pgrep -x ShipIt >/dev/null && [ "$i" -lt 300 ]; do sleep 1; i=$((i + 1)); done; exec /usr/bin/open "$app" --args "$@"';
-
-type Release = NsisRelease | MacRelease | AppImageRelease;
-
 const RELEASES = "https://github.com/storytree-ai/storytree/releases/download/";
 
-function servedFromRelease(base: Release, info: UpdateInfo): void {
+function servedFromRelease(base: NsisRelease, info: UpdateInfo): void {
   const { provider } = (base as unknown as { updateInfoAndProvider: { provider: { resolveFiles(info: UpdateInfo): readonly { url: URL }[] } } }).updateInfoAndProvider;
   const release = `${RELEASES}v${info.version}/`;
   for (const { url } of provider.resolveFiles(info)) {
@@ -105,18 +56,8 @@ function servedFromRelease(base: Release, info: UpdateInfo): void {
   }
 }
 
-const BASES: Partial<Record<NodeJS.Platform, new (handoff: Handoff, app?: AppAdapter, bundle?: string, sandboxOff?: boolean) => Release>> = {
-  win32: NsisRelease,
-  darwin: MacRelease,
-  linux: AppImageRelease,
-};
-
-export function releaseBase(platform: NodeJS.Platform) {
-  return BASES[platform];
-}
-
 export class ReleaseUpdater {
-  readonly base: Release;
+  readonly base: NsisRelease;
   private checking: Promise<Check> | undefined;
   private downloaded = false;
   private stopped = false;
@@ -128,13 +69,11 @@ export class ReleaseUpdater {
   private selectedChannel: ReleaseChannel | undefined;
   private recheck: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly options: ReleaseOptions, app?: AppAdapter, platform: NodeJS.Platform = process.platform) {
-    const Base = releaseBase(platform);
-    if (Base === undefined) throw new Error(`Installed apps do not update from releases on ${platform}`);
-    this.base = new Base((target) => {
-      if (platform === "win32") this.markInstalling(target);
+  constructor(private readonly options: ReleaseOptions, app?: AppAdapter) {
+    this.base = new NsisRelease((target) => {
+      this.markInstalling(target);
       return this.options.restart(target, true);
-    }, app, options.bundle, options.sandboxOff);
+    }, app);
     this.base.autoDownload = false;
     this.base.autoInstallOnAppQuit = false;
     this.base.allowPrerelease = false;

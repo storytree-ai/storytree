@@ -6,7 +6,7 @@ interface Preventable {
 
 export interface AppEvents {
   on(event: "second-instance", listener: (event: unknown, argv: string[]) => void): unknown;
-  on(event: "activate" | "window-all-closed", listener: () => void): unknown;
+  on(event: "window-all-closed", listener: () => void): unknown;
   on(event: "before-quit", listener: (event: Preventable) => void): unknown;
 }
 
@@ -28,7 +28,6 @@ export function answerAppEvents(app: AppEvents, signals: Signals, { lifecycle, s
   app.on("second-instance", (_event, argv) => {
     if (lifecycle.secondStart({ quit: parseArgs(argv).quit }) === "show") showWindow();
   });
-  app.on("activate", () => showWindow());
   app.on("window-all-closed", () => lifecycle.windowClosed());
   app.on("before-quit", (event) => {
     event.preventDefault();

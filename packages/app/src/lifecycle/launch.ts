@@ -11,12 +11,11 @@ export interface LaunchRecord {
 export interface LaunchOptions {
   readonly appPath: string;
   readonly execPath: string;
-  readonly packaged?: { readonly portableFile?: string; readonly appImage?: string; readonly sandboxOff?: boolean };
+  readonly packaged?: { readonly portableFile?: string };
   readonly installedHere: boolean;
 }
 
 export function launchToRecord({ appPath, execPath, packaged, installedHere }: LaunchOptions): LaunchRecord | undefined {
-  if (packaged?.appImage !== undefined) return { command: packaged.appImage, args: packaged.sandboxOff === true ? ["--no-sandbox"] : [] };
   if (packaged !== undefined) return { command: packaged.portableFile ?? execPath, args: [] };
   if (installedHere) return undefined;
   return { command: execPath, args: [appPath] };

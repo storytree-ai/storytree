@@ -14,11 +14,11 @@ const pin = verb({
     expedited: { kind: "text", optional: true, describe: "why this urgent fix is pinned without the 24-hour soak; the notes say so first" },
   },
   async act(input, context) {
-    const [{ pinRelease }, { pinCoverage }] = await Promise.all([import("../updates/stable-github.js"), import("../updates/stable-pin.js")]);
+    const { pinRelease } = await import("../updates/stable-github.js");
     const pin = await pinRelease(input.version, { cwd: context.folder, library: context.library, preview: input.preview, back: input.back,
       ...(input.expedited ? { expedited: input.expedited } : {}) });
     const done = input.back ? "Stable is moved back to" : "Stable is pinned to";
-    return { text: `${input.preview ? "Preview of" : done} storytree ${pin.version}. ${input.preview ? "Nothing was published." : "The original installers are unchanged."}\n${pinCoverage(pin)}\n\n${pin.releaseNotes}` };
+    return { text: `${input.preview ? "Preview of" : done} storytree ${pin.version}. ${input.preview ? "Nothing was published." : "The original installers are unchanged."}\n\n${pin.releaseNotes}` };
   },
 });
 

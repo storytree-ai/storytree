@@ -24,7 +24,6 @@
     "./updates/bridge": "./src/door/updates-bridge.ts",
     "./updates/follow-releases": "./src/door/updates-follow-releases.ts",
     "./updates/install-underway": "./src/door/updates-install-underway.ts",
-    "./updates/release-carry": "./src/door/updates-release-carry.ts",
     "./updates/restart-allowed": "./src/door/updates-restart-allowed.ts",
     "./updates/restart-limit": "./src/door/updates-restart-limit.ts",
     "./updates/verbs": "./src/door/updates-verbs.ts",

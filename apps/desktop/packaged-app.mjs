@@ -12,8 +12,7 @@ export function archiveVersion(archive) {
 }
 
 export function buildFuses(packageFile = path.join(import.meta.dirname, "package.json")) {
-  const { resetAdHocDarwinSignature: _signing, ...named } = JSON.parse(readFileSync(packageFile, "utf8")).build.electronFuses ?? {};
-  return named;
+  return JSON.parse(readFileSync(packageFile, "utf8")).build.electronFuses ?? {};
 }
 
 export async function fuseMismatches(executable, wanted = buildFuses()) {

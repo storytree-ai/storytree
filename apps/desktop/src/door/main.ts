@@ -24,7 +24,6 @@ import {
   installedAppDir,
   keepLaunchRecord,
   launchToRecord,
-  loginItemsFor,
   noUpdates,
   keepTryingBehind,
   openAppLibrary,
@@ -111,9 +110,8 @@ logMainErrors(process, {
     return response === 1 ? "restart" : "keep-going";
   }),
   restart: () => {
-    const appImage = process.env.APPIMAGE;
     lifecycle.restart(
-      thisBuild({ execPath: process.execPath, argv: process.argv, ...(appImage === undefined ? {} : { appImage }) }),
+      thisBuild({ execPath: process.execPath, argv: process.argv }),
       BrowserWindow.getAllWindows().some(window => window.isVisible()),
     ).catch((error: unknown) => console.error(messageOf(error)));
   },
@@ -354,13 +352,7 @@ function answerSettings(page: PageHandlers) {
     agentActiveAt: async () => askOpenLibrary(storytree, stopping.stopping(), (library) => asReader("app quietMoment", () => agentActiveAt(library))),
     log: unlessClosedByQuitting((line) => console.error(line), stopping.stopping),
   });
-  const signingIn = signIn({ installed: !args.smoke && installedApp(), file: path.join(home.dir, "sign-in.json"), loginItems: loginItemsFor(process.platform, {
-    electron: { set: (item) => app.setLoginItemSettings(item) },
-    execPath: process.env.APPIMAGE ?? process.execPath,
-    launchAgents: path.join(app.getPath("home"), "Library", "LaunchAgents"),
-    autostart: path.join(app.getPath("appData"), "autostart"),
-    sandboxOff: app.commandLine.hasSwitch("no-sandbox"),
-  }) });
+  const signingIn = signIn({ installed: !args.smoke && installedApp(), file: path.join(home.dir, "sign-in.json"), loginItems: { set: (item) => app.setLoginItemSettings(item) } });
   answerPage(page, LIFECYCLE_CHANNELS, { readSignIn: () => signingIn.read(), setSignIn: (on: unknown) => signingIn.set(on) });
   answerPage(page, UPDATES_CHANNELS, {
     checkForUpdates: (action: unknown) => (releases ?? noUpdates(() => build)).request(action),
@@ -407,16 +399,12 @@ function showWindow(): void {
 
 function recordLaunch(): void {
   const portableFile = process.env.PORTABLE_EXECUTABLE_FILE;
-  const appImage = process.env.APPIMAGE;
-  const packaged = {
-    ...(portableFile === undefined ? {} : { portableFile }),
-    ...(appImage === undefined ? {} : { appImage, sandboxOff: app.commandLine.hasSwitch("no-sandbox") }),
-  };
+  const packaged = portableFile === undefined ? {} : { portableFile };
   const record = launchToRecord({
     appPath: app.getAppPath(),
     execPath: process.execPath,
     ...(app.isPackaged ? { packaged } : {}),
-    installedHere: installedAppDir(home.dir) !== undefined,
+    installedHere: installedAppDir() !== undefined,
   });
   keepLaunchRecord({ record, file: home.launchRecord, pid: process.pid, log: (line) => console.log(line), error: (line) => console.error(line) });
 }
@@ -428,8 +416,7 @@ async function whichBuild(): Promise<string> {
 }
 
 function relaunch(target: Launch | undefined, inBackground: boolean): void {
-  const appImage = process.env.APPIMAGE;
-  const launch = target ?? thisBuild({ execPath: process.execPath, argv: process.argv, ...(appImage === undefined ? {} : { appImage }) });
+  const launch = target ?? thisBuild({ execPath: process.execPath, argv: process.argv });
   app.relaunch({ execPath: launch.execPath, args: [...launch.args, ...(inBackground ? ["--background"] : [])] });
 }
 

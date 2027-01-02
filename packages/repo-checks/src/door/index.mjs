@@ -17,6 +17,16 @@ export function listed({ root }) {
   }
 }
 
+const listedInThisPass = new Map();
+
+function listedOnce(options) {
+  if (!listedInThisPass.has(options.root)) {
+    listedInThisPass.set(options.root, listed(options));
+    queueMicrotask(() => listedInThisPass.delete(options.root));
+  }
+  return listedInThisPass.get(options.root);
+}
+
 export const gateSteps = [
   { name: "lint", command: () => node("packages/repo-checks/src/door/lint.mjs") },
   { name: "check:seed-records", command: () => node("packages/repo-checks/src/door/seed-records.mjs") },
@@ -24,7 +34,8 @@ export const gateSteps = [
   { name: "check:secrets", command: () => node("packages/repo-checks/src/door/leak-scan.mjs", "--secrets") },
   { name: "check:evidence", command: () => node("packages/repo-checks/src/door/evidence-check.mjs") },
   { name: "check:capture-runs", command: () => node("packages/repo-checks/src/door/capture-runs.mjs") },
-  { name: "check:capability-list", when: listed, command: () => node("packages/repo-checks/src/door/capability-list.mjs") },
+  { name: "check:capability-list", when: listedOnce, command: () => node("packages/repo-checks/src/door/capability-list.mjs") },
+  { name: "check:new-loops", when: listedOnce, command: () => node("packages/repo-checks/src/door/new-loops.mjs") },
   { name: "check:mounted-parts", when: (options) => mountedPartsFor(options), command: () => node("packages/repo-checks/src/door/mounted-parts.mjs") },
   { name: "fyi:comment-hatches", command: () => node("packages/repo-checks/src/door/comment-hatches.mjs") },
 ];

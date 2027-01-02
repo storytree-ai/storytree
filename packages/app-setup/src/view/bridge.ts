@@ -1,5 +1,4 @@
 import type { SetupLine } from "../setup/index.js";
-import type { DraftResult } from "../journey-events/feedback.js";
 
 export interface AddedFolder {
   status: "set up" | "already a project" | "brought back";
@@ -62,7 +61,6 @@ export interface SetupHelpBridge {
   setProjectSentence(name: unknown, what: unknown, audience: unknown): Promise<ProjectSentence>;
   deletableProjects(): Promise<{ project: string; warning: string }[]>;
   deleteProject(name: unknown, typed: unknown, snapshot: unknown): Promise<{ status: "deleted"; project: string; snapshot?: string; freed?: string; kept?: string }>;
-  openFeedbackDraft(draft: unknown): Promise<DraftResult>;
   copyHelpText(text: string): Promise<void>;
 }
 
@@ -80,6 +78,5 @@ export const SETUP_HELP_CHANNELS = {
   setProjectSentence: "storytree:set-project-sentence",
   deletableProjects: "storytree:deletable-projects",
   deleteProject: "storytree:delete-project",
-  openFeedbackDraft: "storytree:open-feedback-draft",
   copyHelpText: "storytree:copy-help-text",
 } as const satisfies Record<keyof SetupHelpBridge, string>;

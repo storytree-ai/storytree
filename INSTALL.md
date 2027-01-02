@@ -143,8 +143,8 @@ Once storytree opens on the new build, the agent sessions can be opened again.
 
 ## Once it is installed
 
-The command opens the app. **Help → First-run guide** in the app covers setup, connection checks, the
-offline license and feedback, and is there before the user has a project. To check a download by hand,
+The command opens the app. **Help → First-run guide** in the app covers setup, connection checks and the
+offline license, and is there before the user has a project. To check a download by hand,
 compare its SHA-256 with the digest beside it on the
 [release page](https://github.com/storytree-ai/storytree/releases); the commands make this check
 themselves.

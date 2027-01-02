@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -12,6 +11,7 @@ import { removeTemp, startNode, waitUntil } from "@storytree/test-waits";
 
 import * as capabilityList from "./capability-list.mjs";
 import { cloudBranch } from "./testing/fixtures.mjs";
+import { stallingLibrary } from "./testing/stalling-library.mjs";
 import { RETAKEN, WHOLE_TAKEN } from "../testing/review-ledger.mjs";
 
 function temporary(t) {
@@ -39,55 +39,6 @@ const branchOf = (increment) => `claude/increment-${increment.slice("increment_"
 const queued = (t, increment) => inCi(t, "merge_group", { merge_group: { head_commit: { message: `Merge pull request #1 from storytree-ai/${branchOf(increment)}` } } });
 const pullRequest = (t, increment) => ({ ...inCi(t, "pull_request", { pull_request: { user: { login: "a-person" } } }), GITHUB_HEAD_REF: branchOf(increment) });
 const textOf = (lines) => lines.join("\n");
-
-async function stallingLibrary(t, url, stalls = Infinity, onStalledQuery) {
-  const upstream = new URL(url);
-  const sockets = new Set();
-  let accepted = 0;
-  const proxy = net.createServer((client) => {
-    accepted += 1;
-    const server = net.connect(Number(upstream.port), upstream.hostname);
-    for (const socket of [client, server]) {
-      sockets.add(socket);
-      socket.on("error", () => {});
-    }
-    client.pipe(server);
-    client.on("close", () => server.destroy());
-    if (accepted > stalls) {
-      server.pipe(client);
-      return;
-    }
-    let opened = false;
-    let pending = Buffer.alloc(0);
-    let told = false;
-    client.on("data", () => {
-      if (!opened || told) return;
-      told = true;
-      onStalledQuery?.();
-    });
-    server.on("data", (chunk) => {
-      if (opened) return;
-      pending = Buffer.concat([pending, chunk]);
-      let at = 0;
-      while (!opened && pending.length >= at + 5 && pending.length >= at + 1 + pending.readUInt32BE(at + 1)) {
-        opened = pending[at] === "Z".charCodeAt(0);
-        at += 1 + pending.readUInt32BE(at + 1);
-      }
-      client.write(pending.subarray(0, at));
-      pending = pending.subarray(at);
-    });
-  });
-  t.after(() => {
-    for (const socket of sockets) socket.destroy();
-    proxy.close();
-  });
-  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  const address = new URL(url);
-  address.password = "";
-  address.hostname = "127.0.0.1";
-  address.port = String(proxy.address().port);
-  return { address: address.href, password: decodeURIComponent(upstream.password), connections: () => accepted };
-}
 
 async function runQueuedCheck(t, { stalls, settings = {}, firstDeadlinePassesOnStall = false } = {}) {
   const url = process.env.STORYTREE_TEST_PG_URL;

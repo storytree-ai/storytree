@@ -11,9 +11,9 @@ import { promisify } from "node:util";
 
 import { PLUGIN_FOLDER } from "@storytree/claude-code-mod";
 import { connect } from "@storytree/library";
-import { planUsageStore, readingHistory } from "@storytree/plan-usage";
+import { PLAN_USAGE_DATABASE, planUsageStore, readingHistory } from "@storytree/plan-usage";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "@storytree/library/testing/pg";
-import { markedProject } from "@storytree/project-and-caller/testing/pg";
+import { markedProject, withTestServerTurn } from "@storytree/project-and-caller/testing/pg";
 import { claim, openActivityLog, readClaims, sessionsFrom } from "@storytree/session-management";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
@@ -3124,7 +3124,7 @@ test("32.1 · a Codex run records nothing though its log holds a rate_limit_even
   });
 });
 
-test("32.1 · with no recorder given, a Claude lane's seven-day reading reaches plan usage's recorder in the library this computer's setting names, as Claude's week on this machine", async (t) => {
+test("32.1 · with no recorder given, a Claude lane's seven-day reading reaches plan usage's recorder in the library this computer's setting names, as Claude's week on this machine", (t) => withTestServerTurn(PLAN_USAGE_DATABASE, async () => {
   const options = await lane(t);
   await force(options, "claude");
   const session = `default-recorder-${newKey()}`;
@@ -3139,7 +3139,7 @@ test("32.1 · with no recorder given, a Claude lane's seven-day reading reaches 
   const recorded = (await readingHistory(await planUsageStore(server), { engine: "claude" })).filter((reading) => reading.session === session);
   assert.deepEqual(recorded.map(({ seenAt: _seen, ...reading }) => reading), [{ engine: "claude", window: "week", percent: 66, resetsAt: "2026-12-12T01:00:00.000Z",
     source: "Claude Code rate_limit_event", machine: hostname(), session }], options.lines.join("\n"));
-});
+}));
 
 test("32.1 · a recorder that fails is said in the runner's output with its message, and the lane's outcome is the engine's, for a clean exit and a failing one", async (t) => {
   for (const exit of [0, 3]) await t.test(`engine exit ${exit}`, async (t) => {

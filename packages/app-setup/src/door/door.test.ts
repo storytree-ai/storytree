@@ -7,7 +7,6 @@ import * as connect from "../connect/index.js";
 import * as deliver from "../deliver/index.js";
 import * as journeyBridge from "../journey-events/bridge.js";
 import * as journeyDeletion from "../journey-events/deletion.js";
-import * as journeyFeedback from "../journey-events/feedback.js";
 import * as journeyEvents from "../journey-events/index.js";
 import * as journeyNamed from "../journey-events/named.js";
 import * as journeyRelease from "../journey-events/release.js";
@@ -29,7 +28,6 @@ import * as doorJourneyBridge from "./journey-bridge.js";
 import * as doorJourneyDeletion from "./journey-deletion.js";
 import * as doorJourneyEvents from "./journey-events.js";
 import * as doorJourneyAggregates from "./journey-aggregates.js";
-import * as doorJourneyFeedback from "./journey-feedback.js";
 import * as doorJourneyNamed from "./journey-named.js";
 import * as doorJourneyRelease from "./journey-release.js";
 import * as doorJourneyRuntime from "./journey-runtime.js";
@@ -78,11 +76,10 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   assert.deepEqual(registered(doorTools.setupToolParts[0]!({}) as never), toolNames, "door/tools' tool part registers the same four tools");
 
   const entry = doorIndex as Module;
-  for (const name of ["setupHelpActions", "openFeedbackDraft", "feedbackText", "readShippedLicense", "refreshTools", "finishDelivery", "connectAgents", "agentsOnThisComputer", "setUpProject", "addProject", "projectsOnThisComputer"]) {
+  for (const name of ["setupHelpActions", "readShippedLicense", "refreshTools", "finishDelivery", "connectAgents", "agentsOnThisComputer", "setUpProject", "addProject", "projectsOnThisComputer"]) {
     assert.equal(typeof entry[name], "function", `door/index hands out ${name}`);
   }
   assert.equal(entry.setupHelpActions, helpActions.setupHelpActions, "the entry's help actions are door/help-actions's");
-  assert.equal(entry.openFeedbackDraft, journeyFeedback.openFeedbackDraft);
   assert.equal(entry.connectAgents, connect.connectAgents);
   assert.equal(entry.finishDelivery, deliver.finishDelivery);
   assert.equal(entry.addProject, project.addProject);
@@ -101,7 +98,6 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   handsOutWhatItsTargetDoes(doorJourneyDeletion as Module, journeyDeletion as Module, ["deleteJourneyEvents"], "door/journey-deletion");
   handsOutWhatItsTargetDoes(doorJourneyRelease as Module, journeyRelease as Module, ["journeyDefine"], "door/journey-release");
   handsOutWhatItsTargetDoes(doorJourneyVerbs as Module, journeyVerbs as Module, ["JOURNEY_FAMILIES"], "door/journey-verbs");
-  handsOutWhatItsTargetDoes(doorJourneyFeedback as Module, journeyFeedback as Module, ["openFeedbackDraft", "feedbackText", "draftSaid"], "door/journey-feedback");
   handsOutWhatItsTargetDoes(doorJourneyNamed as Module, journeyNamed as Module, ["journeyNamedSurfaces"], "door/journey-named");
 
   handsOutWhatItsTargetDoes(doorBins as Module, bins as Module, ["buildBins", "buildLauncher", "LAUNCHER_PROGRAM", "ENTRY_BANNER", "PATH_ONLY", "stageNativeProbes", "partsFromList"], "door/bins");

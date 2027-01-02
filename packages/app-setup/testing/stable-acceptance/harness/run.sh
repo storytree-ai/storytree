@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # The stable acceptance run (increment_82ef0ee2a9c9, ADR-1032 D6): on the old laptop, a fresh Windows user installs
 # one exact build with the stable one-liner, opens the app, connects Claude Code, and a model-driven user (a headless
-# Claude Code session given a user's goal) builds a small project through storytree and leaves feedback through the
-# app's Send feedback page. A separate judge (judge.sh, a different model call) gives the verdict; cleanup removes the
-# user and everything it made. Driven from the Mint box over ssh, as process_81a7122f6849 says.
+# Claude Code session given a user's goal) builds a small project through storytree. A separate judge (judge.sh, a
+# different model call) gives the verdict; cleanup removes the user and everything it made. Driven from the Mint box
+# over ssh, as process_81a7122f6849 says.
 # Before that, a second fresh user (the upgrade phases) installs the previous stable, seeds a library and two settings,
 # and upgrades to the build as the app's updater does; what carried over decides the run's one UPGRADE: line (1.23).
 #
 # Usage: run.sh <0.3.N> [evidence folder] [phase...]
 #   phases, in order: before upgrade-user upgrade-prepare upgrade-install upgrade-seed upgrade upgrade-check
-#   upgrade-after user prepare signin install app setup turn1 shots1 turn2 feedback verify after judge
+#   upgrade-after user prepare signin install app setup turn1 shots1 turn2 verify after judge
 #   (default all; naming some reruns only those, for a run's repair). Evidence stays out of the repository's
 #   history: by default stable-acceptance/<UTC stamp>-<version>/ in the pool's lanes folder.
 #   The previous stable is STABLE_ACCEPTANCE_PREVIOUS (0.3.N), kept in the folder for a repair.
@@ -24,7 +24,7 @@ if [[ -z ${2:-} || -z ${STABLE_ACCEPTANCE_HOST:-} || -z ${STABLE_ACCEPTANCE_TOKE
 fi
 OUT=${2:-$LANES/stable-acceptance/$(date -u +%Y%m%dT%H%M%SZ)-$VERSION}
 shift $(( $# >= 2 ? 2 : 1 ))
-PHASES=${*:-before upgrade-user upgrade-prepare upgrade-install upgrade-seed upgrade upgrade-check upgrade-after user prepare signin install app setup turn1 shots1 turn2 feedback verify after judge}
+PHASES=${*:-before upgrade-user upgrade-prepare upgrade-install upgrade-seed upgrade upgrade-check upgrade-after user prepare signin install app setup turn1 shots1 turn2 verify after judge}
 # The laptop's ssh name, kept on this box beside the runs rather than in the repository.
 HOST=${STABLE_ACCEPTANCE_HOST:-$(cat "$LANES/stable-acceptance/host")}
 [[ -n $HOST ]] || { echo "no laptop to run on: set STABLE_ACCEPTANCE_HOST or write its ssh name to $LANES/stable-acceptance/host" >&2; exit 2; }
@@ -100,7 +100,7 @@ for phase in $PHASES; do
       [[ -s $TOKEN ]] || { log "no Claude Code token at $TOKEN: the owner makes one with claude setup-token (README)"; exit 3; }
       echo "$VERSION" > "$OUT/version"; echo "$INSTALLER" > "$OUT/installer"
       # A stopped run's leftover user is swept first, so the laptop as found is noted without it and its removal is
-      # not read as this run's change (on 2026-11-04 a run after a stopped one failed criterion 7 so).
+      # not read as this run's change (on 2026-11-04 a run after a stopped one failed the left-as-found check so).
       admin "user.ps1 sweep" | tee -a "$OUT/run.log"
       admin state.ps1 > "$OUT/state-before.txt" ;;
     upgrade-user)
@@ -165,14 +165,6 @@ for phase in $PHASES; do
       put "$HERE/prompts/turn-2.txt" prompt-2.txt
       N=2 step turn 20 --continue; fetch
       node "$HERE/sum.mjs" "$OUT/ev/turn-2.jsonl" > "$OUT/turn-2.summary.json" ;;
-    feedback)
-      said 'FEEDBACK TITLE' > "$OUT/steps/feedback-title.txt"
-      said FEEDBACK > "$OUT/steps/feedback-body.txt"
-      put "$OUT/steps/feedback-title.txt" feedback-title.txt; put "$OUT/steps/feedback-body.txt" feedback-body.txt
-      cdp "mouse:App menu" wait:1500 "mouse:Help" wait:1500 "mouse:Send feedback" wait:1500 shot:04-feedback-page \
-        "mouse:css=[data-feedback-form] input[name=title]" "typefile:$RUN/feedback-title.txt" \
-        "mouse:css=[data-feedback-form] textarea" "typefile:$RUN/feedback-body.txt" shot:05-feedback-written \
-        "mouse:Open GitHub draft" wait:3000 "text:[data-feedback-status]" shot:06-feedback-opened ;;
     verify)
       said 'TEST COMMAND' > "$OUT/steps/test-command.txt"
       put "$OUT/steps/test-command.txt" test-command.txt

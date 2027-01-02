@@ -26,8 +26,8 @@ function readConfig(file) {
 
 function withMicksBox(raw, machineFile) {
   if (!machineFile || raw.machine) return raw;
-  const { machine, machineCheckout } = readConfig(MICKS_CONFIG);
-  return { ...raw, machine, machineCheckout: raw.machineCheckout ?? machineCheckout };
+  const { machine, machineCheckout, machineUser } = readConfig(MICKS_CONFIG);
+  return { ...raw, machine, machineCheckout: raw.machineCheckout ?? machineCheckout, machineUser: raw.machineUser ?? machineUser };
 }
 
 const number = (...values) => values.map((value) => (value === undefined || value === "" ? NaN : Number(value))).find((value) => Number.isFinite(value));
@@ -42,6 +42,7 @@ export function poolConfig({ home = homedir(), env = process.env, file = configI
     machine: env.WATCH_BOX_HOST || raw.machine || undefined,
     checkout: local(raw.checkout ?? HERE),
     remoteCheckout: raw.machineCheckout ?? raw.checkout ?? HERE,
+    ...(raw.machineUser ? { machineUser: raw.machineUser } : {}),
     lanesDir,
     briefsDir: raw.briefs ? local(raw.briefs) : undefined,
     addDirs: [...(raw.addDirs ?? []).map(local), lanesDir],

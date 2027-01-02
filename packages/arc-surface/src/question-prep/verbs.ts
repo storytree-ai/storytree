@@ -7,7 +7,7 @@ import type { Library, Storytree } from "@storytree/library";
 import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 import { questionsToPrep } from "@storytree/session-management/schedules/prechecks";
-import { homeDir, poolLanes, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
+import { homeDir, poolLanes, poolMachineUser, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 import { workRecords } from "@storytree/work-records";
 
@@ -175,7 +175,9 @@ const prepWake = verb({
     const lanes = await poolLanes(home);
     if (!existsSync(path.join(lanes, "run-lane.sh"))) {
       const asked = [...given, ...(precheck === true ? ["--precheck"] : [])].join(" ");
-      throw new VerbRefusal(`Question prep starts only on the Mint box, whose lane runner (${path.join(lanes, "run-lane.sh")}) starts its session, and this computer has none. Run it there over ssh: ssh mint 'cd ~/code/storytree03 && pnpm -s storytree schedule prep-wake ${asked}'`);
+      const user = await poolMachineUser(home);
+      const host = user === undefined ? "mint" : `${user}@mint`;
+      throw new VerbRefusal(`Question prep starts only on the Mint box, whose lane runner (${path.join(lanes, "run-lane.sh")}) starts its session, and this computer has none. Run it there over ssh: ssh ${host} 'cd ~/code/storytree03 && pnpm -s storytree schedule prep-wake ${asked}'`);
     }
     const server = context.server as Storytree | undefined;
     if (server === undefined) throw new VerbRefusal("question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");

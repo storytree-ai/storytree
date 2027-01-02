@@ -66,12 +66,16 @@ machine of Mick's with neither runs on `box/agent-pool.json`. Every field may be
 machine reading the file.
 
 - `machine`: the ssh host the pool runs on, which a hand-over from any other machine reaches; none, and a hand-over works
-  only on the pool's own machine (or through the library). A machine file that names none takes the box's `machine` and
-  `machineCheckout`; a file `AGENT_POOL_CONFIG` names is read as it is.
+  only on the pool's own machine (or through the library). A machine file that names none takes the box's `machine`,
+  `machineCheckout` and `machineUser`, keeping its own `machineCheckout` or `machineUser` where it names one; a file
+  `AGENT_POOL_CONFIG` names is read as it is.
 - `checkout`: the shared checkout every lane's worktree is cut from and the watcher runs from; by default the storytree
   repository this plugin stands in (in a factory clone, the one its `storytree` link names).
 - `machineCheckout`: the pool's checkout on `machine`, as written there (its own `~`), where a hand-over over ssh runs; by
   default `checkout`.
+- `machineUser`: who a hand-over over ssh signs in to `machine` as; by default, or empty, ssh's own user. Set it in the
+  machine's own `~/.storytree/agent-pool.json` (or the file `AGENT_POOL_CONFIG` names), which the ssh command question
+  prep prints off the box reads too, and which is all that command reads.
 - `lanes`: the folder of briefs, logs, hand-offs and the pool's controls; by default `~/.storytree/agent-pool`. The box's
   scripts and units ask `node src/lanes-folder.mjs` for it.
 - `briefs`: a folder whose `pool-brief*.md`, where it holds one, a lane is briefed with in place of the one in `src/`; by
@@ -229,5 +233,5 @@ loop with `pool-stop` in the lanes folder, as on the box. Their tests (10.1, 10.
 a stand-in node and are skipped off Windows.
 
 The machine file the registration writes names no box, so this plugin's pool-config.mjs gives a machine file naming
-none the box from `box/agent-pool.json` (machine and machineCheckout): the laptop's hand-over reaches the box with no
-hand-written config.
+none the box from `box/agent-pool.json` (machine, machineCheckout and machineUser): the laptop's hand-over reaches the
+box with no hand-written config.

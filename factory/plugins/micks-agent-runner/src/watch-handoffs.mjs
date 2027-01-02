@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
+import { BOX_RUNNER } from "./pool-config.mjs";
 import { writeWhole } from "./release-watch.mjs";
 
 export const HOME = "storytree-ai/storytree";
@@ -82,6 +83,12 @@ export async function hand({ dir, pr, increment, session, branch, keepOpen = fal
   await save(dir, { fixes: [], fixing: null, ...old, pr, increment, session, keepOpen, closed, ...(project ? { project } : {}), handedAt: new Date(now()).toISOString() });
   await startWatcher();
   return { closed, held };
+}
+
+export function remoteCommand(config, args) {
+  const host = config.machineUser ? `${config.machineUser}@${config.machine}` : config.machine;
+  return ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host,
+    `cd ${config.remoteCheckout} && node ${BOX_RUNNER}/watch.mjs ${args.join(" ")}`]];
 }
 
 export async function handOver({ pr, increment, session, keepOpen = false, repo, onBox, local, remote, library }) {

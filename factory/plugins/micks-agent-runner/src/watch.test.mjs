@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn as spawnChild } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -1522,6 +1522,46 @@ test("14.20 · a hand-over from another machine, on Mick's box configuration, ru
   assert.equal((await import(pathToFileURL(named).href)).remoteCommand, remoteCommand, `${named} is not this checkout's watcher`);
   assert.deepEqual(command,
     ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "mint", `cd ~/code/storytree03 && node factory/plugins/micks-agent-runner/src/watch.mjs hand 41 increment_one --session ${SESSION}`]]);
+});
+
+const HANDOVER = ["hand", "41", "increment_one", "--session", SESSION];
+const handOverVia = (host) => ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, `cd ~/src/shop && node factory/plugins/micks-agent-runner/src/watch.mjs hand 41 increment_one --session ${SESSION}`]];
+
+test("14.24 · a hand-over from another machine signs in to ssh as the `machineUser` that ~/.storytree/agent-pool.json or the file AGENT_POOL_CONFIG names, leaving `machine` the bare host, and as ssh's own user when that file names none or an empty one", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-user-"));
+  t.after(() => removeTemp(home));
+  await mkdir(join(home, ".storytree"));
+  const own = join(home, ".storytree", "agent-pool.json"), named = join(home, "named.json");
+  const handOverWith = async (file, fields, env = {}) => {
+    await writeFile(file, JSON.stringify({ machine: "box", machineCheckout: "~/src/shop", ...fields }));
+    const config = poolConfig({ home, env });
+    return { machine: config.machine, command: remoteCommand(config, HANDOVER) };
+  };
+  assert.deepEqual(await handOverWith(own, { machineUser: "pool-user" }), { machine: "box", command: handOverVia("pool-user@box") });
+  assert.deepEqual(await handOverWith(named, { machineUser: "named-user" }, { AGENT_POOL_CONFIG: named }), { machine: "box", command: handOverVia("named-user@box") });
+  assert.deepEqual(await handOverWith(own, {}), { machine: "box", command: handOverVia("box") });
+  assert.deepEqual(await handOverWith(own, { machineUser: "" }), { machine: "box", command: handOverVia("box") });
+});
+
+test("14.24 · a hand-over signs in as box/agent-pool.json's `machineUser` with no machine file, or one naming no `machine` and no `machineUser` of its own, as that file's own `machineUser` when it names one, and never as the box's when it names its own `machine`", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-boxuser-"));
+  t.after(() => removeTemp(home));
+  const plugin = join(home, "plugin");
+  await mkdir(join(plugin, "src"), { recursive: true });
+  await mkdir(join(plugin, "box"));
+  await mkdir(join(home, ".storytree"));
+  await copyFile(fileURLToPath(new URL("./pool-config.mjs", import.meta.url)), join(plugin, "src", "pool-config.mjs"));
+  await writeFile(join(plugin, "box", "agent-pool.json"), JSON.stringify({ machine: "boxhost", machineCheckout: "~/src/shop", machineUser: "box-user" }));
+  const copy = await import(pathToFileURL(join(plugin, "src", "pool-config.mjs")).href);
+  const handOverNow = () => remoteCommand(copy.poolConfig({ home, env: {} }), HANDOVER);
+  const handOverWith = async (fields) => {
+    await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify(fields));
+    return handOverNow();
+  };
+  assert.deepEqual(handOverNow(), handOverVia("box-user@boxhost"), "no machine file");
+  assert.deepEqual(await handOverWith({ lanes: "~/laptop-lanes" }), handOverVia("box-user@boxhost"), "a machine file naming no `machine`");
+  assert.deepEqual(await handOverWith({ machineUser: "own-user" }), handOverVia("own-user@boxhost"), "a machine file naming its own `machineUser` and no `machine`");
+  assert.deepEqual(await handOverWith({ machine: "other-box", machineCheckout: "~/src/shop" }), handOverVia("other-box"), "a machine file naming its own `machine`");
 });
 
 test("4.30 · a hand-over that finds no machine names the file to set it in, and on Windows its library fallback starts storytree through node, not pnpm", async (t) => {

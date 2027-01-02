@@ -368,6 +368,14 @@
             "by": "test-criterion",
             "reason": "A test can read the rule in the brief a box lane is given."
           }
+        },
+        {
+          "title": "14.24 · A hand-over from another machine signs in to ssh as the user the pool's configuration names (`machineUser`), and as ssh's own user when it names none",
+          "description": "src/pool-config.mjs, src/watch-handoffs.mjs (remoteCommand). In: `machineUser` beside `machine` and `machineCheckout` in the machine's own ~/.storytree/agent-pool.json, in the file AGENT_POOL_CONFIG names, or in box/agent-pool.json. Out: the hand-over's ssh command reaches `<machineUser>@<machine>`; with none, or an empty one, it is the same command as before. A machine file that names no `machine` takes the box's `machineUser` unless it names its own; one that names its own `machine` never takes the box's. `machine` itself stays the bare host, because the dispatcher matches it against an increment's machine. (increment_c69605a06948)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the ssh command a hand-over runs under each configuration."
+          }
         }
       ]
     },

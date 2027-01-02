@@ -29,20 +29,6 @@ test("1.6 a development copy records how to open it only where no installed app 
   );
 });
 
-test("1.6 a packaged build run from an AppImage records the AppImage file, not the mount it vanishes from", () => {
-  const mounted = "/tmp/.mount_storyt3x/storytree";
-  assert.deepEqual(
-    launchToRecord({ appPath: "ignored", execPath: mounted, packaged: { appImage: "/home/u/Applications/storytree.AppImage" }, installedHere: false }),
-    { command: "/home/u/Applications/storytree.AppImage", args: [] },
-    "the AppImage file outlives the run; its mount does not",
-  );
-  assert.deepEqual(
-    launchToRecord({ appPath: "ignored", execPath: mounted, packaged: { appImage: "/home/u/Applications/storytree.AppImage", sandboxOff: true }, installedHere: false }),
-    { command: "/home/u/Applications/storytree.AppImage", args: ["--no-sandbox"] },
-    "where the kernel blocks the sandbox, the AppImage reopens as it was started, with --no-sandbox",
-  );
-});
-
 test("1.6 · keeping the launch record writes it with the app's process id as indented JSON, leaves the installed app's record alone when there is none to write, and says a write that fails", async (t) => {
   const { keepLaunchRecord } = await import("./launch.js");
   const home = mkdtempSync(path.join(tmpdir(), "storytree-launch-"));

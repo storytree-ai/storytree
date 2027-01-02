@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -108,6 +109,12 @@ export function openedBrief({ opened, name, increment, look }) {
 }
 
 export const textsBrief = (folder) => `This run has a folder of its own, ${folder}: write any text you will publish (a pull request's body, library text) there, never in the shared /tmp.\n\n`;
+
+export async function makeTexts(log) {
+  const folder = resolve(`${log.replace(/\.log$/, "")}.texts`);
+  await mkdir(folder, { recursive: true });
+  return textsBrief(folder);
+}
 
 export async function pullsOn(branch, cwd) {
   const { stdout } = await run("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,isDraft,labels,isCrossRepository"], { cwd, maxBuffer: 16 * 1024 * 1024 });

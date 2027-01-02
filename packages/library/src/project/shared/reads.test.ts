@@ -4,14 +4,13 @@ import { test } from "node:test";
 import { asReader, nameReader, scriptReader, takeReads } from "@storytree/library/reads";
 
 import { withCountedProject, withTestClient } from "../../testing/pg.js";
-import { flightOn } from "../../work/index.js";
 
 test("28.12 every byte a library connection receives, its handshake included, is counted against the reader that asked: the process's named reader, or the one a call runs as; and each connection is named for the process's reader", async () => {
   takeReads();
   nameReader("arc show");
   await withCountedProject(async (project, received) => {
     await asReader("tool show_plan", () => project.work.addStory({ title: "Read by a tool", description: "Its bytes are the tool's." }));
-    await flightOn(project.records, project.work).holds();
+    await project.work.projectTree();
 
     const counted = new Map(takeReads().map((total) => [total.reader, total]));
     assert.deepEqual([...counted.keys()].sort(), ["arc show", "tool show_plan"]);

@@ -1,13 +1,13 @@
 ---
 name: merge-ceremony
-description: "How a green unit lands on main: PR, CI on Linux and Windows (macOS nightly on main, ADR-1303), automerge (through the merge queue while main requires it, ADR-0796); then the closing leg and the continue-or-inert call."
+description: "How a green unit lands on main: PR, CI on Linux and Windows, automerge (through the merge queue while main requires it, ADR-0796); then the closing leg and the continue-or-inert call."
 ---
 
 <!-- GENERATED from the library's "Merge ceremony" process; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->
 
 # Merge ceremony
 
-When a unit is green, commit, push, open a non-draft PR and stop: CI verifies the merge with main on Linux and Windows, and merges it (macOS runs nightly on main, ADR-1303); while main requires the merge queue (ADR-0796), the queue verifies it again on top of main first. A session never merges by hand. After the merge, run the closing leg, then keep going unless one of four named reasons stops you.
+When a unit is green, commit, push, open a non-draft PR and stop: CI verifies the merge with main on Linux and Windows, and merges it; while main requires the merge queue (ADR-0796), the queue verifies it again on top of main first. A session never merges by hand. After the merge, run the closing leg, then keep going unless one of four named reasons stops you.
 
 ## When to use
 
@@ -26,7 +26,7 @@ A unit of work is done and `pnpm gate` passes over the exact tree you are about 
 
 ## Surfaces
 
-git branch and PR (`gh`); CI workflow (verify on Linux and Windows, automerge job; macOS nightly on main); the library via `storytree` (increment outcome, open questions); the MCP server's claim tools (`claim`, `land`, `release`) on capabilities and increments.
+git branch and PR (`gh`); CI workflow (verify on Linux and Windows, automerge job); the library via `storytree` (increment outcome, open questions); the MCP server's claim tools (`claim`, `land`, `release`) on capabilities and increments.
 
 ## Failure modes
 
@@ -41,7 +41,7 @@ git branch and PR (`gh`); CI workflow (verify on Linux and Windows, automerge jo
 
 ## Verification
 
-Branch protection on main requires `verify`, which passes only when Linux and Windows both passed against the merge with main (macOS runs nightly on main, ADR-1303); the automerge job skips drafts, `hold` and forks, and merges (or, while a merge-queue ruleset is on main, enqueues with the MERGE_QUEUE_TOKEN secret) the exact head commit verify saw; the queue merges only a group whose `verify` passed on top of main. The closing leg and the continue-or-inert call are discipline: nothing checks them.
+Branch protection on main requires `verify`, which passes only when Linux and Windows both passed against the merge with main; the automerge job skips drafts, `hold` and forks, and merges (or, while a merge-queue ruleset is on main, enqueues with the MERGE_QUEUE_TOKEN secret) the exact head commit verify saw; the queue merges only a group whose `verify` passed on top of main. The closing leg and the continue-or-inert call are discipline: nothing checks them.
 
 ## Stands on
 

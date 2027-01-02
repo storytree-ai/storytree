@@ -173,17 +173,12 @@ upload_deploy_keys() {
   [ -n "$upload_keys" ] || return 0
   upload_filter=1
   authorized_repos="|"
-  if [ -z "$apply" ]; then
-    local spec repo key
-    for spec in storytree-ai/storytree\|storytree_deploy storytree-ai/storytree-website\|website_deploy storytree-ai/docflow\|docflow_deploy storytree-ai/little-forest\|little_forest_deploy storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy HuaMick/storytree-factory\|factory_deploy; do
-      repo=${spec%%|*}
-      key=${spec#*|}
-      run env GH_CONFIG_DIR="$owner_home/.config/gh" gh repo deploy-key add "$key.pub" --repo "$repo"
-    done
-    return 0
-  fi
   local actual_pool_home spec repo key destination listed pub
-  actual_pool_home="$(getent passwd "$pool_user" | cut -d: -f6)"
+  if [ -n "$apply" ]; then
+    actual_pool_home="$(getent passwd "$pool_user" | cut -d: -f6)"
+  else
+    actual_pool_home="${pool_home:-/home/$pool_user}"
+  fi
   for spec in storytree-ai/storytree\|storytree_deploy\|code/storytree03 storytree-ai/storytree-website\|website_deploy\|code/storytree-website storytree-ai/docflow\|docflow_deploy\|code/docflow storytree-ai/little-forest\|little_forest_deploy\|code/little-forest storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy\|code/storytree-bench-slopcode HuaMick/storytree-factory\|factory_deploy\|.storytree/your-factory; do
     repo=${spec%%|*}
     destination=${spec##*|}
@@ -191,8 +186,11 @@ upload_deploy_keys() {
     spec=${spec#*|}
     key=${spec%%|*}
     pub="$actual_pool_home/.ssh/$key.pub"
+    if [ -z "$apply" ]; then
+      run env GH_CONFIG_DIR="$owner_home/.config/gh" gh repo deploy-key list --repo "$repo" --json key
+    fi
     if listed="$(GH_CONFIG_DIR="$owner_home/.config/gh" gh repo deploy-key list --repo "$repo" --json key)"; then
-      if printf '%s' "$listed" | "$node_dir/node" -e 'const fs=require("node:fs"); let text=""; process.stdin.on("data",(chunk)=>text+=chunk); process.stdin.on("end",()=>{ const identity=fs.readFileSync(process.argv[1],"utf8").trim().split(/\s+/).slice(0,2).join(" "); const matches=JSON.parse(text).some(({key})=>typeof key==="string" && key.trim().split(/\s+/).slice(0,2).join(" ")===identity); process.exitCode=matches?0:1; });' "$pub"; then
+      if [ -f "$pub" ] && printf '%s' "$listed" | "$node_dir/node" -e 'const fs=require("node:fs"); let text=""; process.stdin.on("data",(chunk)=>text+=chunk); process.stdin.on("end",()=>{ const identity=fs.readFileSync(process.argv[1],"utf8").trim().split(/\s+/).slice(0,2).join(" "); const matches=JSON.parse(text).some(({key})=>typeof key==="string" && key.trim().split(/\s+/).slice(0,2).join(" ")===identity); process.exitCode=matches?0:1; });' "$pub"; then
         authorized_repos="${authorized_repos}${repo}|"
         continue
       fi

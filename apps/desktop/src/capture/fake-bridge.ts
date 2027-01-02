@@ -54,7 +54,6 @@ const QUIET: StorytreeBridge = {
   setProjectSentence: async () => { throw new Error("a capture's stand-in bridge saves no sentence"); },
   deletableProjects: async () => [],
   deleteProject: async () => { throw new Error("a capture's stand-in bridge deletes no project"); },
-  openFeedbackDraft: async () => ({ status: "failed", error: "a capture's stand-in bridge opens no draft" }),
   copyHelpText: async () => {},
   readSurfaces: async () => ({ ok: true, value: [] }),
   saveSurface: async () => ({ ok: false, error: "a capture's stand-in bridge saves no surface" }),

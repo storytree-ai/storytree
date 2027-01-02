@@ -70,6 +70,7 @@ test("20.13 · a test run the report times out leaves no process of its tests ru
     const result = await run;
     assert.equal(result.timedOut, true);
     await waitUntil(() => !left.some(alive), 5_000, "the timed-out run's detached parent and its spinning child to be gone");
+    left = [];
   } finally {
     for (const pid of left) {
       try {

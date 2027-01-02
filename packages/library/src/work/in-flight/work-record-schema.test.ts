@@ -37,6 +37,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
   test("3.4 every stored arc carries its schema version", () => withLibrary(backend, async ({ records, transactions }) => {
     assert.ok(Number.isSafeInteger(SCHEMA_VERSIONS.arc) && SCHEMA_VERSIONS.arc >= 1);
+    assert.deepEqual(await records.list("arc"), [], "no arc is listed before one is stored");
     const created = [];
     for (const fields of [MINIMAL, FULL, EMPTIEST]) {
       const record = await records.create("arc", fields, { actor: "agent-a" });

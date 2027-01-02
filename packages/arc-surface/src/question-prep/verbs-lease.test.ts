@@ -37,7 +37,7 @@ test("6.2 · a live attempt held through real shared Postgres makes another mach
       const ticket = (await box.journal(attempt)).leaseTicket;
       assert.ok(ticket, "the successful launch journals its lease ticket");
       const key = `question-prep:${Q[0]}`;
-      const held = await db.query<{ ticket: number; key: string; reason: string }>("SELECT ticket, key, reason FROM lease_tickets WHERE key LIKE 'question-prep%question_02%'");
+      const held = await db.query<{ ticket: number; key: string; reason: string }>("SELECT ticket, key, reason FROM lease_tickets WHERE key = $1", [key]);
       assert.deepEqual(held.rows.map((row) => ({ ticket: String(row.ticket), key: row.key, reason: row.reason })), [{ ticket, key, reason: unitOf(attempt!) }]);
       await box.unitStarts(attempt, 4242);
 

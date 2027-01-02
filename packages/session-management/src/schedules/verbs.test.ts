@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import * as leaseCore from "@storytree/leases";
 import { connect, useStoryKinds, type Library, type Storytree } from "@storytree/library";
 import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-feedback/kinds";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
@@ -41,8 +40,6 @@ async function withRunner(body: (context: SessionVerbContext & { server: NonNull
         await body({ library, log, server, project: library.name, session: "runner", harness: "claude-code", folder: process.cwd() }, library, log);
       } finally {
         await log.close();
-        const db = await leaseCore.leasesPool(server);
-        await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%'");
       }
     });
   } finally {

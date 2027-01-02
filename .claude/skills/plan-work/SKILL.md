@@ -46,6 +46,7 @@ Use it when planning or queueing an arc or an increment, or when turning an owne
    - the list is a prediction, never a claim.
 10. Work whose pull request lands on another repository (storytree-ai/storytree-website) is queued in that repository's own library, from its checkout. It never goes on a storytree arc.
 11. Work that waits on an owner answer not yet asked is born held: raise the question first, then queue the work `--held-on <question>`. Never queue first and hold after: the pool can dispatch it in between.
+12. Ask for a research record only when the work informs a choice still open and brings new evidence, from outside sources or a designed study (ADR-1447): every research record is told to the owner by itself. A plan, a cut, an inventory, a reading of whether landed work did its job or the cause of an incident goes on the increment's own body, and its Done says so. Later work cites it by the increment's id.
 
 ## Surfaces
 

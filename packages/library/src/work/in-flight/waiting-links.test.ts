@@ -246,7 +246,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     const edge = await linked(increment, form, link);
     const queuedFirst = [...(await pendingOf(increment))!].reverse();
     assert.deepEqual(queuedFirst.map(({ record }) => record), [edge, old.id]);
-    await records.edit(increment, { pending: queuedFirst });
+    await records.edit(increment, { pending: queuedFirst }, { read: { pending: await pendingOf(increment) } });
 
     const landed = await flight.applyPending(increment, "#42");
     assert.equal(landed?.residue, undefined, JSON.stringify(landed?.residue?.changes));
@@ -264,7 +264,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     const edge = await linked(increment, form, link);
     const queuedFirst = [...(await pendingOf(increment))!].reverse();
     assert.deepEqual(queuedFirst.map(({ record }) => record), [edge, link.id]);
-    await records.edit(increment, { pending: queuedFirst });
+    await records.edit(increment, { pending: queuedFirst }, { read: { pending: await pendingOf(increment) } });
 
     const landed = await flight.applyPending(increment, "#43");
     assert.equal(landed?.residue, undefined, JSON.stringify(landed?.residue?.changes));

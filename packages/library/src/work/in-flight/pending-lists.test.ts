@@ -98,7 +98,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     const { form, link, mail, increment } = await listPlan(library);
     const pended = await flight.pendChange(increment, { record: form, fields: { title: "1 · Address form", dependsOn: [link, mail] } });
     assert.ok(pended !== null && "pending" in pended, JSON.stringify(pended));
-    await work.editCapability(form, { dependsOn: [mail] });
+    await work.editCapability(form, { dependsOn: [mail] }, { read: { dependsOn: await work.dependsOn(form) } });
 
     await flight.trimPending(increment, form, ["dependsOn"]);
 
@@ -124,7 +124,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     const { work, flight, records } = library;
     const { another, form, link, mail, digest, toLink, increment, addedLive, list, reached, lands } = await listPlan(library);
     const sender = await another();
-    await work.editCapability(form, { dependsOn: [link, sender] });
+    await work.editCapability(form, { dependsOn: [link, sender] }, { read: { dependsOn: await work.dependsOn(form) } });
     await list([mail]);
     await addedLive(digest);
     await work.editCapability(form, { description: "Typed by hand" }, { actor: "session:other" });
@@ -320,7 +320,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     const { work, records, transactions } = library;
     const { another, form, link, mail, digest, toLink, increment, addedLive, reached, shown, lands } = await listPlan(library);
     const sender = await another();
-    await work.editCapability(form, { dependsOn: [link, sender] });
+    await work.editCapability(form, { dependsOn: [link, sender] }, { read: { dependsOn: await work.dependsOn(form) } });
     const [latest] = await transactions.history({ id: form, newest: 1 });
     await records.edit(increment, { pending: [{ record: form, type: "capability", base: latest!.seq, before: { dependsOn: [sender] }, after: { dependsOn: [link, mail] } }] });
     const toDigest = await addedLive(digest);

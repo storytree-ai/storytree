@@ -1362,7 +1362,7 @@ test("4.9 · the build writes a skill's files with only this session's edit when
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() - 3_600_000 });
     const skill = await library.writeKnowledge("process", { title: "Question round", description: "d", statement: "s", trigger: "Trigger of the round.", steps: "1. Ask.", surfaces: "u", failureModes: "f", skill: "grill-me" });
     const role = await storyAuthor(library);
-    await library.editNote(role.id, { context: [...role.fields.context, skill.id] });
+    await library.editNote(role.id, { context: [...role.fields.context, skill.id] }, { read: { context: role.fields.context } });
 
     const root = mkdtempSync(path.join(tmpdir(), "guidance-linked-skill-"));
     t.after(() => removeTemp(root));

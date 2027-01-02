@@ -179,14 +179,14 @@ export async function validateSeesMergedResult(store: Transactions): Promise<voi
   const needsTitle = (candidate: RecordEnvelope): void => {
     if (typeof candidate.fields.title !== "string" || candidate.fields.title === "") throw refusal;
   };
-  const tagged = await store.edit({ id: "v-1", fields: { tags: ["x", "y"] }, validate: needsTitle });
+  const tagged = await store.edit({ id: "v-1", fields: { tags: ["x", "y"] }, validate: needsTitle, read: { tags: ["x"] } });
   assert.deepEqual(tagged?.fields, { title: "Final", tags: ["x", "y"] });
 
   const before = { record: await store.get("v-1"), history: await store.history() };
   const refusedWrites = [
     () => store.edit({ id: "v-1", fields: { title: undefined }, validate: needsTitle }),
     () => store.edit({ id: "v-1", fields: { title: "" }, validate: needsTitle }),
-    () => store.save({ id: "v-1", type: "note", fields: { body: "no title" }, validate: needsTitle }),
+    () => store.save({ id: "v-1", type: "note", fields: { body: "no title" }, validate: needsTitle, read: { tags: ["x", "y"] } }),
     () => store.save({ id: "v-2", type: "note", fields: { body: "no title" }, validate: needsTitle }),
   ];
   for (const write of refusedWrites) {

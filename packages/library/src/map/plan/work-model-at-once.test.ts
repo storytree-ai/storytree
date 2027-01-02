@@ -57,7 +57,7 @@ for (const backend of [memory, postgres]) {
       const { here, there, capability } = await planned(library);
       const [dropped, taken, added] = [await capability("1 · Send", there), await capability("2 · Queue", there), await capability("3 · Bounce", there)];
       const holder = await capability("4 · Form", here, [dropped]);
-      return { holder, added, operate: (one) => one.work.editCapability(holder, { dependsOn: [taken] }), stored: [taken, added], face: [taken, added] };
+      return { holder, added, operate: (one) => one.work.editCapability(holder, { dependsOn: [taken] }, { read: { dependsOn: [dropped] } }), stored: [taken, added], face: [taken, added] };
     });
   });
 

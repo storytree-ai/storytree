@@ -161,7 +161,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await transactions.history(), beforeRefusals, "none of them wrote anything");
 
     const captcha = await work.addCapability({ title: "Captcha", story: story.id });
-    const edited = await work.editCapability(link.id, { dependsOn: [mailer.id, captcha.id] });
+    const edited = await work.editCapability(link.id, { dependsOn: [mailer.id, captcha.id] }, { read: { dependsOn: [form.id, mailer.id] } });
     assert.deepEqual(edited?.fields.dependsOn, [captcha.id, mailer.id], "edges read first, then the stored ids");
     assert.deepEqual((await records.list("edge")).filter(({ fields }) => fields.from === link.id).map(({ fields }) => fields.to), [captcha.id], "the edge to the form is retired");
   }));
@@ -228,7 +228,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     const edge = (await records.list("edge"))[0]!;
     await work.addContract({ title: "The sender takes the link", edge: edge.id });
     const before = await transactions.history();
-    await assert.rejects(work.editCapability(link.id, { dependsOn: [form.id] }), schemaError("capability", ["dependsOn"]), "dropping the edge would lose its contract");
+    await assert.rejects(work.editCapability(link.id, { dependsOn: [form.id] }, { read: { dependsOn: await work.dependsOn(link.id) } }), schemaError("capability", ["dependsOn"]), "dropping the edge would lose its contract");
     await assert.rejects(work.editCapability(link.id, { story: story.id }), schemaError("capability", ["dependsOn"]), "so would moving it out of the edge's story");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
   }));

@@ -243,6 +243,6 @@ test("6.3 · a measure may name its headline statistics, a non-empty list of lat
     const plain = await library.writeKnowledge("measure" as never, measure as never) as { id: string };
     assert.deepEqual((await library.editNote(plain.id, { headline: ["latest", "iqr"] } as never))?.fields, { ...measure, headline: ["latest", "iqr"] }, "a headline is added at the same version");
     assert.deepEqual((await library.editNote(plain.id, { factoryHealth: true } as never))?.fields, { ...measure, headline: ["latest", "iqr"], factoryHealth: true }, "the mark is added at the same version");
-    assert.deepEqual((await library.editNote(plain.id, { headline: ["p10", "p90"], factoryHealth: false } as never))?.fields, { ...measure, headline: ["p10", "p90"], factoryHealth: false }, "both change at the same version");
+    assert.deepEqual((await library.editNote(plain.id, { headline: ["p10", "p90"], factoryHealth: false } as never, { read: { headline: ["latest", "iqr"] } }))?.fields, { ...measure, headline: ["p10", "p90"], factoryHealth: false }, "both change at the same version");
   });
 });

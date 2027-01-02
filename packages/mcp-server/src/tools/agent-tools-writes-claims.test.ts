@@ -224,7 +224,7 @@ test("9.2 it retires a contract and then a capability with a reason, and each is
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { story, arc, capability } = await planned(agent);
       const uncover = async (id: string) => {
-        for (const cover of await library.frontCovers(id)) await library.editNote(cover.id, { frontCoverOf: story });
+        for (const cover of await library.frontCovers(id)) await library.editNote(cover.id, { frontCoverOf: story }, { read: { frontCoverOf: (cover.fields as { frontCoverOf?: string[] }).frontCoverOf } });
       };
       const kept = idOf(await agent.call("plan_contract", { capability, title: "Rejects a bad email" }));
       const dropped = idOf(await agent.call("plan_contract", { capability, title: "Rejects a long email" }));
@@ -584,7 +584,7 @@ test("6.16 every library write from a tool names the calling session, including 
       const friction = await write("record_friction", { title: "Slow mail", description: "Delay", statement: "Timeout", evidence: "src/mail.ts: Error", impact: "Delayed signup" });
       await write("reinforce", { friction, evidence: "#82: Timeout again" });
       await write("record_resteer", { title: "Simpler", description: "Less UI", doing: "Many fields", redirect: "Just email", evidence: '"Use just email"', disposition: "taste", "judged-by": "owner" });
-      for (const cover of await library.frontCovers(capability)) await library.editNote(cover.id, { frontCoverOf: story });
+      for (const cover of await library.frontCovers(capability)) await library.editNote(cover.id, { frontCoverOf: story }, { read: { frontCoverOf: (cover.fields as { frontCoverOf?: string[] }).frontCoverOf } });
       for (const id of [contract, capability]) await write("retire_from_plan", { id, reason: "Replaced" });
 
       await log.append(project, { session: "after-clear", harness: "claude-code", source: "hook", kind: "tool-requested", tool: "write_note", call: "new-window", agent: "orchestrator" });

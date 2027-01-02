@@ -338,3 +338,16 @@ test("7.103 · refile over a live note holding lists is refused, leaving the not
   assert.equal(refiled?.type, "principle");
   assert.deepEqual((await main.get(id))?.fields, replacement);
 });
+
+test("2.37 · createArc given a live arc's id, whose stories it would wipe, is refused naming the arc and its stories, and the arc is unchanged", async () => {
+  const main = libraries[0]!;
+  const story = (await main.addStory({ title: "Sign up" })).id;
+  const { id } = await arcNamed(main, [story]);
+  const before = await main.get(id);
+  const history = await historyLength(main, id);
+
+  await refusedNaming(main.createArc({ title: "Replaced", intent: "Another intent", endState: "Another end" }, { id }), id, "stories", "a whole save over a live arc with nothing said");
+
+  assert.deepEqual(await main.get(id), before, "the arc is unchanged");
+  assert.equal(await historyLength(main, id), history, "no history entry was written");
+});

@@ -15,7 +15,7 @@ async function retireUnderCovers(library: Project, parked: string, ...parts: str
   const recorded = new Map<string, number>();
   for (const decision of held) {
     recorded.set(decision.id, (await library.history({ id: decision.id })).at(-1)!.seq);
-    await library.editNote(decision.id, { frontCoverOf: parked });
+    await library.editNote(decision.id, { frontCoverOf: parked }, { read: { frontCoverOf: decision.fields.frontCoverOf } });
   }
   for (const part of parts) await library.retire(part, "wrongly recorded");
   for (const [id, seq] of recorded) await library.revert(id, seq, (await library.history({ id })).at(-1)!.seq);

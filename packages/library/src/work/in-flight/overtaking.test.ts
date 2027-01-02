@@ -20,9 +20,9 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     const newer = await flight.addIncrement({ arc: arc.id, ...WORK, overtakes: [part(stream.id, "The stream no longer floods")] });
     assert.deepEqual(await overtakesOf(newer.id), [part(stream.id, "The stream no longer floods")], "added with it");
 
-    await flight.editIncrement(newer.id, { overtakes: [whole(land.id, "The land is not shaped")] });
+    await flight.editIncrement(newer.id, { overtakes: [whole(land.id, "The land is not shaped")] }, { read: { overtakes: [part(stream.id, "The stream no longer floods")] } });
     assert.deepEqual(await overtakesOf(newer.id), [whole(land.id, "The land is not shaped")], "an edit replaces the list");
-    await flight.editIncrement(newer.id, { overtakes: [part(stream.id, "The stream is shallow"), whole(land.id, "The land is not shaped")] });
+    await flight.editIncrement(newer.id, { overtakes: [part(stream.id, "The stream is shallow"), whole(land.id, "The land is not shaped")] }, { read: { overtakes: [whole(land.id, "The land is not shaped")] } });
 
     await flight.closeIncrement(newer.id, { disposition: "landed", pr: "#4", date: "2026-11-07", overtakes: [whole(stream.id, "There is no stream"), part(rain.id, "Rain falls only near her")] });
     const merged = byIncrement([whole(stream.id, "There is no stream"), whole(land.id, "The land is not shaped"), part(rain.id, "Rain falls only near her")]);
@@ -68,7 +68,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     for (const [what, list] of Object.entries(refusals)) {
       const overtakes = list as never;
       await assert.rejects(flight.addIncrement({ arc: arc.id, ...WORK, overtakes }), `add: ${what}`);
-      await assert.rejects(flight.editIncrement(target.id, { overtakes }), `edit: ${what}`);
+      await assert.rejects(flight.editIncrement(target.id, { overtakes }, { read: { overtakes: kept } }), `edit: ${what}`);
       await assert.rejects(flight.closeIncrement(target.id, { disposition: "landed", pr: "#2", overtakes }), `close: ${what}`);
       assert.deepEqual(await transactions.history(), history, `nothing was written: ${what}`);
     }

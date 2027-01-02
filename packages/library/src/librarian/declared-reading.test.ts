@@ -55,7 +55,7 @@ test("35.18 · a note a live handed record names in a declared pointer field is 
     await assert.rejects(retire(library, answer.id, "wrong"), refused("answeredBy"));
     assert.deepEqual([(await library.get(cited.id))?.id, (await library.get(answer.id))?.id], [cited.id, answer.id], "both still live");
 
-    await library.editStoryRecord(held.id, { cites: [] });
+    await library.editStoryRecord(held.id, { cites: [] }, { read: { cites: [cited.id] } });
     await retire(library, cited.id, "no longer pointed at");
     await library.retire(held.id, "clipped away");
     await retire(library, answer.id, "no live record names it");

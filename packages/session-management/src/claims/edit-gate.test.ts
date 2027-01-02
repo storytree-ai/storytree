@@ -50,7 +50,7 @@ test("5.31 an edit tool aimed at a capability its session's claimed increment do
 
       const theirs = await park("password reset", [reset]);
       assert.equal((await claim(as("B"), theirs, "driving the reset")).ok, true);
-      await workRecords(library).editIncrement(mine, { capabilities: [form, reset] });
+      await workRecords(library).editIncrement(mine, { capabilities: [form, reset] }, { read: { capabilities: [form] } });
       const held = await gate("A", "reset.ts");
       assert.equal(held?.refused, "held");
       assert.equal(held?.refused === "held" ? [held.holder.session, held.on].join(" ") : undefined, `B ${theirs}`, "held on the list of B's increment");
@@ -257,7 +257,7 @@ test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory f
 
       const theirs = await park("read tools", [tools]);
       assert.equal((await claim(as("B"), theirs, "driving the read tools")).ok, true);
-      await workRecords(library).editIncrement(mine, { capabilities: [listen, tools] });
+      await workRecords(library).editIncrement(mine, { capabilities: [listen, tools] }, { read: { capabilities: [listen] } });
       const held = await gate("A", lane, "tools.ts");
       assert.equal(held?.refused, "held");
       assert.equal(held?.refused === "held" ? [held.holder.session, held.on, held.file].join(" ") : undefined, `B ${theirs} plugins/voice/src/tools.ts`, "held on the list of B's increment");
@@ -325,7 +325,7 @@ test("5.80 · an edit tool aimed at a file under factory/plugins/<plugin>/ in th
 
       const theirs = await park("read tools", [tools]);
       assert.equal((await claim(as("B"), theirs, "driving the read tools")).ok, true);
-      await workRecords(library).editIncrement(mine, { capabilities: [listen, tools] });
+      await workRecords(library).editIncrement(mine, { capabilities: [listen, tools] }, { read: { capabilities: [listen] } });
       for (const folder of [main, lane]) {
         const held = await gate("A", folder, "tools.ts");
         assert.deepEqual(held?.refused === "held" ? [held.holder.session, held.on, held.file] : held, ["B", theirs, "factory/plugins/voice/src/tools.ts"], `held on the list of B's increment, in ${path.basename(folder)}`);
@@ -593,7 +593,7 @@ test("5.113 a Codex apply_patch to a capability.json is refused only for the cap
       assert.doesNotMatch(said, /2 · Password reset/, "the entry the patch leaves as it was is not asked for");
       assert.match(said, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${terms}(?![\\w,])`));
 
-      await workRecords(library).editIncrement(mine, { capabilities: [form, terms] });
+      await workRecords(library).editIncrement(mine, { capabilities: [form, terms] }, { read: { capabilities: [form] } });
       assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
       assert.equal(await gate("A", adding), undefined, "terms is listed; reset, held by B, is named only by an entry the patch leaves as it was");
 

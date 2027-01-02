@@ -308,7 +308,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(await transactions.history(), history, "the refused edits wrote nothing");
 
     await records.edit(listing.id, { rules: "Read-only: study the form." });
-    const emptied = await flight.editIncrement(listing.id, { capabilities: [] });
+    const emptied = await flight.editIncrement(listing.id, { capabilities: [] }, { read: { capabilities: [capability.id] } });
     assert.equal(emptied?.fields.rules, "Read-only: study the form.");
     assert.deepEqual(emptied?.fields.capabilities ?? [], [], "emptying the list is allowed");
     const again = await flight.editIncrement(bare.id, { links: [capability.id] });

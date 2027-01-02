@@ -90,7 +90,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     await records.retire(at(shelf, 2).id, "folded into the first cover");
     const kept = shelf.filter((_, n) => n !== 2);
     assert.deepEqual(await knowledge.frontCovers(form.id), kept);
-    const moved = await knowledge.editNote(loginCover.id, { frontCoverOf: form.id });
+    const moved = await knowledge.editNote(loginCover.id, { frontCoverOf: form.id }, { read: { frontCoverOf: [login.id] } });
     assert.deepEqual(await knowledge.frontCovers(form.id), [...kept, moved]);
     assert.deepEqual(await knowledge.frontCovers(login.id), []);
 
@@ -103,7 +103,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
       links: [founding.id],
       justifications: { [founding.id]: "Linked in this test." },
     });
-    const unshelved = await knowledge.editNote(founding.id, { frontCoverOf: undefined });
+    const unshelved = await knowledge.editNote(founding.id, { frontCoverOf: undefined }, { read: { frontCoverOf: [form.id] } });
     assert.deepEqual(unshelved?.fields, { status: "accepted", number: founding.fields.number, title: titles[0], text: "Chosen for the email form" }, "the mark is gone, and nothing else changed");
     assert.deepEqual(await knowledge.frontCovers(form.id), [...kept.slice(1), moved, replacement]);
     assert.deepEqual(await knowledge.relatedNotes(founding.id), [inside, replacement]);
@@ -224,7 +224,7 @@ for (const backend of [memory, postgres]) describe(backend.label, () => {
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
 
     const also = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun bills per message", links: [cover.id, below.id, deepest.id] });
-    const relinked = await knowledge.editNote(role.id, { context: [deepest.id, below.id, also.id], rules: [cover.id] });
+    const relinked = await knowledge.editNote(role.id, { context: [deepest.id, below.id, also.id], rules: [cover.id] }, { read: { context: [deepest.id] } });
     assert.deepEqual(relinked?.type === "agent" && [relinked.fields.context, relinked.fields.rules], [[deepest.id, below.id, also.id], [cover.id]]);
   }));
 });

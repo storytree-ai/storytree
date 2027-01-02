@@ -244,9 +244,9 @@ for (const backend of BACKENDS) describe(backend.label, () => {
       [{ guardrails: [{ check: "", trigger: "change" }] }, "guardrails"],
     ];
     for (const [fields, field] of refused) {
-      await assert.rejects(records.edit("story-1", untyped(fields)), schemaError("story", [field]), JSON.stringify(fields));
+      await assert.rejects(records.edit("story-1", untyped(fields), { read: { guardrails } }), schemaError("story", [field]), JSON.stringify(fields));
     }
-    await assert.rejects(records.edit("capability-1", untyped({ guardrails: [{ check: "a sweep" }] })), schemaError("capability", ["guardrails"]));
+    await assert.rejects(records.edit("capability-1", untyped({ guardrails: [{ check: "a sweep" }] }), { read: { guardrails: guardrails.slice(0, 1) } }), schemaError("capability", ["guardrails"]));
     assert.deepEqual(await transactions.history(), before, "nothing refused was written");
   }));
   test("3.15 a kind a plugin declares, `<plugin>.<kind>` with its fields' shape as JSON Schema, is written and read back like a core kind, and read upgraded by the steps its plugin declares as data", () => withLibrary(backend, async ({ transactions }) => {

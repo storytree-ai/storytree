@@ -965,14 +965,14 @@ async function listedByEachStep(library: Library, increment: string, named: stri
   }
   assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith(`qa-${increment}-`)), [], "no brief is saved");
 
-  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] }, { read: { capabilities: [named] } });
   for (const [shape, slice] of SHAPES) {
     const refusal = await refusalOf(() => briefOf(slice));
     namesUnlisted(refusal, increment, [three]);
     assert.ok(!refusal.includes("2 · Password reset") && !refusal.includes(RESET) && !refusal.includes(`${SIGN_UP}/token.ts`), `the refusal of ${shape} no longer names the listed capability 2:\n${refusal}`);
   }
 
-  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed, third] });
+  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed, third] }, { read: { capabilities: [named, crossed] } });
   for (const [shape, slice] of SHAPES) {
     await briefOf(slice);
     assert.notEqual(await reviews.awaiting(library.name, changeOf(slice)), undefined, `the brief of ${shape} is issued`);
@@ -997,7 +997,7 @@ test("15.98 · `quality brief` with no --checkout, run in the checkout whose cha
     const brief = () => act("brief", { increment, slice: "code" }, checkout);
     namesUnlisted(await refusalOf(brief), increment, [two]);
 
-    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] }, { read: { capabilities: [named] } });
     const printed = /^Brief saved to (\S+)\nReturn to (\S+)$/m.exec(await brief());
     assert.ok(printed !== null, "the listed brief names its saved and return paths");
     const [, saved, back] = printed as unknown as [string, string, string];
@@ -1006,7 +1006,7 @@ test("15.98 · `quality brief` with no --checkout, run in the checkout whose cha
       const held = readFileSync(saved, "utf8");
       const awaiting = await reviews.awaiting(library.name, sliceChange(increment, "code"));
 
-      await workRecords(library).editIncrement(increment, { capabilities: [named] });
+      await workRecords(library).editIncrement(increment, { capabilities: [named] }, { read: { capabilities: [named, crossed] } });
       namesUnlisted(await refusalOf(brief), increment, [two]);
       assert.equal(readFileSync(saved, "utf8"), held);
       assert.equal(readFileSync(back, "utf8"), "a reviewer's return not yet taken");
@@ -1019,13 +1019,13 @@ test("15.98 · `quality brief` with no --checkout, run in the checkout whose cha
 });
 
 test("15.98 · a change refused when read from a checkout is still briefed, on both front doors, when given by hand as a diff, and when the increment's capabilities list is empty", async () => {
-  await crossingWorld(async ({ increment, crossed, checkout, library, door, tool, call, act }) => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, door, tool, call, act }) => {
     const diff = changeDiff(checkout);
     assert.ok((await call("quality_brief", { increment, diff, slice: "code" })).data!.brief, "the tool briefs the hand-given diff");
     assert.match(savedBrief(await act("brief", { increment, diff, slice: "code" })), /\+export const ttl = 1;/);
     for (const refused of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(refused), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
 
-    await workRecords(library).editIncrement(increment, { capabilities: [] });
+    await workRecords(library).editIncrement(increment, { capabilities: [] }, { read: { capabilities: [named] } });
     assert.equal((await tool(false)).slice, "code");
     assert.match(await door(false), /\+export const ttl = 1;/);
   });
@@ -1036,7 +1036,7 @@ test("15.98 · in a checkout with no origin/main, whose change is read against t
     execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: checkout });
     for (const brief of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
 
-    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] }, { read: { capabilities: [named] } });
     assert.deepEqual((await tool(false)).base, { ref: "main", local: true });
     assert.match(await door(false), /\+export const ttl = 1;/);
   });
@@ -1053,7 +1053,7 @@ test("15.98 · a file whose only change follows a renamed package's import is no
       assert.ok(!refusal.includes(crossed) && !refusal.includes(RESET), `the refusal names neither capability 2 nor the file that only follows the rename:\n${refusal}`);
     }
 
-    await workRecords(library).editIncrement(increment, { capabilities: [named, third] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, third] }, { read: { capabilities: [named] } });
     assert.equal((await tool(false)).slice, "code");
     assert.match(await door(false), /\+export const session = 1;/);
   }, {
@@ -1068,7 +1068,7 @@ test("15.98 · a change whose only edit is deleting a test file of capability 2,
     const briefs = [() => call("quality_brief", { increment, worktree: checkout }), async () => savedBrief(await act("brief", { increment, checkout }))];
     for (const brief of briefs) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [expiry] }]);
 
-    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] }, { read: { capabilities: [named] } });
     for (const brief of briefs) await brief();
   }, {
     base: { [expiry]: "import { test } from \"node:test\";\ntest(\"2.1 · A reset link expires\", () => {});\n" },
@@ -1087,7 +1087,7 @@ test("15.98 · a change that adds an entry naming capability 3 to an existing ca
       assert.ok(!refusal.includes(crossed) && !refusal.includes("2 · Password reset"), `the refusal does not name capability 2:\n${refusal}`);
     }
 
-    await workRecords(library).editIncrement(increment, { capabilities: [named, third] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, third] }, { read: { capabilities: [named] } });
     assert.equal((await tool(false)).slice, "code");
     assert.match(await door(false), /3 · Session/);
   }, {

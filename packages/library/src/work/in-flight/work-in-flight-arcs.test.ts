@@ -361,6 +361,6 @@ for (const backend of BACKENDS) describe(backend.label, () => {
 
     const launch = await flight.createArc({ title: "Launch v2", intent: "An intent", endState: "An end state", stories: [story.id, other.id] });
     assert.deepEqual((await transactions.get(launch.id))?.fields.stories, [story.id, other.id]);
-    assert.deepEqual((await flight.editArc(invite.id, { stories: [unlisted.id] }))?.fields.stories, [unlisted.id]);
+    assert.deepEqual((await flight.editArc(invite.id, { stories: [unlisted.id] }, { read: { stories: [other.id] } }))?.fields.stories, [unlisted.id]);
   }));
 });

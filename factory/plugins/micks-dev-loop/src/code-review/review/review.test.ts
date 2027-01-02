@@ -204,7 +204,7 @@ test("15.32 · an increment whose links name a contract marked for agentic user 
     await assert.rejects(reviews.brief(library, increment, ""), /The diff touches no file/, "a linked contract no agent drives is no reading");
 
     await library.editContract(contracts[0]!, { proof: { by: "agentic-user-acceptance-testing", reason: "a user reads it on screen" } });
-    await workRecords(library).editIncrement(increment, { links: [contracts[0]!] });
+    await workRecords(library).editIncrement(increment, { links: [contracts[0]!] }, { read: { links: [contracts[1]!] } });
     const brief = await reviews.brief(library, increment, "");
 
     assert.deepEqual(brief.packages, ["reading"]);
@@ -825,7 +825,7 @@ function shapedCheckout(base: string, changed: string): string {
 
 async function billedStory(library: Library) {
   const drive = await driveStory(library);
-  await library.editCapability(drive.panel.id, { guardrails: [{ check: "Open the panel on a seeded change", trigger: "change" }, { check: BILLED, trigger: "change" }] });
+  await library.editCapability(drive.panel.id, { guardrails: [{ check: "Open the panel on a seeded change", trigger: "change" }, { check: BILLED, trigger: "change" }] }, { read: { guardrails: [{ check: "Open the panel on a seeded change", trigger: "change" }] } });
   return drive;
 }
 
@@ -3817,11 +3817,11 @@ test("15.43 · the review brief of an increment leaving default rules out lists,
     }
     assert.deepEqual(await rulesOf(), { increment: incrementRule, leftOut }, "a brief of no slice has no role's rules");
 
-    await workRecords(library).editIncrement(increment, { leavesOut: [red, plain] } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [red, plain] } as never, { read: { leavesOut: [deps, ref] } });
     assert.deepEqual(((await rulesOf("test")) as { role?: unknown }).role, { agent: "test-reviewer", rules: [] });
     assert.ok((await textOf("test")).includes([roleLine("test-reviewer", "none"), leftOutHeading].join("\n")));
 
-    await workRecords(library).editIncrement(increment, { leavesOut: [ref], rules: undefined } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [ref], rules: undefined } as never, { read: { leavesOut: [red, plain] } });
     await library.retire(testReviewer.id, "no test reviewer in this project");
     assert.deepEqual(await rulesOf("test"), { leftOut: [leftOut[1]] }, "with no test-reviewer role the test slice has no role's rules");
     const roleless = await textOf("test");
@@ -3859,7 +3859,7 @@ test("15.80 · a brief of each slice, and of none, asks one rules check when its
     await workRecords(library).editArc(arc, { rules: "Cold rebuild: read nothing of 0.2's code." } as never);
     assert.deepEqual(await asked(), one, "the arc's rules and the increment's");
 
-    await workRecords(library).editIncrement(increment, { rules: undefined, leavesOut: [] } as never);
+    await workRecords(library).editIncrement(increment, { rules: undefined, leavesOut: [] } as never, { read: { leavesOut: [rule] } });
     assert.deepEqual((await reviews.brief(library, increment, DIFF)).rules, { arc: "Cold rebuild: read nothing of 0.2's code." });
     assert.deepEqual(await asked(), one, "the arc's rules alone");
 
@@ -7140,7 +7140,7 @@ test("15.81 · the plan brief lists the twin pairs of a plugin of the checkout, 
     const story = ((await library.get(capability))!.fields as { story: string }).story;
     const shop = await library.importPluginPlan("shop", { story: { title: "Shop floor" }, capabilities: [{ title: "1 · Till", proposed: false, contracts: [{ title: "1.1 · A sale is rung" }] }] });
     const till = (await library.list("capability")).find(({ fields }) => fields.story === shop.story)!.id;
-    await workRecords(library).editIncrement(increment, { body: "Reuse what factory/plugins/alley/src/c.ts does, not factory/plugins/ghost/src/c.ts.", capabilities: [capability, till] } as never);
+    await workRecords(library).editIncrement(increment, { body: "Reuse what factory/plugins/alley/src/c.ts does, not factory/plugins/ghost/src/c.ts.", capabilities: [capability, till] } as never, { read: { capabilities: [capability] } });
     const folder = twinCheckout({
       yard: { story, files: TWIN_SOURCES("twinY", "twinZ") },
       shop: { story: shop.story, under: "factory/plugins", files: TWIN_SOURCES("twinA", "twinB") },

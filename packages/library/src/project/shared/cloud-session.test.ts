@@ -37,7 +37,7 @@ test("28.29 · The cloud sessions' account opens the project as itself, reads ev
     const refund = await cloudPlan.addCapability({ title: "2 · Refund", story: story.id, dependsOn: [capability.id] });
     assert.deepEqual(await ownerPlan.dependsOn(refund.id), [capability.id], "the owner reads the link the cloud added");
     const receipt = await cloudPlan.addCapability({ title: "3 · Receipt", story: story.id });
-    await cloudPlan.editCapability(refund.id, { dependsOn: [receipt.id] });
+    await cloudPlan.editCapability(refund.id, { dependsOn: [receipt.id] }, { read: { dependsOn: [capability.id] } });
     assert.deepEqual(await ownerPlan.dependsOn(refund.id), [receipt.id], "the owner reads the link the cloud changed");
 
     const described = { hash: "hash-of-a-function", description: "Charges a card.", model: "a-model" };

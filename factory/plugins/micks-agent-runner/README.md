@@ -21,6 +21,18 @@ What is his, on top of the copy:
 - **The box's git ssh**, `box/ssh-retry.sh`: it retries GitHub's transient publickey refusal of a deploy-key alias
   (`github.com-*`), up to 10 tries 15 s apart, and passes every other host and failure through. `box/setup-git-ssh.sh`,
   run from storytree's shared checkout, makes it git's ssh (`core.sshCommand` in the box user's global git config).
+- **The box's planned restart**, `box/planned-restart/`: `storytree-planned-restart`, run as root from `/usr/local/sbin`,
+  and its units, in `/etc/systemd/system`. A change reaches the box only when Mick installs it again
+  (`sudo install -m 755 <file> /usr/local/sbin/storytree-planned-restart`; a unit into `/etc/systemd/system`, then
+  `sudo systemctl daemon-reload`). `drain` (Sundays 04:30) writes `pool-stop`, waits for running sessions and reboots;
+  `resume` (at boot) lets the pool take work again; both log to `planned-restart.log` in the lanes folder.
+  `PLANNED_RESTART_USER`, `PLANNED_RESTART_HOME`, `POLL_SEC` and `WAIT_MIN` override `mickh`, `/home/<user>`, 60 s and
+  150 min. The user timers it stops start sessions or heavy runs, and come back at boot because they are enabled. It
+  counts as running what the pool counts as an engine (`isEngine` in `src/queue.mjs`) and runner stages that have not
+  started theirs. Once the dispatcher has ended it stops the service host, since the watcher ignores `pool-stop`; running
+  sessions go on. It writes the resume marker straight after its own `pool-stop`, so any later boot, after a crash
+  mid-drain too, lets the pool go. It removes `pool-stop` only while the file says it is the restart's, so an owner's
+  pause stays; one made while the restart's file was there wrote nothing new and cannot be told apart.
 - **The laptop's hand-over over ssh to the box**: `node src/watch.mjs handover <pr> <increment>` from the laptop runs
   this plugin's `watch.mjs hand` on the box (`factory/plugins/micks-agent-runner/src` of the box's
   checkout), in that checkout.

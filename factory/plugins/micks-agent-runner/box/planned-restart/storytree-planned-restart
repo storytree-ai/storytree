@@ -1,0 +1,97 @@
+#!/bin/bash
+set -u
+
+U=${PLANNED_RESTART_USER:-mickh}
+H=${PLANNED_RESTART_HOME:-/home/$U}
+L=$H/storytree-lanes
+STOP=$L/pool-stop
+MARK=$L/planned-restart.resume
+LOG=$L/planned-restart.log
+WAIT_MIN=${WAIT_MIN:-150}
+POLL_SEC=${POLL_SEC:-60}
+HOST=storytree-host.service
+TIMERS="session-manager.timer stable-acceptance.timer factory-health.timer storytree-lag-box.timer"
+
+as_user() { runuser -u "$U" -- "$@"; }
+log() { as_user sh -c 'printf "%s %s\n" "$(date -Is)" "$1" >> "$2"' _ "$*" "$LOG"; }
+user_ctl() { systemctl --user --machine="$U@.host" "$@" >/dev/null 2>&1; }
+ours_stop() { grep -q 'by planned-restart' "$STOP" 2>/dev/null; }
+
+busy() {
+  ps -u "$U" -o pid=,args= | awk '{
+    i = 2; n = $i; sub(/.*\//, "", n); sub(/\.(exe|cmd|js)$/, "", n)
+    if (tolower(n) ~ /^node[0-9]*$/) { i = 3; n = $i; sub(/.*\//, "", n); sub(/\.(exe|cmd|js)$/, "", n) }
+    v = $(i + 1)
+    if ((n == "claude" && (v == "-p" || v == "--print")) || (n == "codex" && (v == "exec" || v == "e"))) { print $1; next }
+    if ($0 ~ /runner\.mjs run /) print $1
+  }' | tr '\n' ' '
+}
+
+dispatcher_alive() {
+  local pid
+  pid=$(cat "$L/pool.pid" 2>/dev/null) || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'launch\.mjs pool'
+}
+
+undo() {
+  if ours_stop; then rm -f "$STOP"; log "undo: removed our pool-stop; the pool takes work again"; fi
+  rm -f "$MARK"
+  user_ctl --no-block start $TIMERS
+  user_ctl --no-block start "$HOST"
+  log "undo: user timers and $HOST started again"
+}
+
+drain() {
+  if [ -e "$STOP" ]; then
+    log "drain: pool-stop was already there (paused by someone else); it stays after the boot"
+  else
+    as_user sh -c 'printf "paused %s by planned-restart\n" "$(date -Is)" > "$1"' _ "$STOP"
+    as_user touch "$MARK"
+    log "drain: wrote pool-stop; the dispatcher starts nothing more"
+  fi
+  trap 'log "drain: interrupted"; undo; exit 1' TERM INT
+  user_ctl stop $TIMERS
+  log "drain: stopped user timers ($TIMERS)"
+
+  local deadline=$(( $(date +%s) + WAIT_MIN * 60 )) running host_stopped=0 empty=0
+  while :; do
+    running=$(busy)
+    if ! dispatcher_alive && [ "$host_stopped" = 0 ]; then
+      user_ctl stop "$HOST"; host_stopped=1
+      log "drain: dispatcher ended; stopped $HOST (watcher too) until the boot"
+    fi
+    if [ -z "$running" ] && [ "$host_stopped" = 1 ] && ! pgrep -u "$U" -f 'watch\.mjs (run|watch)( |$)' >/dev/null; then empty=$((empty + 1)); else empty=0; fi
+    [ "$empty" -ge 2 ] && break
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      log "drain: not drained after $WAIT_MIN min (busy: ${running:-none}; dispatcher alive: $(dispatcher_alive && echo yes || echo no)); restart skipped"
+      undo
+      return 0
+    fi
+    sleep "$POLL_SEC"
+  done
+
+  local interactive
+  interactive=$(ps -u "$U" -o pid=,args= | awk '$2 ~ /(^|\/)claude$/ {print $1}' | tr '\n' ' ')
+  [ -n "$interactive" ] && log "drain: interactive claude sessions the reboot ends: $interactive"
+  log "drain: drained (nothing running, two looks in a row); rebooting"
+  trap - TERM INT
+  sync
+  systemctl reboot
+}
+
+resume() {
+  [ -e "$MARK" ] || exit 0
+  if ours_stop; then
+    rm -f "$STOP"
+    log "resume: removed pool-stop after the planned restart; the service host starts the dispatcher"
+  else
+    log "resume: pool-stop is not ours (or gone); left as it is"
+  fi
+  rm -f "$MARK"
+}
+
+case "${1:-}" in
+  drain) drain ;;
+  resume) resume ;;
+  *) echo "usage: $0 drain|resume" >&2; exit 2 ;;
+esac

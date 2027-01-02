@@ -1,0 +1,11 @@
+[Unit]
+Description=storytree: after a planned restart, let the agent pool take work again
+After=local-fs.target
+Before=user@1000.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/storytree-planned-restart resume
+
+[Install]
+WantedBy=multi-user.target
